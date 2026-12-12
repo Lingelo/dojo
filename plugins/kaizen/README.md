@@ -14,7 +14,7 @@ workflow under the `/kaizen:` prefix.
 
 - **agent-skills does the work.** Its commands are available under Kaizen's prefix: `/kaizen:spec`,
   `/kaizen:plan`, `/kaizen:build`, `/kaizen:test`, `/kaizen:review`, `/kaizen:ship`,
-  `/kaizen:constraints`, `/kaizen:webperf`, `/kaizen:code-simplify` — plus entry points onto its skills
+  `/kaizen:constraints`, `/kaizen:webperf`, `/kaizen:a11y`, `/kaizen:code-simplify` — plus entry points onto its skills
   that have no command: `/kaizen:ideate`, `/kaizen:debug`, `/kaizen:adr`, `/kaizen:security`,
   `/kaizen:doubt`, `/kaizen:migrate`. Each step has an exit criterion,
   a table of rationalizations to refuse, and evidence to show.
@@ -74,7 +74,7 @@ dependency.
 |---|---|---|
 | 1 | `/kaizen:setup` | once per repo: config, the verification commands the quality gate runs, Kaizen declared for every clone, guard rails checked |
 | — | `/kaizen:ideate <rough idea>` (optional) | a vague idea clarified (one question at a time), widened, stress-tested and narrowed to one concept |
-| 2 | `/kaizen:spec <what to build>` | agent-skills interviews you and writes `SPEC.md`; Kaizen adds the matching learnings to the context |
+| 2 | `/kaizen:spec <what to build>` | agent-skills interviews you and writes `SPEC.md` (a change to a shipped feature: a delta `SPEC-<change>.md`); Kaizen adds the matching learnings to the context |
 | 3 | `/kaizen:plan` | small tasks with acceptance criteria and files in `tasks/todo.md` |
 | 4 | `/kaizen:build` (or `/kaizen:build auto`) | one task at a time, test first, one commit per task; the quality gate holds every turn that edits code |
 | 5 | `/kaizen:review` | five-axis review; Kaizen records it, so the push is allowed |
@@ -91,19 +91,21 @@ on another model.
 **agent-skills' commands, under Kaizen's prefix** (generated from
 `agent-skills/.claude/commands/` by `scripts/aliases.mjs`; they run its skills, embedded in Kaizen as
 `kaizen:<skill>`, and its personas as `kaizen:code-reviewer`, `kaizen:security-auditor`,
-`kaizen:test-engineer`, `kaizen:web-performance-auditor` — on Opus `medium`, Opus `high`, Sonnet `medium`
-and Sonnet `low`; which model for which phase: [Models per phase](docs/concepts/the-loop.md#models-per-phase)):
+`kaizen:test-engineer`, `kaizen:web-performance-auditor`, `kaizen:accessibility-auditor` — on Opus `medium`,
+Opus `high`, Sonnet `medium`, Sonnet `low` and Opus `medium`; which model for which phase:
+[Models per phase](docs/concepts/the-loop.md#models-per-phase)):
 
 | Command | What it does |
 |---|---|
 | `/kaizen:spec` | spec-driven development: objective, commands, structure, style, tests, boundaries Always / Ask first / Never, success criteria |
-| `/kaizen:plan` | small verifiable tasks with acceptance criteria, files and dependencies (`tasks/plan.md`, `tasks/todo.md`) |
-| `/kaizen:build` | incremental implementation, test first, one commit per task; `auto` runs the whole plan after one approval |
+| `/kaizen:plan` | small verifiable tasks with acceptance criteria, files and dependencies (`tasks/plan.md` naming its `Source spec:`, `tasks/todo.md` — or the issue tracker the project names) |
+| `/kaizen:build` | incremental implementation, test first, one commit per task; `auto` runs the whole plan after one approval, from the active delta spec when there is one |
 | `/kaizen:test` | test-driven development; for a bug, the Prove-It pattern (a failing reproduction first) |
 | `/kaizen:review` | five-axis review: correctness, readability, architecture, security, performance |
 | `/kaizen:ship` | pre-launch checklist with specialist personas, go/no-go |
 | `/kaizen:constraints` | the quality bar as `CONSTRAINTS.md`: floor, thresholds with their command, ratchets, dated exceptions |
 | `/kaizen:webperf` | web performance audit (Core Web Vitals) |
+| `/kaizen:a11y` | accessibility audit against WCAG 2.2 AA (keyboard, screen reader, contrast, forms), by the `kaizen:accessibility-auditor` persona; deep with an axe-core or pa11y report, a live URL or Chrome DevTools MCP |
 | `/kaizen:code-simplify` | simplification without changing behavior |
 | `/kaizen:build-fork` | `/kaizen:build`'s single-task mode run as a forked subagent on Sonnet (`kaizen:fork-builder`): the session keeps its model; never `auto`; off until `models.build_fork: true` |
 
@@ -149,7 +151,7 @@ reports whether it runs.
 .kaizen/config.json        configuration (config.local.json = personal override, ignored by git)
 .kaizen/state/             local state: gate, reviews, PR tracking, ledger, friction — ignored by git
 docs/learnings/            learnings, one per file (validated frontmatter)
-SPEC.md, tasks/, CONSTRAINTS.md   agent-skills' files, read by Kaizen
+SPEC.md, SPEC-<change>.md, spec/, tasks/, CONSTRAINTS.md   agent-skills' files, read by Kaizen
 ```
 
 ```json

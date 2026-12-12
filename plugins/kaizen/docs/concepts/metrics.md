@@ -54,7 +54,7 @@ DORA 2025 calls small batches the first lever; this is where AI-sized PRs show.
 | Indicator | Computed as |
 |---|---|
 | `learnings_total`, `learnings_new` | learnings in `docs/learnings/`, and those dated in the window |
-| `plans_touched` | plans changed in the window: `SPEC.md`, `docs/SPEC.md`, `tasks/plan.md`, `tasks/todo.md` |
+| `plans_touched` | plans changed in the window: `SPEC.md`, `docs/SPEC.md`, delta `SPEC-<change>.md`, Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md` |
 | `learnings_cited_by_plans` | distinct `learnings/….md` paths those plans cite — **read** |
 | `learnings_applied_in_commits` | distinct paths cited by commit messages on the default branch in the window — **applied** |
 | `learning_reuse_rate` | (read ∪ applied) / total learnings |
