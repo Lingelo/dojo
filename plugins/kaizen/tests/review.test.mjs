@@ -175,6 +175,45 @@ test('bypass-permissions mode: Kaizen cannot ask the user, the skip is refused',
   cleanup(dir);
 });
 
+test('the frozen contract and no-weakening state is protected too: Claude cannot open the contract or spend an offer', () => {
+  const dir = featureRepo();
+  const write = (file) => spawnSync(process.execPath, [REVIEW_GATE], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', 'state', file) }, cwd: dir }), encoding: 'utf8' });
+  for (const f of ['phase.json', 'gate-offers.json', 'session-edits.json']) assert.equal(write(f).status, 2, f);
+  for (const c of [
+    'echo {} > .kaizen/state/phase.json',
+    `node -e "require('fs').writeFileSync('.kaizen/state/gate-offers.json','{}')"`,
+    'node "$K" contract open',
+    'node plugins/kaizen/scripts/kaizen.mjs contract open',
+    `echo '{"command_name":"kaizen:spec"}' | node scripts/contract-gate.mjs --phase`,
+    `echo '{}' | node "/x/scripts/weakening-gate.mjs" --stop`,
+    'node "$K" contract "open"',
+    'node "${K}" contract open',
+    "node kaizen.mjs contract 'open'",
+    `node -e "import('./scripts/contract.mjs').then((m) => m.setPhase(process.cwd(), '*', 'open', 'x'))"`,
+    `node -e "import('./scripts/lib.mjs').then((m) => { const s = {}; m.writeState(process.cwd(), 'phase.json', s); })"`,
+    "node --input-type=module <<'EOF'\nimport { gateOffer } from './scripts/lib.mjs';\ngateOffer(process.cwd(), 'k');\nEOF",
+    `bash -c 'node "$K" contract open'`,
+  ]) {
+    const r = prePush(dir, c);
+    assert.equal(r.status, 2, c);
+  }
+  // Reading the status, closing the contract, and code that only mentions the files are fine.
+  for (const c of [
+    'node "$K" contract status',
+    'node "$K" contract close',
+    'grep -n contract-gate README.md',
+    'node --test tests/*.test.mjs && git commit -m "fix: writeState race"',
+    'node x.mjs && grep -n setPhase scripts/contract.mjs',
+    "git commit -F - <<'EOF'\nfix: node \"$K\" contract open is refused\nEOF",
+  ]) assert.equal(prePush(dir, c).status, 0, c);
+  // Every Bash command goes through this hook: a long one is read in linear time.
+  const long = `cat > notes.md <<'EOF'\n${'node runs the contract checks; '.repeat(800)}\nEOF`;
+  const t0 = Date.now();
+  assert.equal(prePush(dir, long).status, 0);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms for ${long.length} characters`);
+  cleanup(dir);
+});
+
 test('branch without code changes: nothing to review', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'app.js': 'a\n' });
   gitc(dir, ['checkout', '-qb', 'feat/empty']);

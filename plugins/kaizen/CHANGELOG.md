@@ -4,6 +4,88 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+Two gates against the agent grading its own work
+([The agent does not grade its own work](docs/concepts/gates.md#the-agent-does-not-grade-its-own-work)).
+15 hook registrations (11 before).
+
+### Added
+- **Frozen contract** (`scripts/contract-gate.mjs`, PreToolUse on Write, Edit, MultiEdit, Bash;
+  `scripts/contract.mjs`): while building, an edit that removes or rewords a success criterion of the
+  spec (`SPEC.md`, `docs/SPEC.md`, `SPEC-<change>.md`, `spec/**/*.md`), an acceptance criterion of
+  `tasks/`, or changes `CONSTRAINTS.md` (but its `Measured` section and `Last reviewed:` line) or a
+  `contract.frozen` path, is stopped once so Claude asks you; the same change retried reaches Claude
+  Code's permission prompt; refused in bypass mode. The file after the edit is rebuilt and both contracts
+  compared; ticking a box and adding a criterion are free. A Bash command that writes an existing contract
+  file is stopped (redirection, `sed -i`, `tee`, `mv`/`cp` onto it, `rm`, `git checkout`/`restore`, inline
+  scripts).
+- **The phase** (`contract-gate.mjs --phase`, UserPromptExpansion on the `/kaizen:` commands you type):
+  `/kaizen:spec`, `/kaizen:plan`, `/kaizen:constraints` open the contract for the session; build, test and
+  review commands — and the first code edit (`post-edit.mjs`) — freeze it again. `node $K contract open`
+  / `close` from a terminal, for headless runs; `contract status` shows what is frozen.
+- **No weakening** (`scripts/weakening-gate.mjs`, PreToolUse on Bash before `git commit`, and Stop;
+  `scripts/weakening.mjs`): tests deleted or disabled (`skip`, `only`, `todo`, `xit`, `@Disabled`,
+  `@pytest.mark.skip`, `t.Skip`, `#[ignore]`…), tests or assertions removed (net per file), coverage
+  thresholds lowered or removed and `max-warnings`-style maximums raised, CI made non-blocking or disabled
+  (`continue-on-error`, `allow_failure`, `if: false`, `when: never`, a workflow deleted, check steps
+  removed), `|| true` on a check. A commit is stopped once, then asks you; the end of a turn whose
+  uncommitted edits weaken verification is blocked once per findings set. Moves, renames and rewrites pass.
+- `node $K weakening scan [--staged | --base <ref>]`: the same analysis by hand or in CI.
+- Configuration `contract` (`enabled`, `frozen`) and `weakening` (`enabled`, `tests`, `ci`, `ignore`).
+- `kaizen doctor`: `contract` and `weakening` checks — registered in `hooks.json`, on in the
+  configuration, and what is frozen.
+- `metrics` friction: `contract` and `weakening` (asked, confirmed, refused, blocked at Stop, by kind).
+- **Kaizen's configuration protected**: an edit Claude makes to `.kaizen/config.json` or
+  `config.local.json` that loosens a gate (turned off, a path ignored, a frozen glob removed, a `verify`
+  command changed, invalid JSON) is stopped once then asks, whatever the phase; a Bash write to either
+  file is stopped. Your own edits are never checked.
+
+### Fixed (code review before release)
+- The commit check reads the commit as git will record it, in a copy of the index: a deletion staged in
+  an earlier call counts, a `git rm` in the same command too; a command that rewrites an analysed file
+  and commits it in the same call is asked to commit apart.
+- Bash writes: here-document bodies are data (an apostrophe no longer hides the next command), scripts
+  fed to an interpreter by a here-document, `bash -c`, `sh <<EOF`, `eval`, `git -C`, `>|`, `open(…, 'r+')`
+  are read; `perl -M… -ne` is a read.
+- No weakening: `threshold`/`minimum`/`break` only in coverage configurations (JSON Schema, autoscalers
+  are product data); parametrized refactors (`it.each`, `parametrize`…) pass; check commands counted per
+  command (`lint && test`); `|| :` is caught, `|| true` after a cleanup is not; a regex's `.test(` and a
+  Python `skip = 0` are not tests nor markers.
+- Task acceptance headers also read as `**Acceptance criteria**:` and `### Acceptance criteria`.
+- `/kaizen:constraints` stays open while it installs its tools (a code edit no longer freezes it); a
+  build command typed also closes an opening made from a terminal.
+- The state protection reads `node "$K" contract "open"` and `${K}` forms, `bash -c`, and an inline or
+  here-document script calling the state writers (`setPhase`, `writeState`, `gateOffer`) — command by
+  command, so a commit message or a `grep` naming them is not refused.
+- `commitPlan` (secret and weakening gates) skips here-document bodies: a commit message given with
+  `-F - <<EOF` that mentions `git commit -a` no longer widens what the commit is read as.
+- `metrics` friction: `weakening.separate` (asked to commit apart) and `contract.by_contract.config`.
+- Second review: the Bash reader moves to `scripts/shell.mjs`, shared by the four gates (`commitPlan`
+  included): a here-string (`<<<`) or `$((1<<3))` no longer swallows the following lines — which hid a
+  `git commit` from the secret gate —, a here-document without its closing line stays commands,
+  comments, `if/then`, `{ …; }`, subshells, `sudo -u`, `timeout N` are read, `rsync --exclude` and
+  `git restore --staged` are not writes. The configuration check compares the checks the quality gate
+  really runs (detected ones included), `gate.targeted`, lowered budgets and timeouts, and protects the
+  `.kaizen/` folder itself. The commit check reads paths from Claude's folder and `git commit <paths>`
+  as git does (those paths only). `/kaizen:constraints` opens `CONSTRAINTS.md` only. The state
+  protection's first filter is linear (a 25 KB command took 6.8 s).
+- Third review: `git commit <paths>` narrows the commit only when every path exists (an odd `"` in a
+  `$(cat <<'EOF' …)` message no longer hides a staged test deletion); `cd sub && git add …` before a
+  commit is followed.
+- Final review: `shell.mjs` `folders` / `bashWritesIn` give each command its folder (`cd`, `pushd`/`popd`,
+  scoped to their subshell, `git -C`) to the contract, weakening and secret gates — `cd tasks && sed -i …
+  todo.md`, `cd .kaizen && echo … > config.json`, `git -C sub commit`, `cd sub && git add k.env` (secret
+  gate) are now read, a commit run in another repository is checked there. `git rm` and `git mv` before a
+  `git commit <paths>` are simulated (a renamed test passes, a removed one stops). `git commit -e` takes
+  no value. The contract gate skips, before any import, Bash commands that cannot write a file.
+
+### Changed
+- The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,
+  `session-edits.json`), manual calls of the two gates' hooks, and `contract open` run by Claude.
+- `post-edit.mjs` keeps the files each session edits (`session-edits.json`), for the Stop check.
+- `lib.mjs`: `gateOffer` and `askUser`, the review gate's two-step override shared by the new gates.
+
 ## [1.3.0] - 2026-12-12
 
 agent-skills 0.6.15 → 0.6.19 (addyosmani/agent-skills@57d90c8).

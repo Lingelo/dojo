@@ -72,6 +72,30 @@ test('hook: refuses a commit carrying a secret, including one added in the same 
   }
 });
 
+test('hook: a here-string, an arithmetic shift or an unfinished here-document never hides the commit', () => {
+  const dir = tempRepo({ 'README.md': '# app\n' });
+  try {
+    writeFiles(dir, { 'src/config.js': `export const key = "${AWS}";\n` });
+    gitc(dir, ['add', 'src/config.js']);
+    for (const c of ['read -r v <<< "$x"\ngit commit -m wip', 'n=$((1<<3))\ngit commit -m wip', 'cat <<EOF\nnever closed\ngit commit -m wip']) assert.equal(hook(dir, c).code, 2, c);
+    assert.equal(hook(dir, "git commit -F - <<'EOF'\nfeat: x\nEOF").code, 2, 'a message in a here-document');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('hook: the folder the commit runs in — cd, git -C; commit -e takes no value', () => {
+  const dir = tempRepo({ 'README.md': '# app\n', 'sub/a.js': 'a\n' });
+  try {
+    writeFiles(dir, { 'sub/k.env': `KEY=${AWS}\n` });
+    assert.equal(hook(dir, 'cd sub && git add k.env && git commit -m x').code, 2);
+    assert.equal(hook(dir, 'git -C sub add k.env && git -C sub commit -m x').code, 2);
+    assert.deepEqual(commitPlan('git commit -e -m x').paths, [], '-e is --edit');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('hook: out of scope, configurable, and fails open', () => {
   const dir = tempRepo({ 'README.md': '# app\n' });
   try {

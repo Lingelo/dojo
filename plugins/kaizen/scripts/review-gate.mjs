@@ -4,8 +4,9 @@
 // Stops the push until agent-skills' review (`/kaizen:review` or `/kaizen:ship`) has recorded the pushed
 // state: the first push makes Claude ask the user, the review first; a second push of the same commit
 // reaches Claude Code's own permission prompt, where only the user can let it go out unreviewed.
-// It also refuses direct writes to the review state files and manual calls to the evidence hooks:
-// these states are only written by the CLI and the hooks.
+// It also refuses direct writes to Kaizen's gate state files (review, frozen-contract phase, gate offers,
+// the session's edited files), manual calls to the evidence and gate hooks, and `contract open` run by
+// Claude: these states are only written by the CLI the user runs and by the hooks.
 // Only active in a repo initialized by Kaizen (.kaizen/config.json). Exit 2 = block.
 // Any internal error lets the command through: a broken gate must never block the work.
 
@@ -21,11 +22,19 @@ const filePath = String(input.tool_input?.file_path || input.tool_input?.noteboo
 // Cheap filters before any import: this hook sees every Bash command and every write.
 // `git push`, also through a path (`/usr/bin/git`) or after global options (`--no-pager`, `-C dir`).
 const PUSH = /(^|[\s;&|(])(\S*\/)?git(\s+(-[cC]\s+\S+|--[\w-]+(=\S+)?))*\s+push(\s|$)/;
-const TAMPER = /(reviews|review-pending|hooks-seen|push-offers)\.json|review-hooks\.mjs/;
-const tamper = input.tool_name === 'Bash'
+const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
+// The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
+// the gates' private modes and offers are the hooks' own: Claude running them is refused.
+// A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too. The cheap
+// tests (independent, linear: this runs on every Bash command) only say "maybe"; shell.mjs
+// callsGateState reads the command one simple command at a time (quotes, ${K}, here-documents,
+// bash -c), so a commit message or a grep naming them is not a call.
+const isBash = !input.tool_name || input.tool_name === 'Bash';
+const stateWrite = input.tool_name === 'Bash'
   ? TAMPER.test(command) && /\.kaizen|review-hooks\.mjs/.test(command)
   : /\.kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
-const isBash = !input.tool_name || input.tool_name === 'Bash';
+const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(command)
+  && (/-gate\.mjs/.test(command) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(command) || (/\bcontract\b/.test(command) && /\bopen\b/.test(command)));
 
 // The user's approval goes through Claude Code's own permission prompt ("ask"). In bypass-permissions
 // mode nothing guarantees that prompt is shown: refuse instead, the safe option stays open.
@@ -39,7 +48,7 @@ function askUser(reason, safe, context = null) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
   process.exit(0);
 }
-if (!tamper && (!isBash || !PUSH.test(command))) process.exit(0);
+if (!stateWrite && !maybeCall && (!isBash || !PUSH.test(command))) process.exit(0);
 
 try {
   const { existsSync } = await import('node:fs');
@@ -48,14 +57,18 @@ try {
   const root = repoRoot(input.cwd || process.cwd());
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const { logFriction } = await import('./lib.mjs');
+  const tamper = stateWrite || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
   if (tamper) {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(
-      '[kaizen] Review evidence (.kaizen/state/reviews.json, review-pending.json, hooks-seen.json, push-offers.json) is only written ' +
-        'by the hooks. To read the state: `review status`. To push without a review: push, and the user confirms it in Claude Code\'s prompt.\n',
+      '[kaizen] Kaizen\'s gate state (.kaizen/state/reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
+        'gate-offers.json, session-edits.json) is only written by the hooks, and the frozen contract is only opened by the user. ' +
+        'To read the state: `review status`, `contract status`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
+        'To change the contract: the user types /kaizen:spec (or confirms your change in Claude Code\'s prompt).\n',
     );
     process.exit(2);
   }
+  if (!isBash || !PUSH.test(command)) process.exit(0);
   // Deleting a remote branch or pushing only tags publishes no new code.
   const pushPart = command.slice(command.search(PUSH)).split(/[;&|]/)[0];
   if (/\s(--delete|-d|--tags)(\s|$)/.test(pushPart) || /\s:\S+/.test(pushPart)) process.exit(0);

@@ -21,11 +21,13 @@ if ((input.tool_name && input.tool_name !== 'Bash') || !/\bgit\b[\s\S]*\bcommit\
 
 try {
   const { commitPlan, formatFindings, scan } = await import('./secrets.mjs');
-  const plan = commitPlan(command);
+  const cwd = input.cwd || process.cwd();
+  // Paths made absolute from the folder each command runs in (cd, git -C); the repository is the one
+  // the commit runs in.
+  const plan = commitPlan(command, cwd);
   if (!plan.commit) process.exit(0);
   const { loadConfig, repoRoot } = await import('./lib.mjs');
-  const cwd = input.cwd || process.cwd();
-  const root = repoRoot(cwd);
+  const root = repoRoot(plan.dir || cwd);
   if (!root) process.exit(0);
   const config = loadConfig(root);
   if (config.secrets.scan === false) process.exit(0);
@@ -40,7 +42,9 @@ try {
     process.exit(2);
   }
 
-  const findings = scan(cwd, { ...plan, ignore: config.secrets.ignore });
+  // Repository-relative through real paths (macOS /var → /private/var, Windows short names).
+  const { planInRepo } = await import('./lib.mjs');
+  const findings = scan(root, { ...planInRepo(root, plan), ignore: config.secrets.ignore });
   if (!findings.length) process.exit(0);
   logFriction(root, { gate: 'secrets', kind: 'refused', findings: findings.length, source: 'claude' });
   process.stderr.write(

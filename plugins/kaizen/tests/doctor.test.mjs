@@ -167,3 +167,39 @@ test('agent_skills: CONSTRAINTS.md without a wired floor guard → warn with the
   cleanup(hooked);
   cleanup(home);
 });
+
+test('doctor: the frozen contract and no-weakening gates — wired, configured, and what is frozen', async () => {
+  const { doctor } = await import('../scripts/doctor.mjs');
+  const spec = '# Spec\n\n## Success Criteria\n- Totals exact\n- Errors shown\n';
+  const dir = featureRepo({ 'SPEC.md': spec });
+  let r = cli(dir, ['doctor', '--json']);
+  assert.equal(check(r, 'contract').status, 'ok');
+  assert.match(check(r, 'contract').evidence, /SPEC\.md \(2 criteria\)/);
+  assert.equal(check(r, 'weakening').status, 'ok');
+  assert.match(check(r, 'weakening').evidence, /git commit/);
+  // Wiring missing from hooks.json: the gate would be off without a word otherwise.
+  const hooks = JSON.parse(readFileSync(join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+  hooks.hooks.Stop = hooks.hooks.Stop.map((g) => ({ ...g, hooks: g.hooks.filter((h) => !/weakening-gate/.test(h.command)) }));
+  hooks.hooks.UserPromptExpansion = [];
+  const broken = doctor(dir, { hooks });
+  assert.equal(broken.checks.find((c) => c.id === 'contract').status, 'warn');
+  assert.match(broken.checks.find((c) => c.id === 'contract').evidence, /--phase/);
+  assert.equal(broken.checks.find((c) => c.id === 'weakening').status, 'warn');
+  assert.match(broken.checks.find((c) => c.id === 'weakening').evidence, /--stop/);
+  // Turned off by configuration: said, not a warning.
+  writeFiles(dir, { '.kaizen/config.json': { contract: { enabled: false }, weakening: { enabled: false } } });
+  r = cli(dir, ['doctor', '--json']);
+  assert.equal(check(r, 'contract').status, 'info');
+  assert.match(check(r, 'contract').evidence, /contract\.enabled: false/);
+  assert.equal(check(r, 'weakening').status, 'info');
+  // The CLI shows what is frozen, and the user can open it for the repository.
+  writeFiles(dir, { '.kaizen/config.json': {} });
+  const st = cli(dir, ['contract', 'status']);
+  assert.deepEqual(st.json.files, [{ file: 'SPEC.md', kind: 'spec', criteria: 2 }]);
+  assert.equal(st.json.repository, null);
+  assert.equal(cli(dir, ['contract', 'open']).json.phase, 'open');
+  assert.match(check(cli(dir, ['doctor', '--json']), 'contract').evidence, /open for the repository/);
+  assert.equal(cli(dir, ['contract', 'close']).json.phase, 'frozen');
+  assert.notEqual(cli(dir, ['contract', 'nope']).code, 0);
+  cleanup(dir);
+});

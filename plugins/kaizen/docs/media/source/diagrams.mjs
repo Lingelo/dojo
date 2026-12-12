@@ -227,7 +227,7 @@ written.push(
       ['g1', 'learnings read back', 'when SPEC.md or tasks/\nare written'],
       ['g2', 'quality gate', 'code edited → no end of\nturn on red checks'],
       ['g3', 'review recorded', 'verdict read from\nagent-skills’ review'],
-      ['g4', 'push gate · secrets', 'no unreviewed push,\nno key committed'],
+      ['g4', 'push · secrets · integrity', 'no unreviewed push, no key,\nno weakened check or contract'],
     ];
     const gx = [xs(0) + 6, xs(2) - 40, xs(4) + 6, xs(5) + 6];
     gates.forEach(([id, l, s], i) => d.box(id, gx[i] + (i === 3 ? 44 : 0), 254, i === 1 ? 260 : i === 2 ? 176 : 200, 70, 'gate', l, s));
@@ -419,33 +419,34 @@ written.push(
 // 6. Hooks in a session
 // ---------------------------------------------------------------------------------------------------
 written.push(
-  diagram('hooks', 1100, 620, 'Kaizen’s hooks in a Claude Code session', 'Eleven hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.', (d) => {
+  diagram('hooks', 1100, 690, 'Kaizen’s hooks in a Claude Code session', '15 hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.', (d) => {
     const lane = (y, label) => {
       d.text(36, y + 4, label, 'regionlabel');
       d.arrow([[150, y], [1064, y]], { none: true });
     };
     lane(124, 'YOU');
-    lane(294, 'CLAUDE');
-    lane(470, 'END OF TURN');
-    d.box('ss', 164, 80, 262, 84, 'gate', 'SessionStart · PostModelSwitch', 'review-hooks.mjs --heartbeat:\nhooks-seen.json, read by doctor\nmodel-hooks.mjs --record: the model');
+    lane(318, 'CLAUDE');
+    lane(520, 'END OF TURN');
+    d.box('ss', 164, 74, 262, 100, 'gate', 'SessionStart · PostModelSwitch', 'review-hooks.mjs --heartbeat:\nhooks-seen.json, read by doctor\nmodel-hooks.mjs --record: the model');
     d.box('msg', 450, 104, 200, 40, 'outside', 'you send a message');
-    d.box('exp', 680, 80, 384, 84, 'gate', 'UserPromptExpansion (/kaizen:build…)', 'model-hooks.mjs --command: build on another\nmodel than models.build → a warning;\n/kaizen:build-fork off, or auto → 2');
-    d.box('tool', 170, 274, 230, 40, 'plain', 'Claude calls a tool');
-    d.box('pre1', 440, 192, 270, 82, 'gate', 'PreToolUse (Bash)', 'secret-gate.mjs: commit carrying\na secret, --no-verify → 2');
-    d.box('pre2', 440, 294, 270, 82, 'gate', 'PreToolUse (Bash, Write, Edit)', 'review-gate.mjs: push without\nreview, state writes → 2');
-    d.box('post1', 740, 192, 324, 82, 'gate', 'PostToolUse (Write, Edit)', 'post-edit.mjs: quality gate on when\ncode is edited · learnings read back');
-    d.box('post2', 740, 294, 324, 82, 'gate', 'PostToolUse (Agent, Task, Skill)', 'review-hooks.mjs --evidence:\nagent-skills’ review recorded');
+    d.box('exp', 680, 66, 384, 116, 'gate', 'UserPromptExpansion (/kaizen:…)', 'model-hooks.mjs --command (build, build-fork):\nanother model → a warning; build-fork off → 2\ncontract-gate.mjs --phase: spec, plan, constraints\nopen the contract; build, test, review freeze it');
+    d.box('tool', 170, 298, 230, 40, 'plain', 'Claude calls a tool');
+    d.box('pre1', 440, 206, 290, 96, 'gate', 'PreToolUse (Bash)', 'secret-gate.mjs: a secret, --no-verify → 2\nweakening-gate.mjs: a commit that\nweakens checks → stopped, then you');
+    d.box('pre2', 440, 322, 290, 96, 'gate', 'PreToolUse (Bash, Write, Edit)', 'review-gate.mjs: push without review,\nstate writes → 2 · contract-gate.mjs:\nfrozen criteria → stopped, then you');
+    d.box('post1', 760, 206, 304, 96, 'gate', 'PostToolUse (Write, Edit)', 'post-edit.mjs: quality gate on when\ncode is edited · learnings read back\n· contract frozen again on code');
+    d.box('post2', 760, 322, 304, 96, 'gate', 'PostToolUse (Agent, Task, Skill)', 'review-hooks.mjs --evidence:\nagent-skills’ review recorded');
     d.arrow(['msg.r', 'exp.l'], { dashed: true });
-    d.arrow(['msg.b', [550, 182], [285, 182], 'tool.t'], { dashed: true });
-    d.arrow(['tool.r', [420, 294], [420, 233], 'pre1.l'], {});
-    d.arrow(['tool.r', [420, 294], [420, 335], 'pre2.l'], {});
+    d.arrow(['msg.b', [550, 190], [285, 190], 'tool.t'], { dashed: true });
+    d.arrow(['tool.r', [420, 318], [420, 254], 'pre1.l'], {});
+    d.arrow(['tool.r', [420, 318], [420, 370], 'pre2.l'], {});
     d.arrow(['pre1.r', 'post1.l'], { tone: 'ok' });
     d.arrow(['pre2.r', 'post2.l'], { tone: 'ok' });
-    d.text(740, 184, 'allowed → the tool runs, then:', 'edge');
-    d.box('stop1', 170, 432, 270, 76, 'gate', 'Stop', 'quality-gate.mjs: verify while the\ngate is on · blocks ≤ 3 times');
-    d.box('stop2', 460, 432, 280, 76, 'gate', 'Stop', 'review-hooks.mjs --stop: the turn\nthat ran a review → review recorded');
-    d.box('stop3', 760, 432, 304, 76, 'gate', 'Stop', 'ledger-hook.mjs: charges the turn’s\ntokens to the work item · never blocks');
-    d.text(36, 546, 'Exit 0 = allow, exit 2 = block with the message on stderr (sent back to Claude, or shown to you for a command). SessionStart, PostModelSwitch,\nPostToolUse and the ledger only observe. All registrations live in hooks/hooks.json and use ${CLAUDE_PLUGIN_ROOT}; timeouts: SessionStart,\nPostModelSwitch and UserPromptExpansion 10 s, PreToolUse 30 s, PostToolUse 15 s, Stop 900 s (gate), 15 s (review), 30 s (ledger).', 'small');
+    d.text(760, 198, 'allowed → the tool runs, then:', 'edge');
+    d.box('stop1', 170, 476, 214, 92, 'gate', 'Stop', 'quality-gate.mjs:\nverify while the gate\nis on · ≤ 3 blocks');
+    d.box('stop2', 394, 476, 214, 92, 'gate', 'Stop', 'weakening-gate.mjs --stop:\nthis session’s edits\nweaken checks → once');
+    d.box('stop3', 618, 476, 214, 92, 'gate', 'Stop', 'review-hooks.mjs --stop:\nthe turn that ran a\nreview → recorded');
+    d.box('stop4', 842, 476, 222, 92, 'gate', 'Stop', 'ledger-hook.mjs: the\nturn’s tokens → work\nitem · never blocks');
+    d.text(36, 606, 'Exit 0 = allow, exit 2 = block with the message on stderr (sent back to Claude, or shown to you for a command). “Stopped, then you”: stopped once, the\nsame change retried reaches Claude Code’s permission prompt. All registrations live in hooks/hooks.json and use ${CLAUDE_PLUGIN_ROOT}; timeouts:\nSessionStart, PostModelSwitch, UserPromptExpansion 10 s, PreToolUse 30 s (contract-gate 15 s), PostToolUse 15 s, Stop 900 s (gate), 30 s, 15 s, 30 s.', 'small');
   }),
 );
 

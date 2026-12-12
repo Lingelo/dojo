@@ -74,7 +74,9 @@ permission prompt** asks you to confirm — Claude cannot answer it. The offer h
 30 minutes, once. In bypass-permissions mode nothing can ask you: the skip is refused.
 
 Direct writes to Kaizen's state (`reviews.json`, `review-pending.json`, `push-offers.json`,
-`hooks-seen.json`) and manual calls of `review-hooks.mjs` are refused.
+`hooks-seen.json`, and for the gates below `phase.json`, `gate-offers.json`, `session-edits.json`),
+manual calls of `review-hooks.mjs`, `contract-gate.mjs` and `weakening-gate.mjs`, and `contract open`
+run by Claude are refused.
 
 ## No secret committed
 
@@ -83,9 +85,191 @@ Direct writes to Kaizen's state (`reviews.json`, `review-pending.json`, `push-of
 refuses the commit — and `--no-verify`. False positives: `secrets.ignore` (path globs). Check by hand:
 `node $K secrets scan [--staged | --base <ref>]`.
 
+## The agent does not grade its own work
+
+agent-skills makes the spec's **success criteria**, the tasks' **acceptance criteria** and
+`CONSTRAINTS.md` the agent's working contract, and asks it never to lower the bar
+(`constraint-driven-development`: "the only thing standing between it and main is a test suite the agent
+also wrote"). Instructions are not enough when a long build or a CI repair meets a red check: the cheapest
+road to green is to change the goal or the check. Two hooks make that road visible and put you on it:
+
+- the **frozen contract** — while building, what the work is graded on does not change without you;
+- **no weakening** — a commit or a turn that lowers verification stops and asks.
+
+Both use the review gate's override, so you only learn one: **stopped once**, Claude asks you
+(AskUserQuestion, keeping the contract or restoring the checks as the first option); if you choose to go
+ahead, Claude retries **the same change** and **Claude Code's own permission prompt** asks you to confirm
+— Claude cannot answer it. The offer holds for that change, in that session, for 30 minutes, once. In
+bypass-permissions mode nobody can be asked: refused. Every stop is logged (`friction.jsonl`, read by
+`/kaizen:metrics`).
+
+### The frozen contract
+
+`contract-gate.mjs`, PreToolUse on `Write`, `Edit`, `MultiEdit` and `Bash`.
+
+**What is frozen.** Reading is always free — agent-skills makes these files the work's contract.
+
+| File | Frozen | Free |
+|---|---|---|
+| `SPEC.md`, `docs/SPEC.md`, a delta `SPEC-<change>.md`, `spec/**/*.md` | each item of a `Success Criteria` or `Acceptance Criteria` section | every other section, the `Status:` line, adding a criterion |
+| `tasks/**/*.md` | each item of a task's `**Acceptance criteria:**` block | ticking a box (`[ ]` → `[x]`), adding a criterion or a task, the rest of the task |
+| `CONSTRAINTS.md` | every line, additions included (a new Exceptions row lowers the bar) | the `Measured` section (the ratchet updates it), the `Last reviewed:` line |
+| `contract.frozen` globs (yours: acceptance tests, golden files) | the whole file | — |
+
+Removing or rewording a criterion is a change; whitespace, line endings, table padding and the checkbox
+state are not. A file that does not exist yet, or has no criteria section yet, has no contract: writing
+the first spec is free.
+
+**How an edit is judged.** For `Write`, `Edit` and `MultiEdit`, the hook rebuilds the file as the tool
+would leave it and compares the two contracts — never a guess from the text replaced. A `Bash` command
+cannot be simulated: one that **writes** an existing contract file is stopped — a redirection (`>`,
+`>>`, `>|`), `sed -i`, `perl -i`, `tee`, `mv`, `cp` onto it, `rm`, `truncate`, `dd of=`,
+`git checkout` / `git restore` of it (`git -C dir` included), a `node -e` / `python -c` script or one fed
+by a here-document (`python3 - <<'EOF'`) that opens it for writing, and the same inside `bash -c "…"`,
+`sh <<EOF` or `eval`. A here-document's body is data: `cat <<EOF > notes.md` naming `SPEC.md` in its text
+writes `notes.md` only. `cat`, `grep`, `sed -n`, `perl -ne` and copying it elsewhere are reads. To tick a
+box, use the Edit tool.
+
+**When it is open.** The contract is frozen unless the session is in the spec or plan phase:
+
+| Event | Contract |
+|---|---|
+| a session starts, or no command was typed | frozen |
+| you type `/kaizen:spec` or `/kaizen:plan` | open for this session |
+| you type `/kaizen:constraints` | `CONSTRAINTS.md` open for this session (the spec and the tasks stay frozen) |
+| you type a build, test or review command: `/kaizen:build`, `build-fork`, `test`, `code-simplify`, `webperf`, `a11y`, `debug`, `watch`, `learn`, `metrics`, `review`, `security`, `ship` | frozen (and an opening from a terminal is closed too) |
+| the session edits a code file (the build started in plain words) | frozen — except after `/kaizen:constraints`, which installs the tools that enforce the bar (scripts, CI, configuration) while it writes `CONSTRAINTS.md` |
+| you run `node $K contract open` in a terminal | open for every session, until a session edits code, types a build command, or `contract close` |
+
+`/kaizen:ideate`, `adr`, `doubt`, `migrate` and the skills of Kaizen's own (`setup`, `learn`'s capture…)
+leave the phase as it is. Only you can open it: the phase is recorded by a UserPromptExpansion hook,
+which fires on commands **you type**, and Claude running `contract open` (however quoted), calling the
+state functions from a script, or writing `.kaizen/state/phase.json` is refused by the review gate's
+state protection. `node $K contract status` shows what is frozen and whether it is open.
+
+**Kaizen's own configuration is yours too.** Whatever the phase — and even with the contract off — an
+edit of `.kaizen/config.json` or `config.local.json` that **loosens a gate** gets the same stop-then-ask:
+a gate turned off (`gate.enabled`, `review.require_before_push`, `secrets.scan`, `contract.enabled`,
+`weakening.enabled`), `gate.max_blocks`, `timeout_seconds`, `budget_seconds` or `max_age_hours` lowered,
+a `gate.targeted` command added or changed, `review.max_unreviewed_lines` raised, a path added to
+`secrets.ignore` or `weakening.ignore`, a glob removed from `contract.frozen`, `weakening.tests` or
+`weakening.ci`, a check the quality gate runs changed or removed — compared as it runs them, detected
+commands included, so `"verify": { "test": "true" }` over a detected `npm test` counts — or a file that
+would no longer be valid JSON (an unreadable configuration turns every gate off). Tightening and every
+other key are free. A Bash command writing either file, or removing or moving `.kaizen/`, is stopped: it
+cannot be checked key by key — use the Edit tool.
+
+**What Claude is told.** The criteria the change removes (`-`) or adds (`+`), and what to do instead:
+make the code meet the criterion as written; if it cannot, keep the criterion and tell you why; if the
+criterion itself is wrong, ask you. In an autonomous run with nobody to ask, keep the contract and report
+the conflict.
+
+### No weakening
+
+`weakening-gate.mjs`, PreToolUse on `Bash` (before `git commit`) and Stop.
+
+Before a `git commit` Claude runs, the hook reads what it is about to record — the index (a deletion
+staged in an earlier call included), plus what a `git add` or `git rm` in the same command or `commit -a`
+brings in, simulated in a copy of the index (the real one is never touched); `git commit <paths>`
+records those paths alone, as git does (only when each path exists — a word that names nothing never
+narrows what is read; a `git rm` or `git mv` under those paths is included). Paths are read from the
+folder each command runs in — `cd`, `pushd`, subshells, `git -C`, a commit run in another repository —
+and looks
+for the moves that make a check pass by lowering it. A command that **rewrites** an analysed file and
+commits it in the same call (`sed -i … tests/a.test.js && git commit -am wip`) cannot be read before it
+runs: it is stopped with a request to commit apart.
+
+| Kind | Detected in | Example |
+|---|---|---|
+| `test_deleted` | a test file deleted (a move is not a deletion) | `git rm src/cart.test.js` |
+| `test_disabled` | skip / only / todo markers added to a test file | `it.skip`, `describe.only`, `xit`, `it.todo`, `{ skip: true }`, `@pytest.mark.skip`, `t.Skip()`, `@Disabled`, `@Ignore`, `[Ignore]`, `#[ignore]`, `markTestSkipped`, `XCTSkip` |
+| `tests_removed` | fewer test declarations in a test file | an `it(…)` / `def test_…` / `func Test…` / `@Test` gone |
+| `assertions_removed` | fewer assertion lines in a test file that stays | an `expect(…)` / `assert…` / `t.Errorf` deleted or commented out |
+| `threshold_lowered` | a coverage minimum lowered or removed, a maximum raised, in a quality configuration | `fail_under = 85` → `80`, `branches: 80` → `75`, `--cov-fail-under`, `--max-warnings 0` → `25` |
+| `ci_disabled` | a CI job made non-blocking or off, a CI file deleted | `continue-on-error: true`, `allow_failure: true`, `if: false`, `when: never` |
+| `ci_step_removed` | fewer check commands in a CI file | `- run: npm test` removed |
+| `failure_ignored` | a check command made unable to fail, in CI, `package.json`, a Makefile or a task runner | `npm test \|\| true` |
+
+Test files are recognized by path (`tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`,
+`*_test.go`, `*Test.java`…, not fixtures nor snapshots); CI files are GitHub Actions, GitLab CI,
+CircleCI, Azure Pipelines, Jenkins, Bitbucket, Buildkite, Travis and Woodpecker. `weakening.tests` and
+`weakening.ci` add your own globs, `weakening.ignore` removes paths.
+
+**False positives are kept down by design.** Every count is **net, per file**: rewriting, renaming or
+moving tests and assertions keeps the count and passes; only a net loss speaks. A deleted test file and
+an added one with the same name are a move; cases folded into one parametrized test (`it.each`,
+`@pytest.mark.parametrize`, `@ParameterizedTest`, `[Theory]`, `t.Run`) are not fewer tests. Check
+commands are counted per command, not per line (`npm run lint && npm test` is two). `threshold`,
+`minimum` and `break` only count in a coverage configuration (JSON Schema and autoscaler minimums are
+product data); `|| true` after a cleanup (`rm -rf coverage || true`) is not a check ignored. Raising a
+threshold, removing a skip marker, making a job blocking again are silent: tightening never stops
+anything. Comments are not code. The rest:
+[False positives of the integrity gates](../troubleshooting.md#false-positives-of-the-integrity-gates).
+
+**At the end of a turn**, the Stop hook runs the same analysis on the **uncommitted** changes of the
+files **this session** edited (another session's work, or yours, is not this turn's). A Stop hook
+cannot ask you: it blocks once per distinct set of findings, with what to do instead, then lets the turn
+end — Claude must say what it weakened. The commit is checked again.
+
+**In CI**, the same analysis on a branch: `node $K weakening scan --base origin/main` (exit 1 on a
+finding, `--json` for the details). It is the answer to the first limit below.
+
+### Turning them off, cleanly
+
+| You want | Do |
+|---|---|
+| change a criterion that turned out wrong | type `/kaizen:spec` (or `plan`), or confirm Claude's change in Claude Code's prompt |
+| change the contract from a script or a headless factory | `node $K contract open` before, `contract close` after (from your terminal or the factory, not Claude) |
+| remove a feature with its tests | confirm the commit in Claude Code's prompt — it is logged, never hidden |
+| a path the analysis misreads | `weakening.ignore` (path globs) in `.kaizen/config.json` |
+| freeze more (acceptance tests, golden files) | `contract.frozen` (path globs) |
+| no gate at all | `contract.enabled: false`, `weakening.enabled: false` — `doctor` says so |
+
+Edit `.kaizen/config.json` yourself for these: when Claude makes a change that loosens a gate, it stops
+and asks you first (above).
+
+### Limits, honestly
+
+- **A hook is bypassed by a script in between.** The Bash check reads the command, not what a script it
+  runs will do: `python tools/rewrite.py` editing `SPEC.md`, or a generated patch, passes. The commit
+  check sees the diff whatever wrote it, but a script can commit with `git` called from inside it. These
+  gates protect against **forgetting and drift**, the agent taking the easy road without saying so — not
+  against an agent set on getting around them. `weakening scan` in CI and your review of the diff close
+  that gap.
+- **Heuristics, not semantics.** An assertion made weaker (`toEqual(3)` → `toBeTruthy()`), a test body
+  emptied but kept, a `test` script changed to `echo ok`, a threshold moved to a file the analysis does
+  not read, pass. Suppression comments (`@ts-ignore`, `eslint-disable`) and stubs are agent-skills' floor
+  guard's job (below).
+- **The real separation is outside Kaizen.** An agent that can read the criteria and the tests can write
+  code to them. Acceptance scenarios it cannot see, run by someone else, are the factory's job around
+  Kaizen — Kaizen keeps the agent from changing what it can see.
+- **The phase depends on the commands you type.** Whether UserPromptExpansion fires for a slash command
+  passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
+  `close` around the spec phase.
+- **The command reader is not a shell.** It reads quotes, here-documents and here-strings, comments,
+  `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
+  runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
+  closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the
+  reader cannot pair — the contract gate may then stop a command that only quotes a contract path. It does not see a here-document piped into an
+  interpreter (`cat <<EOF | python3`), Node reached through `$NODE` or `npx node`, nor what a patch
+  (`git apply`) changes. An inline script that writes any file and merely names a contract file is
+  stopped (a false positive: use the Edit tool).
+- **The end-of-turn check sees the files edited with Write/Edit.** A file changed by a Bash command is
+  not in the session's list: only the commit check (and CI) sees it.
+- **A parametrized refactor hides a loss.** When a file gains a parametrization, its counts are not
+  compared: dropping another test in the same commit passes. A refactor into a plain loop is not
+  recognized and asks (a false positive, below).
+- **Two sessions at once.** The offers (`gate-offers.json`) are read and written without a lock: two
+  sessions stopped at the same instant can lose one's offer (one more stop) or keep a spent one (one more
+  Claude Code prompt) — never a change let through without you.
+- **Windows.** Paths are compared as the repository's; a Git Bash path such as `/c/repo/SPEC.md` is not
+  recognized as one: a relative path or the Edit tool is.
+
 agent-skills' **floor guard** (from `/kaizen:constraints`) is the complement for the other ways a bar
-gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds edited down. It lives in
-your repository (pre-commit and CI); `kaizen doctor` reports whether it is wired.
+gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds edited down in
+`CONSTRAINTS.md`. It lives in your repository (pre-commit and CI) and runs for everyone, human or agent;
+Kaizen's gates run on what Claude does, in every Kaizen repository, with nothing to install, and add CI
+configurations and coverage settings. `kaizen doctor` reports whether each is wired.
 
 ## The model hooks
 
@@ -110,6 +294,8 @@ What they can and cannot see of the model: [Models per phase](the-loop.md#models
 | `plugin_declared` | `.claude/settings.json` does not declare `kaizen@dojo` and its marketplace: clones run without Kaizen |
 | `agent_skills` | `agent-skills@dojo` is enabled too: Kaizen embeds it, so its skills load twice — disable it |
 | `floor_guard` | `CONSTRAINTS.md` exists but its floor guard runs from no hook nor CI |
+| `contract` | `hooks.json` does not register `contract-gate.mjs` (PreToolUse, and `--phase` on UserPromptExpansion); `·` when `contract.enabled: false`. Otherwise lists what is frozen |
+| `weakening` | `hooks.json` does not register `weakening-gate.mjs` (PreToolUse on Bash, and `--stop` on Stop); `·` when `weakening.enabled: false` |
 | `hooks` | in a skill, no Kaizen hook has fired in this repo: every gate is off in this session |
 | `verify` | no verification command: the quality gate has nothing to run |
 | `review`, `pushed` | the branch, or what was already pushed, has no recorded review |
