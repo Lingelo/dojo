@@ -87,3 +87,21 @@ test('metrics friction: time stopped on push, skip share, checks that block, sti
   assert.equal(friction(dir, new Date(Date.UTC(2026, 10, 1))), null, 'nothing in the window');
   cleanup(dir);
 });
+
+test('metrics friction: the frozen contract and no-weakening stops, by kind', () => {
+  const dir = tempRepo({});
+  const t = (min) => new Date(Date.UTC(2026, 9, 1, 10, min)).toISOString();
+  const log = [
+    { at: t(0), gate: 'contract', kind: 'asked', file: 'SPEC.md', contract: 'spec' },
+    { at: t(1), gate: 'contract', kind: 'confirm_asked', file: 'SPEC.md', contract: 'spec' },
+    { at: t(2), gate: 'contract', kind: 'asked', file: 'CONSTRAINTS.md', contract: 'constraints' },
+    { at: t(3), gate: 'weakening', kind: 'asked', kinds: ['test_disabled', 'assertions_removed'] },
+    { at: t(4), gate: 'weakening', kind: 'refused', kinds: ['test_disabled'] },
+    { at: t(5), gate: 'weakening', kind: 'stop_blocked', kinds: ['ci_disabled'] },
+  ];
+  writeFiles(dir, { '.kaizen/state/friction.jsonl': `${log.map((e) => JSON.stringify(e)).join('\n')}\n` });
+  const f = friction(dir, new Date(Date.UTC(2026, 8, 1)));
+  assert.deepEqual(f.contract, { asked: 2, confirm_asked: 1, refused: 0, by_contract: { spec: 1, constraints: 1 } });
+  assert.deepEqual(f.weakening, { asked: 1, confirm_asked: 0, refused: 1, stop_blocked: 1, by_kind: { test_disabled: 1, assertions_removed: 1, ci_disabled: 1 } });
+  cleanup(dir);
+});

@@ -21,19 +21,27 @@
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/model-hooks.mjs\" --command", "timeout": 10 }
         ]
+      },
+      {
+        "matcher": "^(kaizen|agent-skills):[a-z0-9-]+$",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/contract-gate.mjs\" --phase", "timeout": 10 }
+        ]
       }
     ],
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/secret-gate.mjs\"", "timeout": 30 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/secret-gate.mjs\"", "timeout": 30 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/weakening-gate.mjs\"", "timeout": 30 }
         ]
       },
       {
         "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/review-gate.mjs\"", "timeout": 30 }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/review-gate.mjs\"", "timeout": 30 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/contract-gate.mjs\"", "timeout": 15 }
         ]
       }
     ],
@@ -55,6 +63,7 @@
       {
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/quality-gate.mjs\"", "timeout": 900 },
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/weakening-gate.mjs\" --stop", "timeout": 30 },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/review-hooks.mjs\" --stop", "timeout": 15 },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/ledger-hook.mjs\"", "timeout": 30 }
         ]

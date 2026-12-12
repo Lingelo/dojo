@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { docsRoot, git, loadConfig, verifyCommands } from './lib.mjs';
 import { checkPush, currentBranch } from './review-state.mjs';
 import { readAgentSkills } from './agentskills.mjs';
+import { contractStatus } from './contract.mjs';
 
 export const MARKETPLACE = 'dojo';
 export const PLUGIN_ID = `kaizen@${MARKETPLACE}`;
@@ -106,7 +107,21 @@ export function declarePlugin(root) {
   return { written: '.claude/settings.json', enabled: missing };
 }
 
-export function doctor(root, { inSkill = false, now = Date.now() } = {}) {
+// Which of the integrity gates the plugin's hooks.json registers, on the events and tools they need.
+const HOOKS_FILE = fileURLToPath(new URL('../hooks/hooks.json', import.meta.url));
+export function gateWiring(hooks = readJson(HOOKS_FILE)) {
+  const regs = Object.entries(hooks?.hooks || {}).flatMap(([event, groups]) => (groups || []).flatMap((g) => (g.hooks || []).map((h) => ({ event, matcher: String(g.matcher || ''), command: String(h.command || '') }))));
+  const has = (event, script, { flag = null, tools = [] } = {}) =>
+    regs.some((r) => r.event === event && r.command.includes(`scripts/${script}`) && (flag ? r.command.includes(flag) : !/ --\w/.test(r.command.split(script)[1] || '')) && tools.every((t) => new RegExp(`(^|\\|)${t}(\\||$)`).test(r.matcher)));
+  return {
+    contract: has('PreToolUse', 'contract-gate.mjs', { tools: ['Write', 'Edit', 'MultiEdit', 'Bash'] }),
+    phase: has('UserPromptExpansion', 'contract-gate.mjs', { flag: '--phase' }),
+    weakening: has('PreToolUse', 'weakening-gate.mjs', { tools: ['Bash'] }),
+    weakeningStop: has('Stop', 'weakening-gate.mjs', { flag: '--stop' }),
+  };
+}
+
+export function doctor(root, { inSkill = false, now = Date.now(), hooks = undefined } = {}) {
   const config = loadConfig(root);
   const checks = [];
   const add = (id, title, status, evidence, fix = null) => checks.push({ id, title, status, evidence, fix });
@@ -171,6 +186,26 @@ export function doctor(root, { inSkill = false, now = Date.now() } = {}) {
     add('hooks', 'Claude Code hooks firing', 'info', 'not verified: no Claude Code session with Kaizen has started here yet', 'start a session with the plugin enabled');
   }
 
+
+  // The gates against the agent grading its own work: registered in hooks.json, on in the configuration.
+  {
+    const w = gateWiring(hooks);
+    const missing = (list) => list.filter(([, ok]) => !ok).map(([what]) => what);
+    const fix = 'reinstall or update the plugin (/plugin): its hooks/hooks.json lacks a registration';
+    const c = contractStatus(root, config);
+    const contractMissing = missing([['PreToolUse contract-gate.mjs (Write, Edit, MultiEdit, Bash)', w.contract], ['UserPromptExpansion contract-gate.mjs --phase', w.phase]]);
+    if (config.contract.enabled === false) add('contract', 'Frozen contract', 'info', 'off (contract.enabled: false): the spec, the tasks and CONSTRAINTS.md can change while building');
+    else if (contractMissing.length) add('contract', 'Frozen contract', 'warn', `not registered: ${contractMissing.join(', ')}`, fix);
+    else {
+      const frozen = c.files.length ? c.files.map((f) => `${f.file} (${f.kind === 'constraints' || f.kind === 'frozen' ? 'whole file' : `${f.criteria} criteria`})`).join(', ') : 'nothing yet (no success criteria, acceptance criteria nor CONSTRAINTS.md)';
+      const open = c.repository ? `; open for the repository since ${c.repository.at} (contract open), until code is edited` : '';
+      add('contract', 'Frozen contract', 'ok', `frozen while building: ${frozen}${open}`);
+    }
+    const weakMissing = missing([['PreToolUse weakening-gate.mjs (Bash)', w.weakening], ['Stop weakening-gate.mjs --stop', w.weakeningStop]]);
+    if (config.weakening.enabled === false) add('weakening', 'No weakening', 'info', 'off (weakening.enabled: false): a commit may skip tests, drop assertions or lower thresholds unnoticed');
+    else if (weakMissing.length) add('weakening', 'No weakening', 'warn', `not registered: ${weakMissing.join(', ')}`, fix);
+    else add('weakening', 'No weakening', 'ok', `every git commit Claude runs, and the end of each turn, checked for skipped or deleted tests, removed assertions, lowered thresholds and disabled CI${config.weakening.ignore.length ? ` (ignored: ${config.weakening.ignore.join(', ')})` : ''}; in CI: node $K weakening scan --base origin/main`);
+  }
 
   const verify = verifyCommands(root, config);
   const names = Object.keys(verify.commands);

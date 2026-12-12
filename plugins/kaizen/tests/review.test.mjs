@@ -175,6 +175,26 @@ test('bypass-permissions mode: Kaizen cannot ask the user, the skip is refused',
   cleanup(dir);
 });
 
+test('the frozen contract and no-weakening state is protected too: Claude cannot open the contract or spend an offer', () => {
+  const dir = featureRepo();
+  const write = (file) => spawnSync(process.execPath, [REVIEW_GATE], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', 'state', file) }, cwd: dir }), encoding: 'utf8' });
+  for (const f of ['phase.json', 'gate-offers.json', 'session-edits.json']) assert.equal(write(f).status, 2, f);
+  for (const c of [
+    'echo {} > .kaizen/state/phase.json',
+    `node -e "require('fs').writeFileSync('.kaizen/state/gate-offers.json','{}')"`,
+    'node "$K" contract open',
+    'node plugins/kaizen/scripts/kaizen.mjs contract open',
+    `echo '{"command_name":"kaizen:spec"}' | node scripts/contract-gate.mjs --phase`,
+    `echo '{}' | node "/x/scripts/weakening-gate.mjs" --stop`,
+  ]) {
+    const r = prePush(dir, c);
+    assert.equal(r.status, 2, c);
+  }
+  // Reading the status, closing the contract, and code that only mentions the files are fine.
+  for (const c of ['node "$K" contract status', 'node "$K" contract close', 'grep -n contract-gate README.md']) assert.equal(prePush(dir, c).status, 0, c);
+  cleanup(dir);
+});
+
 test('branch without code changes: nothing to review', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'app.js': 'a\n' });
   gitc(dir, ['checkout', '-qb', 'feat/empty']);
