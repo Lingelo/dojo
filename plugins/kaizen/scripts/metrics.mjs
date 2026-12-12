@@ -281,6 +281,8 @@ export function friction(root, from) {
       confirm_asked: count((e) => e.gate === 'weakening' && e.kind === 'confirm_asked'),
       refused: count((e) => e.gate === 'weakening' && e.kind === 'refused'),
       stop_blocked: count((e) => e.gate === 'weakening' && e.kind === 'stop_blocked'),
+      // a command that wrote an analysed file and committed it in one call: asked to commit apart
+      separate: count((e) => e.gate === 'weakening' && e.kind === 'separate'),
       // First stops only: a retry (confirm_asked, refused) is the same findings again.
       by_kind: events.filter((e) => e.gate === 'weakening' && ['asked', 'stop_blocked'].includes(e.kind)).flatMap((e) => e.kinds || []).reduce((o, k) => ((o[k] = (o[k] || 0) + 1), o), {}),
     },

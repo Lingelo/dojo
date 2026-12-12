@@ -221,6 +221,9 @@ function liftHeredocs(cmd) {
   return { line: out, bodies };
 }
 
+// The command line without its here-document bodies (secrets.mjs commitPlan reads it).
+export const withoutHeredocs = (cmd) => liftHeredocs(String(cmd || '')).line.replace(/\0H\d+/g, 'EOF');
+
 // Shell words and operators, quotes removed. Enough to find what a command writes, not a shell parser.
 function tokenize(cmd) {
   const out = [];
@@ -361,6 +364,30 @@ export function commandWrites({ words, redirects, heredocs = [] }, isProtected, 
 // The files a Bash command writes (or removes) among those `isProtected` accepts: [{ path, how }].
 export function bashWrites(command, isProtected, depth = 0) {
   return shellCommands(command).flatMap((c) => commandWrites(c, isProtected, depth));
+}
+
+// Does a Bash command run what only the user or the hooks may (review-gate.mjs refuses it)? A gate hook
+// called by hand, `contract open`, or an inline / here-document script calling the state writers. Read
+// command by command: a commit message or a grep naming them is not a call. A script file that imports
+// them is not seen (the "script in between" limit).
+const WRITERS = /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/;
+export function callsGateState(command, depth = 0) {
+  for (const c of shellCommands(command)) {
+    const { name, args } = invocation(c.words);
+    if ((SHELLS.test(name) || name === 'eval') && depth < 4) {
+      const k = args.findIndex((a) => /^-[a-zA-Z]*c$/.test(a));
+      const inner = name === 'eval' ? [args.join(' ')] : k >= 0 && args[k + 1] !== undefined ? [args[k + 1]] : c.heredocs;
+      if (inner.some((s) => callsGateState(s, depth + 1))) return true;
+      continue;
+    }
+    if (!/^(node|deno|bun)$/.test(name)) continue;
+    if (args.some((a) => /(^|[\\/])(contract|weakening)-gate\.mjs$/.test(a))) return true;
+    const i = args.indexOf('contract');
+    if (i >= 0 && args[i + 1] === 'open') return true;
+    const code = [...args.filter((a, j) => j > 0 && /^(-e|-p|--eval|--print|eval)$/.test(args[j - 1])), ...c.heredocs];
+    if (code.some((s) => WRITERS.test(s))) return true;
+  }
+  return false;
 }
 
 // --- Kaizen's own configuration: loosening a gate is the user's call ----------------------------------

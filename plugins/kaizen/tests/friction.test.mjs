@@ -98,10 +98,12 @@ test('metrics friction: the frozen contract and no-weakening stops, by kind', ()
     { at: t(3), gate: 'weakening', kind: 'asked', kinds: ['test_disabled', 'assertions_removed'] },
     { at: t(4), gate: 'weakening', kind: 'refused', kinds: ['test_disabled'] },
     { at: t(5), gate: 'weakening', kind: 'stop_blocked', kinds: ['ci_disabled'] },
+    { at: t(6), gate: 'contract', kind: 'asked', file: '.kaizen/config.json', contract: 'config' },
+    { at: t(7), gate: 'weakening', kind: 'separate', files: ['tests/a.test.js'] },
   ];
   writeFiles(dir, { '.kaizen/state/friction.jsonl': `${log.map((e) => JSON.stringify(e)).join('\n')}\n` });
   const f = friction(dir, new Date(Date.UTC(2026, 8, 1)));
-  assert.deepEqual(f.contract, { asked: 2, confirm_asked: 1, refused: 0, by_contract: { spec: 1, constraints: 1 } });
-  assert.deepEqual(f.weakening, { asked: 1, confirm_asked: 0, refused: 1, stop_blocked: 1, by_kind: { test_disabled: 1, assertions_removed: 1, ci_disabled: 1 } });
+  assert.deepEqual(f.contract, { asked: 3, confirm_asked: 1, refused: 0, by_contract: { spec: 1, constraints: 1, config: 1 } });
+  assert.deepEqual(f.weakening, { asked: 1, confirm_asked: 0, refused: 1, stop_blocked: 1, separate: 1, by_kind: { test_disabled: 1, assertions_removed: 1, ci_disabled: 1 } });
   cleanup(dir);
 });

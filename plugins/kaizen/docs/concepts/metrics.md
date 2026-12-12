@@ -79,9 +79,10 @@ recorded, push confirmed by you). Logging never changes a decision.
 | `reviews_recorded` | reviews Kaizen recorded |
 | `quality.blocked`, `quality.released`, `quality.escalated`, `quality.by_check` | turns the quality gate stopped, gates released after `max_blocks`, gates that asked for an Opus subagent ([`models.escalate_after`](../reference/configuration.md#models)), the checks that block most |
 | `secrets.refused`, `secrets.no_verify` | commits refused for a secret, `--no-verify` attempts |
-| `contract.asked`, `contract.by_contract` | edits of the [frozen contract](gates.md#the-frozen-contract) stopped while building (Claude asked you), by file kind (`spec`, `tasks`, `constraints`, `frozen`) |
+| `contract.asked`, `contract.by_contract` | edits of the [frozen contract](gates.md#the-frozen-contract) stopped while building (Claude asked you), by file kind (`spec`, `tasks`, `constraints`, `frozen`, and `config` for a loosening of `.kaizen/config*.json`) |
 | `contract.confirm_asked`, `contract.refused` | the same change retried: Claude Code's prompt reached you; refused in bypass mode |
 | `weakening.asked`, `weakening.stop_blocked`, `weakening.by_kind` | commits stopped and turns blocked for [weakening verification](gates.md#no-weakening), by kind (`test_disabled`, `assertions_removed`…) |
+| `weakening.separate` | commits stopped because the same command rewrote an analysed file first (asked to commit apart) — often: a habit to change, not a weakening |
 | `weakening.confirm_asked`, `weakening.refused` | the same commit retried: Claude Code's prompt reached you; refused in bypass mode |
 | `other_refusals` | direct writes to Kaizen's gate state refused (`state`) |
 | `events` | every event of the window, all gates together |

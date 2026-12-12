@@ -7,6 +7,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, globToRegex } from './lib.mjs';
+import { withoutHeredocs } from './contract.mjs';
 
 export const SECRET_PATTERNS = [
   // AI / ML (Anthropic before OpenAI: both start with sk-)
@@ -184,7 +185,8 @@ export function commitPlan(command) {
   const plan = { commit: false, noVerify: false, staged: true, worktree: false, untrackedFiles: false, paths: [] };
   const addPaths = [];
   let addAll = false;
-  for (const tokens of segments(String(command || ''))) {
+  // A here-document's body (a commit message given with -F -) is data, not commands.
+  for (const tokens of segments(withoutHeredocs(String(command || '')))) {
     const call = gitCall(tokens);
     if (!call) continue;
     if (call.sub === 'add' && !plan.commit) {

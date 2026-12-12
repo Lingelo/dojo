@@ -268,6 +268,19 @@ test('commit hook: what the commit records is read, and a file changed in the sa
   }
 });
 
+test('commit hook: a commit message in a here-document is a message, not commands', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'src/x.js': 'x\n', 'tests/wip.test.js': "it('later', () => {});\n" });
+  try {
+    writeFiles(dir, { 'src/x.js': 'y\n', 'tests/wip.test.js': S(SKIP, "('later', () => {});\n") });
+    gitc(dir, ['add', 'src/x.js']);
+    const msg = "git commit -F - <<'EOF'\nfeat: x\n\nThe skipped test stays out; it lands later with\ngit commit -a\nEOF";
+    assert.equal(bash(dir, msg).code, 0, 'only src/x.js is staged; the skipped test is not in this commit');
+    assert.equal(bash(dir, 'git commit -a -m wip').code, 2, 'while commit -a takes it');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('commit hook: bypass mode refuses, configuration narrows or turns it off, outside Kaizen it is silent', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'legacy/old.test.js': "it('x', () => {});\n", 'tests/a.test.js': "it('a', () => {\n  expect(1).toBe(1);\n});\n" });
   try {

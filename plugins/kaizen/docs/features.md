@@ -67,13 +67,20 @@ reading are free. Open while you are in `/kaizen:spec`, `/kaizen:plan` or `/kaiz
 again by a build command or the first code edit; `node $K contract open` from a terminal for headless
 runs. More paths: `contract.frozen`. Off: `contract.enabled: false`. → [The frozen contract](concepts/gates.md#the-frozen-contract)
 
+Whatever the phase, and even with the contract off, a change **Claude** makes to `.kaizen/config.json`
+or `config.local.json` that loosens a gate (turned off, a path ignored, a `verify` command changed,
+invalid JSON) is stopped the same way. There is no switch for this one: it only reads Claude's edits —
+edit the file yourself and nothing is checked.
+
 ## No weakening
 
 A `git commit` that deletes or disables tests (`skip`, `only`, `xit`, `@Disabled`, `it.todo`…), removes
 assertions from a test that stays, lowers a coverage threshold, or makes CI unable to fail
 (`continue-on-error`, `allow_failure`, `if: false`, `|| true`) is stopped once, the review gate's way;
 the end of a turn that leaves such changes uncommitted is blocked once. Net counts per file: moving,
-renaming and rewriting tests pass. The same analysis for CI: `node $K weakening scan --base origin/main`.
+renaming and rewriting tests pass. The commit is read as git will record it (a deletion staged earlier, a
+`git rm` in the same command); a command that rewrites a test, CI or configuration file and commits it
+in the same call is asked to commit apart. The same analysis for CI: `node $K weakening scan --base origin/main`.
 Off: `weakening.enabled: false`; false positives: `weakening.ignore`. → [No weakening](concepts/gates.md#no-weakening)
 
 ## Learnings

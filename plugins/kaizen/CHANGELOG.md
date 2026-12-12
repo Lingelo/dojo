@@ -55,8 +55,12 @@ Two gates against the agent grading its own work
 - Task acceptance headers also read as `**Acceptance criteria**:` and `### Acceptance criteria`.
 - `/kaizen:constraints` stays open while it installs its tools (a code edit no longer freezes it); a
   build command typed also closes an opening made from a terminal.
-- The state protection reads `node "$K" contract "open"` and `${K}` forms, and a script calling the state
-  writers (`setPhase`, `writeState`, `gateOffer`).
+- The state protection reads `node "$K" contract "open"` and `${K}` forms, `bash -c`, and an inline or
+  here-document script calling the state writers (`setPhase`, `writeState`, `gateOffer`) — command by
+  command, so a commit message or a `grep` naming them is not refused.
+- `commitPlan` (secret and weakening gates) skips here-document bodies: a commit message given with
+  `-F - <<EOF` that mentions `git commit -a` no longer widens what the commit is read as.
+- `metrics` friction: `weakening.separate` (asked to commit apart) and `contract.by_contract.config`.
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

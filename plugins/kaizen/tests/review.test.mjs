@@ -190,12 +190,22 @@ test('the frozen contract and no-weakening state is protected too: Claude cannot
     'node "${K}" contract open',
     "node kaizen.mjs contract 'open'",
     `node -e "import('./scripts/contract.mjs').then((m) => m.setPhase(process.cwd(), '*', 'open', 'x'))"`,
+    `node -e "import('./scripts/lib.mjs').then((m) => { const s = {}; m.writeState(process.cwd(), 'phase.json', s); })"`,
+    "node --input-type=module <<'EOF'\nimport { gateOffer } from './scripts/lib.mjs';\ngateOffer(process.cwd(), 'k');\nEOF",
+    `bash -c 'node "$K" contract open'`,
   ]) {
     const r = prePush(dir, c);
     assert.equal(r.status, 2, c);
   }
   // Reading the status, closing the contract, and code that only mentions the files are fine.
-  for (const c of ['node "$K" contract status', 'node "$K" contract close', 'grep -n contract-gate README.md']) assert.equal(prePush(dir, c).status, 0, c);
+  for (const c of [
+    'node "$K" contract status',
+    'node "$K" contract close',
+    'grep -n contract-gate README.md',
+    'node --test tests/*.test.mjs && git commit -m "fix: writeState race"',
+    'node x.mjs && grep -n setPhase scripts/contract.mjs',
+    "git commit -F - <<'EOF'\nfix: node \"$K\" contract open is refused\nEOF",
+  ]) assert.equal(prePush(dir, c).status, 0, c);
   cleanup(dir);
 });
 
