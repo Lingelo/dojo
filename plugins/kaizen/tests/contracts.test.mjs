@@ -38,7 +38,7 @@ test('four skills of its own, agent-skills embedded: its skills loaded, its pers
   assert.ok(want['code-reviewer.md'], 'the code-reviewer persona the review hook records');
 });
 
-test('every persona runs on a model Kaizen chose: Opus for the review and the security audit, Sonnet for the inventories', async () => {
+test('every persona runs on a model Kaizen chose: Opus for the review, the security and the accessibility audits, Sonnet for the inventories', async () => {
   const { PERSONA_RUNTIME, withFields } = await import('../scripts/aliases.mjs');
   const { FORK } = await import('../scripts/aliases.mjs');
   const agents = readdirSync(join(PLUGIN, 'agents')).filter((f) => f.endsWith('.md'));
@@ -54,10 +54,14 @@ test('every persona runs on a model Kaizen chose: Opus for the review and the se
   assert.deepEqual(PERSONA_RUNTIME['security-auditor'], { model: 'opus', effort: 'high' });
   assert.deepEqual(PERSONA_RUNTIME['test-engineer'], { model: 'sonnet', effort: 'medium' });
   assert.deepEqual(PERSONA_RUNTIME['web-performance-auditor'], { model: 'sonnet', effort: 'low' });
+  assert.deepEqual(PERSONA_RUNTIME['accessibility-auditor'], { model: 'opus', effort: 'medium' });
   assert.deepEqual(FORK.runtime, { model: 'sonnet', effort: 'medium' });
   // An upstream field of the same name is replaced, a new one goes last, the body is untouched.
   assert.equal(withFields('---\nname: x\nmodel: inherit\n---\nbody\n', { model: 'opus', effort: 'high' }), '---\nname: x\nmodel: opus\neffort: high\n---\nbody\n');
   assert.equal(withFields('no frontmatter\n', { model: 'opus' }), 'no frontmatter\n');
+  // A new agent-skills command gets a phase, so that `status` names the session to open for it.
+  const { PHASES } = await import('../scripts/lib.mjs');
+  assert.deepEqual(commands.filter((c) => !Object.values(PHASES).flat().includes(c)), [], 'a new command needs its phase in PHASES (scripts/lib.mjs)');
   // Commands keep the session's model: a `model:` there would last one turn and break the cache twice.
   for (const c of commands) assert.doesNotMatch(readFileSync(join(PLUGIN, 'commands', `${c}.md`), 'utf8').split(/\n---\r?\n/)[0], /^model:/m, `commands/${c}.md: no model in a command`);
 });
@@ -119,10 +123,11 @@ test('every /kaizen:<name> names a command or skill, every kaizen:<name> a skill
   const sources = [...docs, { file: 'README(root)', text: readFileSync(join(ROOT, 'README.md'), 'utf8') }];
   for (const f of readdirSync(join(PLUGIN, 'scripts'))) sources.push({ file: `scripts/${f}`, text: readFileSync(join(PLUGIN, 'scripts', f), 'utf8') });
   for (const { file, text } of sources) {
-    for (const m of text.matchAll(/(?<![\w-])\/kaizen:([a-z][a-z-]*)/g)) if (!skills.includes(m[1]) && !commands.includes(m[1]) && !asSkills.includes(m[1])) bad.push(`${file} → /kaizen:${m[1]}`);
-    for (const m of text.matchAll(/(?<![\w./-])kaizen:([a-z][a-z-]*)/g)) if (!skills.includes(m[1]) && !asSkills.includes(m[1]) && !agents.includes(m[1]) && !commands.includes(m[1])) bad.push(`${file} → kaizen:${m[1]}`);
+    // Names may hold digits (/kaizen:a11y).
+    for (const m of text.matchAll(/(?<![\w-])\/kaizen:([a-z][a-z0-9-]*)/g)) if (!skills.includes(m[1]) && !commands.includes(m[1]) && !asSkills.includes(m[1])) bad.push(`${file} → /kaizen:${m[1]}`);
+    for (const m of text.matchAll(/(?<![\w./-])kaizen:([a-z][a-z0-9-]*)/g)) if (!skills.includes(m[1]) && !asSkills.includes(m[1]) && !agents.includes(m[1]) && !commands.includes(m[1])) bad.push(`${file} → kaizen:${m[1]}`);
     // agent-skills is embedded: its skills and personas are kaizen:<name>, not agent-skills:<name>.
-    if (!/^scripts\/(aliases|review-state|doctor)\.mjs$/.test(file)) for (const m of text.matchAll(/(?<![\w./-])\/?agent-skills:([a-z][a-z-]*)/g)) bad.push(`${file} → ${m[0]}`);
+    if (!/^scripts\/(aliases|review-state|doctor)\.mjs$/.test(file)) for (const m of text.matchAll(/(?<![\w./-])\/?agent-skills:([a-z][a-z0-9-]*)/g)) bad.push(`${file} → ${m[0]}`);
   }
   assert.deepEqual(bad, []);
 });

@@ -184,9 +184,14 @@ function entryOf(name, { skills, text }) {
 // agent-skills keeps its SKILL.md and personas portable and leaves the model to the harness: Kaizen is it.
 // Opus where a miss is expensive (the review the push gate records, the security audit), Sonnet for the
 // inventories; effort high only where a miss costs the most later (security), low for a checklist audit.
+// The accessibility audit is on Opus, unlike the performance one: Lighthouse measures performance and the
+// persona reads numbers, while axe-core and pa11y only catch part of WCAG — the rest (focus order, what a
+// screen reader announces, ARIA that is valid but wrong) is judgment, ranked by user impact and legal risk.
+// Effort medium, not high: a missed finding excludes users until the next audit, it is not an exploit.
 // A persona of the same name in .claude/agents/ still wins, and the Agent tool's `model` and `effort`
 // parameters override the frontmatter for one call.
 export const PERSONA_RUNTIME = {
+  'accessibility-auditor': { model: 'opus', effort: 'medium' },
   'code-reviewer': { model: 'opus', effort: 'medium' },
   'security-auditor': { model: 'opus', effort: 'high' },
   'test-engineer': { model: 'sonnet', effort: 'medium' },
