@@ -252,7 +252,7 @@ finding, `--json` for the details). It is the answer to the first limit below.
 Edit `.kaizen/config.json` yourself for these: when Claude makes a change that loosens a gate, it stops
 and asks you first (above).
 
-### Limits, honestly
+### Known limits
 
 - **A hook is bypassed by a script in between.** The Bash check reads the command, not what a script it
   runs will do: `python tools/rewrite.py` editing `SPEC.md`, or a generated patch, passes. The commit
@@ -277,9 +277,11 @@ and asks you first (above).
   agent pushing without a review by habit, not an agent hiding its push; a branch protection rule
   requiring a review on the forge is the hard stop.
 - **The command reader is not a shell.** It reads quotes (inside double quotes a backslash only escapes
-  `$`, `` ` ``, `"`, `\`, as in bash), command substitutions (`$(…)`, backticks, also inside double
-  quotes, sixteen deep; nothing runs in single quotes; one never closed leaves the rest as data),
-  here-documents (also inside `"$(…)"`) and here-strings, comments,
+  `$`, `` ` ``, `"`, `\`, as in bash; `$'…'`), command substitutions (`$(…)`, backticks, also inside
+  double quotes, sixteen deep; nothing runs in single quotes; after a `$(` — or a backtick — that never
+  closes, the later ones of that kind are read as data, the simple commands around them still are),
+  here-documents (also inside `"$(…)"`, whose `cat <<'EOF'` body is the value `-c`/`-e` code is read
+  from) and here-strings, comments,
   `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
   runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
   closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the
@@ -287,6 +289,16 @@ and asks you first (above).
   interpreter (`cat <<EOF | python3`), Node reached through `$NODE` or `npx node`, nor what a patch
   (`git apply`) changes. An inline script that writes any file and merely names a contract file is
   stopped (a false positive: use the Edit tool).
+- **The command reader's other gaps** (found in review, accepted: each needs a command written to
+  hide):
+  - substitutions nested more than sixteen deep are not read at all — the command passes, it is not
+    stopped as unreadable;
+  - a `case … in a)` inside `"$(…)"` closes the substitution at `a)`: a here-document after it can hide
+    the lines that follow;
+  - a comment check is quadratic on a line made of thousands of `#` (`a#` repeated 100 000 times takes
+    about 11 s): past the hook's timeout the command goes through;
+  - the secret and weakening gates' first filter reads the raw text: `Git commit` (macOS, Windows) or
+    `git com''mit` skips them, where the push gate drops quotes and case first.
 - **The end-of-turn check sees the files edited with Write/Edit.** A file changed by a Bash command is
   not in the session's list: only the commit check (and CI) sees it.
 - **A parametrized refactor hides a loss.** When a file gains a parametrization, its counts are not

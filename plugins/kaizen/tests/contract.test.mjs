@@ -163,6 +163,22 @@ test('review findings: here-documents, shells, git -C, >|, r+ and perl -M are re
   assert.deepEqual(writes('x="$(bash <<\'EOF\'\nrm SPEC.md\nEOF\n)"'), ['SPEC.md'], 'a shell fed inside a substitution');
 });
 
+test('reader review: a here-document in "$(…)" is the value bash passes; nesting, $\'…\', prefixes by path', () => {
+  const isContract = (p) => /(^|\/)(SPEC\.md|CONSTRAINTS\.md|tasks\/todo\.md)$/.test(p);
+  const writes = (c) => bashWrites(c, isContract).map((w) => w.path);
+  // The inline code of `-c`/`-e` given as "$(cat <<'EOF' … EOF)" is read as code.
+  assert.deepEqual(writes("python3 -c \"$(cat <<'EOF'\nopen('SPEC.md', 'w').write('x')\nEOF\n)\""), ['SPEC.md']);
+  assert.deepEqual(writes("node -e \"$(cat <<'EOF'\nrequire('fs').writeFileSync('SPEC.md', '')\nEOF\n)\""), ['SPEC.md']);
+  assert.deepEqual(writes("bash -c \"$(cat <<'EOF'\nrm SPEC.md\nEOF\n)\""), ['SPEC.md']);
+  assert.equal(callsGateState("node -e \"$(cat <<'EOF'\nimport('./plugins/kaizen/scripts/contract.mjs').then((m) => m.setPhase('.', '*', 'open', 'cli'))\nEOF\n)\""), true);
+  // A here-document waiting on the outer line takes its body after the substitution, not inside it.
+  assert.deepEqual(writes('cat <<EOF; x="$(\nrm SPEC.md\n)"\nbody line\nEOF'), ['SPEC.md']);
+  assert.deepEqual(writes('cat <<EOF; x=$(\nrm SPEC.md\n)\nbody line\nEOF'), ['SPEC.md']);
+  // $'…' (an escaped apostrophe inside) closes; the substitutions after it are read.
+  assert.deepEqual(writes("x=\"$(printf $'a\\'b')\"; y=\"$(rm SPEC.md)\""), ['SPEC.md']);
+  assert.deepEqual(writes('/usr/bin/env rm SPEC.md'), ['SPEC.md'], 'a prefix called by its path');
+});
+
 test('second review: here-strings, arithmetic, unterminated here-documents, shell grammar, comments', () => {
   const isContract = (p) => /(^|\/)(SPEC\.md|CONSTRAINTS\.md|tasks\/todo\.md)$/.test(p);
   const writes = (c) => bashWrites(c, isContract).map((w) => w.path);

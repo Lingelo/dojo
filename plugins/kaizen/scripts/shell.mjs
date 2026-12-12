@@ -14,13 +14,15 @@ const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 // it. `<<<` (a here-string) and `<<` inside `((…))` are not here-documents. A here-document whose
 // delimiter line never comes is not lifted: its lines stay commands (closed, not open). Comments go.
 // A `$(…)` or backticks inside double quotes are commands again — Claude Code's own commit form,
-// `git commit -m "$(cat <<'EOF' … EOF)"`, has its message lifted out like any here-document.
+// `git commit -m "$(cat <<'EOF' … EOF)"`, has its message lifted out like any here-document. A
+// here-document's body starts after the end of the line at its own level: `cat <<EOF; x="$(⏎…⏎)"⏎body`
+// reads the substitution's lines as commands, `body` as the body.
 function liftHeredocs(cmd) {
   const bodies = [];
-  const pending = [];
+  const pending = []; // { strip, delim, n (its body's index), level (the stack depth of its `<<`) }
   let out = '';
-  // Where we are: [] the command line; '"' or "'" a quote; { depth } a `$(…)` opened inside double
-  // quotes (its own unquoted parentheses counted); '`' backticks opened inside double quotes.
+  // Where we are: [] the command line; '"', "'" or "$'" a quote; { depth } a `$(…)` (its own unquoted
+  // parentheses counted); '`' backticks opened inside double quotes.
   const stack = [];
   let arith = 0;
   for (let i = 0; i < cmd.length; i++) {
@@ -29,6 +31,12 @@ function liftHeredocs(cmd) {
     if (top === "'") {
       out += c;
       if (c === "'") stack.pop();
+      continue;
+    }
+    if (top === "$'") {
+      out += c;
+      if (c === '\\' && i + 1 < cmd.length) out += cmd[++i];
+      else if (c === "'") stack.pop();
       continue;
     }
     if (top === '"') {
@@ -54,6 +62,11 @@ function liftHeredocs(cmd) {
       continue;
     }
     if (typeof top === 'object' && c === '(' && cmd[i + 1] !== '(') top.depth++;
+    if (c === '$' && (cmd[i + 1] === "'" || (cmd[i + 1] === '(' && cmd[i + 2] !== '('))) {
+      stack.push(cmd[i + 1] === "'" ? "$'" : { depth: 0 });
+      out += c + cmd[++i];
+      continue;
+    }
     if (c === '"' || c === "'") stack.push(c);
     else if (c === '\\') {
       out += c + (cmd[i + 1] ?? '');
@@ -79,20 +92,21 @@ function liftHeredocs(cmd) {
     } else if (!arith && cmd.startsWith('<<', i)) {
       const m = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))/.exec(cmd.slice(i));
       if (m) {
-        pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4] });
-        out += `<< \0H${bodies.length + pending.length - 1} `;
+        pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4], n: bodies.length, level: stack.length });
+        out += `<< \0H${bodies.length} `;
+        bodies.push(''); // no body before the end: nothing to read
         i += m[0].length - 1;
         continue;
       }
-    } else if (c === '\n' && pending.length) {
+    } else if (c === '\n' && pending.some((h) => h.level >= stack.length)) {
+      // The end of a line at the here-documents' level (or outside it): their bodies follow, in order.
+      const ready = pending.filter((h) => h.level >= stack.length);
+      pending.splice(0, pending.length, ...pending.filter((h) => h.level < stack.length));
       out += c;
       let j = i + 1;
       let open = false;
-      for (const h of pending) {
-        if (open) {
-          bodies.push('');
-          continue;
-        }
+      for (const h of ready) {
+        if (open) continue;
         const start = j;
         const lines = [];
         let found = false;
@@ -110,18 +124,15 @@ function liftHeredocs(cmd) {
         if (!found) {
           j = start; // no delimiter: the lines stay on the command line
           open = true;
-          bodies.push('');
           continue;
         }
-        bodies.push(lines.join('\n'));
+        bodies[h.n] = lines.join('\n');
       }
-      pending.length = 0;
       i = j - 2; // back on the newline that ends the last delimiter line: a command separator
       continue;
     }
     out += c;
   }
-  for (const _ of pending) bodies.push(''); // no body before the end: nothing to read
   return { line: out, bodies };
 }
 
@@ -143,9 +154,10 @@ function substitutionEnd(cmd, i) {
   for (let j = i + 1; j < cmd.length; j++) {
     const c = cmd[j];
     if (q) {
-      if (c === q) q = null;
-      else if (c === '\\' && q === '"') j++;
-    } else if (c === '"' || c === "'") q = c;
+      if (c === q[q.length - 1]) q = null;
+      else if (c === '\\' && q !== "'") j++;
+    } else if (c === '$' && cmd[j + 1] === "'") q = cmd.slice(j, ++j + 1); // $'…': \' does not close it
+    else if (c === '"' || c === "'") q = c;
     else if (c === '\\') j++;
     else if (c === '(') depth++;
     else if (c === ')' && --depth === 0) return j;
@@ -163,7 +175,7 @@ function tokenize(cmd) {
   let cur = '';
   let has = false;
   let q = null;
-  let opaque = false;
+  const opaque = { '`': false, $: false }; // a `$(` (or a backtick) never closed: the next ones are data
   const push = () => {
     if (cur || has) out.push(cur);
     cur = '';
@@ -171,9 +183,9 @@ function tokenize(cmd) {
   };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    const sub = !opaque && (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
+    const sub = !opaque[c] && (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
     const end = sub ? substitutionEnd(cmd, i) : -1;
-    if (sub && end < 0) opaque = true; // never closed: the rest is read as data (and each scan stays one)
+    if (sub && end < 0) opaque[c] = true; // each scan to the end happens once per kind: linear
     if (end > 0) {
       out.push({ sub: cmd.slice(c === '`' ? i + 1 : i + 2, end) });
       cur += cmd.slice(i, end + 1);
@@ -182,12 +194,17 @@ function tokenize(cmd) {
       continue;
     }
     if (q) {
-      if (c === q) q = null;
+      if (c === q[q.length - 1]) q = null;
       else if (c === '\\' && q === '"' && '$`"\\\n'.includes(cmd[i + 1] ?? '')) cur += cmd[++i];
+      else if (c === '\\' && q === "$'" && i + 1 < cmd.length) cur += cmd[++i]; // $'a\'b' (escapes kept rough)
       else cur += c;
       continue;
     }
-    if (c === '"' || c === "'") {
+    if (c === '$' && cmd[i + 1] === "'") {
+      q = "$'";
+      has = true;
+      i++;
+    } else if (c === '"' || c === "'") {
       q = c;
       has = true;
     } else if (c === '\\' && i + 1 < cmd.length) {
@@ -220,6 +237,12 @@ function tokenize(cmd) {
 // A command substitution's commands come first, in a scope of their own, read with the here-documents
 // already lifted (`lifted`), down to SUB_DEPTH nested substitutions — deeper ones are not read.
 const SUB_DEPTH = 16;
+// A word holding a lifted here-document gets its body back: `"$(cat <<'EOF' … EOF)"` is the body itself
+// (the value bash passes — `node -e`, `python3 -c`, `bash -c` read it as code), any other form keeps the
+// body's text where its marker was.
+const withBodies = (word, bodies) => word
+  .replace(/\$\(\s*cat\s+<<\s*\0H(\d+)\s*\)/g, (_, n) => bodies[Number(n)] ?? '')
+  .replace(/\0H(\d+)/g, (_, n) => bodies[Number(n)] ?? '');
 export function shellCommands(cmd, lifted = null, depth = 0) {
   const { line, bodies } = lifted ? { line: String(cmd), bodies: lifted } : liftHeredocs(String(cmd || ''));
   const toks = tokenize(line);
@@ -231,7 +254,7 @@ export function shellCommands(cmd, lifted = null, depth = 0) {
   let cur = fresh();
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (typeof t === 'string') cur.words.push(t);
+    if (typeof t === 'string') cur.words.push(t.includes('\0H') ? withBodies(t, bodies) : t);
     else if (t.sub !== undefined) {
       if (depth >= SUB_DEPTH) continue;
       const scope = inner(++next);
@@ -285,8 +308,8 @@ const KEYWORDS = ['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{'
 export function invocation(words) {
   let k = 0;
   while (k < words.length) {
-    const w = words[k];
-    if (/^\w+=/.test(w) || KEYWORDS.includes(w)) k++;
+    const w = words[k].split(/[\\/]/).pop(); // a prefix by its path: /usr/bin/env, /usr/bin/xargs
+    if (/^\w+=/.test(words[k]) || KEYWORDS.includes(w)) k++;
     else if (PREFIX.includes(w)) {
       k++;
       while (k < words.length && words[k].startsWith('-')) k += PREFIX_VALUE[w]?.test(words[k]) ? 2 : 1;
@@ -422,7 +445,7 @@ export function gitPushes(command, depth = 0) {
     }
     const call = gitCall(c.words);
     // Through xargs, more refspecs come from its input (`open`): the command line does not list them all.
-    if (call?.sub === 'push') found.push({ args: call.args, open: c.words.slice(0, c.words.length - args.length - 1).includes('xargs') });
+    if (call?.sub === 'push') found.push({ args: call.args, open: c.words.slice(0, c.words.length - args.length - 1).some((w) => w.split(/[\\/]/).pop() === 'xargs') });
   }
   return found;
 }
@@ -430,12 +453,35 @@ export function gitPushes(command, depth = 0) {
 // A push that publishes no code: a dry run, the deletion of remote branches (`--delete`/`-d` delete every
 // ref named; `origin :a :b` when every refspec is a deletion), or the tags alone (`--tags` with no
 // refspec — `git push origin main --tags` pushes main too). Through xargs (`open`), only the first two.
+// Read in one pass as git parses them: an option's value is no flag (`-o -d`), short flags bundle (`-dn`,
+// `-o<value>`), the last of `--x` / `--no-x` wins, everything after `--` is positional.
 const PUSH_VALUE = /^(-o|--push-option|--receive-pack|--exec|--repo)$/;
 export function publishesNoCode({ args, open = false }) {
-  if (args.some((a) => /^(--delete|-d|--dry-run|-n)$/.test(a))) return true;
+  const on = { delete: false, 'dry-run': false, tags: false };
+  const positional = [];
+  for (let j = 0; j < args.length; j++) {
+    const a = args[j];
+    if (a === '--') {
+      positional.push(...args.slice(j + 1));
+      break;
+    }
+    if (PUSH_VALUE.test(a)) j++;
+    else if (/^--(no-)?(delete|dry-run|tags)$/.test(a)) on[a.replace(/^--(no-)?/, '')] = !a.startsWith('--no-');
+    else if (/^-[^-]/.test(a)) {
+      for (let k = 1; k < a.length; k++) {
+        if (a[k] === 'd') on.delete = true;
+        else if (a[k] === 'n') on['dry-run'] = true;
+        else if (a[k] === 'o') {
+          if (k === a.length - 1) j++; // its value is the next word
+          break; // or the rest of this one
+        }
+      }
+    } else if (!a.startsWith('-')) positional.push(a);
+  }
+  if (on.delete || on['dry-run']) return true;
   if (open) return false;
-  const refspecs = args.filter((a, j) => !a.startsWith('-') && !(j > 0 && PUSH_VALUE.test(args[j - 1]))).slice(1);
-  if (args.includes('--tags') && !refspecs.length) return true;
+  const refspecs = positional.slice(1);
+  if (on.tags && !refspecs.length) return true;
   return refspecs.length > 0 && refspecs.every((r) => /^\+?:[^:]/.test(r));
 }
 

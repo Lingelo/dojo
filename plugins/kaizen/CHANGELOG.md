@@ -83,15 +83,19 @@ Two gates against the agent grading its own work
   commit message, a `git commit -F -` here-document or an `echo` naming `git push` is no longer stopped,
   and `bash -c "git push"`, `sh -c`, `eval`, `(git push)`, `"$(git push)"`, backticks, `bash <<EOF`,
   `if … then git push`, `git.exe` / `Git.exe` / `"C:\…\git.exe"`, `env -u X`, `nice -n 10`,
-  `xargs -I {}`, `git pu''sh` are now caught. A push publishes no code — and passes — only when every
-  push of the command is a dry run, a deletion, or the tags alone: `git push origin main --tags` and
-  `git push origin :old main` are now stopped. Still not seen: a push from a script, a shell or git
+  `xargs -I {}`, `/usr/bin/env git`, `git pu''sh` are now caught. A push publishes no code — and passes
+  — only when every push of the command is a dry run, a deletion, or the tags alone, its options read
+  as git parses them (`-o -d` is a value, the last of `--x`/`--no-x` wins; through `xargs`, only a
+  deletion or a dry run): `git push origin main --tags` and `git push origin :old main` are now stopped. Still not seen: a push from a script, a shell or git
   alias, a command built at run time, `pwsh`/`cmd` (documented in the gates' limits).
 - The shared Bash reader (all four gates) reads command substitutions inside double quotes and
   backticks (`x="$(rm .kaizen/config.json)"` is a removal), lifts the here-document of Claude Code's
   commit form `-m "$(cat <<'EOF' … EOF)"` as data (an apostrophe, `1)` or backticks in the message are
-  not commands), keeps backslashes inside double quotes as bash does, stops at sixteen nested
-  substitutions and stays linear on pathological input (20 000 `(` took 10 s, now 25 ms).
+  not commands) while `node -e`/`python3 -c`/`bash -c "$(cat <<'EOF' … EOF)"` still has its code read,
+  takes a waiting here-document's body after the end of its own line (not inside a multi-line `$(…)`),
+  reads `$'…'`, keeps backslashes inside double quotes as bash does, stops at sixteen nested
+  substitutions, and no longer goes quadratic on substitutions or parentheses (20 000 `(` took 10 s,
+  now 25 ms). Remaining gaps are listed in the gates' "Known limits".
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

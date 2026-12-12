@@ -188,6 +188,21 @@ test('the push is a real git command: messages and text are not pushes, shells a
     // xargs adds refspecs from its input: only a deletion or a dry run is known to publish nothing.
     for (const c of ['git push origin main --tags', 'git push origin :feat/old feat/x', 'git push --tags origin HEAD', 'echo main | xargs git push origin --tags', 'echo main | xargs git push origin :old']) assert.ok(stopped(prePush(dir, c)), c);
     for (const c of ['git push origin --delete a b', 'git push origin :a :b', 'git push -o ci.skip origin --tags', 'echo old | xargs git push origin --delete']) assert.ok(!stopped(prePush(dir, c)), c);
+    // Reader review: an option's value is no flag, the last of --x / --no-x wins, prefixes by path,
+    // a here-document waiting on the outer line, $'…', a shell fed "$(cat <<'EOF' …)".
+    for (const c of [
+      'git push -o -d origin main',
+      'git push -n --no-dry-run origin main',
+      'git push -d --no-delete origin main',
+      'git push origin --tags --no-tags',
+      'git push -o -n origin main',
+      '/usr/bin/env git push origin main',
+      'echo main | /usr/bin/xargs git push origin --tags',
+      'cat <<EOF; x="$(\ngit push origin main\n)"\nbody line\nEOF',
+      "x=\"$(printf $'a\\'b')\"; y=\"$(git push origin main)\"",
+      "bash -c \"$(cat <<'EOF'\ngit push\nEOF\n)\"",
+    ]) assert.ok(stopped(prePush(dir, c)), c);
+    for (const c of ['git push --no-tags --tags origin', 'git push -dn origin old', 'git push --push-option=x origin --delete old']) assert.ok(!stopped(prePush(dir, c)), c);
   } finally {
     cleanup(dir);
   }
