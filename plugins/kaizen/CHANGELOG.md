@@ -79,6 +79,14 @@ Two gates against the agent grading its own work
   gate) are now read, a commit run in another repository is checked there. `git rm` and `git mv` before a
   `git commit <paths>` are simulated (a renamed test passes, a removed one stops). `git commit -e` takes
   no value. The contract gate skips, before any import, Bash commands that cannot write a file.
+- The push gate reads pushes as commands (`shell.mjs` `gitPushes`), no longer the command's text: a
+  commit message, a `git commit -F -` here-document or an `echo` naming `git push` is no longer stopped,
+  and `bash -c "git push"`, `sh -c`, `eval`, `(git push)`, `"$(git push)"`, backticks, `bash <<EOF`,
+  `if … then git push`, `git.exe` / `"C:\…\git.exe"` are now caught. The `--delete`/`--tags`
+  exemption holds only when every push of the command is one. Still not seen: a push from a script, a
+  shell or git alias, a command built at run time (documented in the gates' limits).
+- The shared Bash reader reads command substitutions inside double quotes and backticks (all four gates:
+  `x="$(rm .kaizen/config.json)"` is a removal), and keeps backslashes inside double quotes as bash does.
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

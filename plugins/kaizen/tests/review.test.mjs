@@ -122,6 +122,59 @@ test('out of scope: other commands, repo without Kaizen, disabled, branch deleti
   cleanup(off);
 });
 
+test('the push is a real git command: messages and text are not pushes, shells and prefixes are read', () => {
+  const dir = featureRepo();
+  try {
+    // Text that names a push: not a push.
+    for (const c of [
+      'git commit -m "docs: explain the git push flow"',
+      "git commit -F - <<'EOF'\nfeat: x\n\ngit push origin main\nEOF",
+      'echo "then git push"',
+      'grep -rn "git push" docs',
+      'git log --grep "git push"',
+      'git stash push -m wip',
+      'printf %s git push',
+      "git commit -m '$(git push) ships it'", // single quotes: no substitution
+      "echo '`git push`'",
+    ]) assert.ok(!stopped(prePush(dir, c)), c);
+    // Real pushes, however they are written.
+    for (const c of [
+      'bash -c "git push"',
+      "sh -c 'git push origin feat/x'",
+      'bash -lc "npm test && git push"',
+      'eval "git push"',
+      'env GIT_TRACE=1 git push',
+      'GIT_SSH_COMMAND=ssh git push',
+      '/usr/local/bin/git push',
+      'git -C . push',
+      'git -c push.default=current --no-pager push',
+      '(git push)',
+      'echo x && $(git push)',
+      'echo origin | xargs git push',
+      'command git push',
+      'exec git push',
+      'nohup git push',
+      'time git push',
+      'sudo -u me git push',
+      'timeout 60 git push',
+      "bash <<'EOF'\ngit push\nEOF",
+      'if true; then git push; fi',
+      'bash -c "sh -c \\"git push\\""',
+      'git commit -m "$(git push)"', // a substitution inside double quotes runs
+      'echo "`git push`"',
+      'echo `git push origin feat/x`',
+      'x="$(bash -c "git push")"',
+      '"C:\\Program Files\\Git\\cmd\\git.exe" push', // Git Bash on Windows: backslashes kept inside double quotes
+      'git.exe push',
+    ]) assert.ok(stopped(prePush(dir, c)), c);
+    // Deleting a branch or pushing tags publishes no code — however written, too.
+    for (const c of ['bash -c "git push origin --delete feat/old"', 'git push --tags', 'git push origin :feat/old']) assert.ok(!stopped(prePush(dir, c)), c);
+    assert.ok(stopped(prePush(dir, 'git push --tags && git push')), 'one real push among them is enough');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('the user judges an unreviewed push, Claude Code asks them', () => {
   const dir = featureRepo();
   // first push: stopped, Claude must ask the user with the review as the first option

@@ -20,8 +20,10 @@ try {
 const command = String(input.tool_input?.command || '');
 const filePath = String(input.tool_input?.file_path || input.tool_input?.notebook_path || '');
 // Cheap filters before any import: this hook sees every Bash command and every write.
-// `git push`, also through a path (`/usr/bin/git`) or after global options (`--no-pager`, `-C dir`).
-const PUSH = /(^|[\s;&|(])(\S*\/)?git(\s+(-[cC]\s+\S+|--[\w-]+(=\S+)?))*\s+push(\s|$)/;
+// A push only says "maybe" here: shell.mjs gitPushes reads the command as commands (a commit message or an
+// echo naming `git push` is not a push; `bash -c "git push"`, `eval`, `(git push)`, `env X=1 git push` are).
+const PUSH = /\bpush\b/;
+const maybePush = (c) => PUSH.test(c) && c.includes('git');
 const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
@@ -48,7 +50,7 @@ function askUser(reason, safe, context = null) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
   process.exit(0);
 }
-if (!stateWrite && !maybeCall && (!isBash || !PUSH.test(command))) process.exit(0);
+if (!stateWrite && !maybeCall && (!isBash || !maybePush(command))) process.exit(0);
 
 try {
   const { existsSync } = await import('node:fs');
@@ -68,10 +70,11 @@ try {
     );
     process.exit(2);
   }
-  if (!isBash || !PUSH.test(command)) process.exit(0);
-  // Deleting a remote branch or pushing only tags publishes no new code.
-  const pushPart = command.slice(command.search(PUSH)).split(/[;&|]/)[0];
-  if (/\s(--delete|-d|--tags)(\s|$)/.test(pushPart) || /\s:\S+/.test(pushPart)) process.exit(0);
+  if (!isBash || !maybePush(command)) process.exit(0);
+  // Deleting a remote branch or pushing only tags publishes no new code: every push of the command must be one.
+  const { gitPushes, publishesNoCode } = await import('./shell.mjs');
+  const pushes = gitPushes(command);
+  if (!pushes.length || pushes.every(publishesNoCode)) process.exit(0);
 
   const { checkPush } = await import('./review-state.mjs');
   const res = checkPush(root);

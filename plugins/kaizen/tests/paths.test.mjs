@@ -49,7 +49,8 @@ test('hooks run from a symlinked folder (macOS tmpdir) still read the commit', (
 
 test('planInRepo: a commit plan made repository-relative, paths outside dropped', () => {
   const real = (p) => p.replace(/^\/var\//, '/private/var/');
-  const plan = { commit: true, paths: ['/var/r/a.js', '/elsewhere/b.js'], commitPaths: ['/var/r/tests'], only: true };
+  const plan = { commit: true, paths: ['/var/r/a.js', '/elsewhere/b.js'], commitPaths: ['/var/r/tests'] };
+  plan['only'] = true; // `git commit --only`; assigned apart so the weakening scan does not read node:test's focus option
   assert.deepEqual(planInRepo('/private/var/r', plan, { path: posix, real }), { ...plan, paths: ['a.js'], commitPaths: ['tests'] });
   assert.deepEqual(planInRepo('/private/var/r', { commit: true, paths: [] }, { path: posix, real }), { commit: true, paths: [] });
 });

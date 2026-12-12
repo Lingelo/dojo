@@ -332,6 +332,9 @@ test('hook: loosening a gate in .kaizen/config.json or config.local.json is the 
     assert.equal(write('config.json', '{ "verify": ', 'S4').code, 2, 'unreadable configuration turns every gate off');
     assert.equal(write('config.json', JSON.stringify({ verify: { test: 'npm test' }, contract: { frozen: ['tests/acceptance/**'] } }), 'S5').code, 0, 'tightening and other keys are free');
     assert.equal(bash(dir, 'echo {} > .kaizen/config.local.json', { session_id: 'S6' }).code, 2);
+    assert.equal(bash(dir, 'x="$(rm .kaizen/config.local.json)"', { session_id: 'S7' }).code, 2, 'a substitution inside double quotes runs');
+    assert.equal(bash(dir, 'echo `rm .kaizen/config.local.json`', { session_id: 'S8' }).code, 2, 'backticks run');
+    assert.equal(bash(dir, "git commit -m 'never $(rm .kaizen/config.local.json)'", { session_id: 'S9' }).code, 0, 'single quotes run nothing');
   } finally {
     cleanup(dir);
   }

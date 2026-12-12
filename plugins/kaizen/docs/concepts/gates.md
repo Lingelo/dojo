@@ -55,8 +55,24 @@ The verdict comes from the text: a non-empty **Critical** section or a `Critical
 `Verdict: REQUEST CHANGES` → `concerns`; otherwise `ready`. Kaizen records the **tree** the review saw
 (committed and uncommitted) in `.kaizen/state/reviews.json`.
 
-At `git push` (any spelling: `/usr/bin/git push`, `git -C . push`, `HEAD:main`…), the PreToolUse hook
-decides, first match wins:
+**What counts as a push** is a `git` command whose subcommand is `push`, read by the shared Bash reader
+(`shell.mjs` `gitPushes`) — never the text of the command:
+
+- read: `git` by path (`/usr/bin/git`, `"C:\Program Files\Git\cmd\git.exe"`), its global options
+  (`-C dir`, `-c k=v`, `--no-pager`), `VAR=… git`, the prefixes `env`, `sudo`, `command`, `exec`,
+  `nohup`, `time`, `timeout`, `xargs`, the shell keywords (`if … then`, `{ …; }`), subshells `( … )`,
+  command substitutions (`$(…)`, backticks, also inside double quotes), `bash -c`/`sh -c` strings,
+  `eval`, and a here-document fed to a shell (`bash <<EOF`), read again inside, four levels deep;
+- not a push: a commit message (`-m "… git push …"`, a here-document given to `git commit -F -`), an
+  `echo`, a `grep`, `git log --grep "git push"`, `git stash push`, anything in single quotes;
+- published no code, let through: a push whose every `git push` deletes a branch (`--delete`, `-d`,
+  `origin :old`) or sends tags only (`--tags`). One real push among them is enough to stop the command.
+
+Not seen (limits below): a push run by a script (`./release.sh`, `npm run deploy`), a shell alias or
+function (`gp`), a git alias (`git p` with `alias.p = push`), a command built at run time
+(`eval "$(echo git push)"`, `$CMD`), a script piped into a shell (`echo "git push" | sh`).
+
+At a push (any spelling above, `HEAD:main`…), the PreToolUse hook decides, first match wins:
 
 | Situation | Decision |
 |---|---|
@@ -246,7 +262,14 @@ and asks you first (above).
 - **The phase depends on the commands you type.** Whether UserPromptExpansion fires for a slash command
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
-- **The command reader is not a shell.** It reads quotes, here-documents and here-strings, comments,
+- **The push gate reads the command, not what it calls.** A push from a script (`./release.sh`,
+  `npm run deploy`), a shell alias or function, a git alias (`git p`), or a command assembled at run
+  time (`$CMD`, `eval "$(…)"`, `echo "git push" | sh`) is not seen. Same stance as above: it stops the
+  agent pushing without a review by habit, not an agent hiding its push; a branch protection rule
+  requiring a review on the forge is the hard stop.
+- **The command reader is not a shell.** It reads quotes (inside double quotes a backslash only escapes
+  `$`, `` ` ``, `"`, `\`, as in bash), command substitutions (`$(…)`, backticks, also inside double
+  quotes; nothing runs in single quotes), here-documents and here-strings, comments,
   `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
   runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
   closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the

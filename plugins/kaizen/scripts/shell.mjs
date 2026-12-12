@@ -101,8 +101,36 @@ function liftHeredocs(cmd) {
 // The command line without its here-document bodies.
 export const withoutHeredocs = (cmd) => liftHeredocs(String(cmd || '')).line.replace(/\0H\d+/g, 'EOF');
 
+// Where a command substitution opened at i ends: the `)` closing `$(` (quotes inside skipped) or the
+// next unescaped backtick. -1 when it never closes.
+function substitutionEnd(cmd, i) {
+  if (cmd[i] === '`') {
+    for (let j = i + 1; j < cmd.length; j++) {
+      if (cmd[j] === '\\') j++;
+      else if (cmd[j] === '`') return j;
+    }
+    return -1;
+  }
+  let depth = 0;
+  let q = null;
+  for (let j = i + 1; j < cmd.length; j++) {
+    const c = cmd[j];
+    if (q) {
+      if (c === q) q = null;
+      else if (c === '\\' && q === '"') j++;
+    } else if (c === '"' || c === "'") q = c;
+    else if (c === '\\') j++;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return j;
+  }
+  return -1;
+}
+
 // Shell words and operators, quotes removed. Unquoted parentheses separate commands (subshells,
-// `$(…)`): what runs inside is read like the rest.
+// `$(…)`): what runs inside is read like the rest. A substitution bash runs although it sits in a word —
+// `$(…)` or backticks inside double quotes, backticks outside quotes — comes out as a { sub } token;
+// single quotes run nothing. Inside double quotes a backslash only escapes $ ` " \ (bash's rule: the
+// backslashes of "C:\Program Files\Git\cmd\git.exe" stay).
 function tokenize(cmd) {
   const out = [];
   let cur = '';
@@ -115,9 +143,18 @@ function tokenize(cmd) {
   };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
+    const sub = (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
+    const end = sub ? substitutionEnd(cmd, i) : -1;
+    if (end > 0) {
+      out.push({ sub: cmd.slice(c === '`' ? i + 1 : i + 2, end) });
+      cur += cmd.slice(i, end + 1);
+      has = true;
+      i = end;
+      continue;
+    }
     if (q) {
       if (c === q) q = null;
-      else if (c === '\\' && q === '"' && i + 1 < cmd.length) cur += cmd[++i];
+      else if (c === '\\' && q === '"' && '$`"\\\n'.includes(cmd[i + 1] ?? '')) cur += cmd[++i];
       else cur += c;
       continue;
     }
@@ -162,7 +199,11 @@ export function shellCommands(cmd) {
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     if (typeof t === 'string') cur.words.push(t);
-    else if (t.op === '(' || t.op === ')') {
+    else if (t.sub !== undefined) {
+      // A substitution runs first, in a subshell of its own: its commands are read like the others.
+      const id = ++next;
+      for (const s of shellCommands(t.sub)) list.push({ ...s, scope: [...stack, id, s.scope].filter((x) => x !== '').join('.') });
+    } else if (t.op === '(' || t.op === ')') {
       list.push(cur);
       if (t.op === '(') stack.push(++next);
       else stack.pop();
@@ -217,7 +258,7 @@ export function invocation(words) {
 // each relative to the previous one, as git applies them).
 export function gitCall(words) {
   const { name, args } = invocation(words);
-  if (name !== 'git') return null;
+  if (name.split('\\').pop().replace(/\.exe$/i, '') !== 'git') return null;
   let j = 0;
   const dirs = [];
   while (j < args.length && args[j].startsWith('-')) {
@@ -317,6 +358,31 @@ export function commandWrites({ words, redirects, heredocs = [] }, isProtected, 
 export function bashWrites(command, isProtected, depth = 0) {
   return shellCommands(command).flatMap((c) => commandWrites(c, isProtected, depth));
 }
+
+// The `git push` calls a Bash command makes: [{ args }] (the words after `push`). Read as commands, never
+// as text: a commit message, a here-document given to `git commit -F -`, an `echo` naming a push are not
+// pushes. Read inside: subshells and `$(…)`, `bash -c`/`sh -c` strings and here-documents fed to a shell,
+// `eval`, prefixes (`env VAR=…`, `sudo`, `xargs`, `command`, `exec`, `nohup`, `time`, `timeout`), git by
+// path (`/usr/bin/git`, `git.exe`) and its global options (`-C`, `-c`, `--no-pager`). Not read: a script
+// or a shell alias (`gp`), a git alias (`git p`) — the documented limits.
+export function gitPushes(command, depth = 0) {
+  const found = [];
+  for (const c of shellCommands(command)) {
+    const { name, args } = invocation(c.words);
+    if ((SHELLS.test(name) || name === 'eval') && depth < 4) {
+      const k = args.findIndex((a) => /^-[a-zA-Z]*c$/.test(a));
+      const inner = name === 'eval' ? [args.join(' ')] : k >= 0 && args[k + 1] !== undefined ? [args[k + 1]] : args.some((a) => !a.startsWith('-')) ? [] : c.heredocs;
+      for (const s of inner) found.push(...gitPushes(s, depth + 1));
+      continue;
+    }
+    const call = gitCall(c.words);
+    if (call?.sub === 'push') found.push({ args: call.args });
+  }
+  return found;
+}
+
+// A push that publishes no code: it deletes a remote branch (`--delete`, `-d`, `:branch`) or sends tags only.
+export const publishesNoCode = ({ args }) => args.some((a) => /^(--delete|-d|--tags)$/.test(a)) || args.some((a) => /^\+?:[^:]/.test(a));
 
 // Does a Bash command run what only the user or the hooks may (review-gate.mjs refuses it)? A gate hook
 // called by hand, Kaizen's `contract open`, or an inline / here-document script calling the state
