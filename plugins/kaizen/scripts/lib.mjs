@@ -40,6 +40,13 @@ export const DEFAULT_CONFIG = {
   review: { require_before_push: true, max_unreviewed_lines: 80, cost_weights: {} },
   // Secret scan before every commit Claude makes (secret-gate hook); ignore = path globs.
   secrets: { scan: true, ignore: [] },
+  // Frozen contract (contract-gate hook): while building, the spec's success criteria, the tasks'
+  // acceptance criteria and CONSTRAINTS.md are not edited without the user; frozen = extra path globs
+  // frozen whole (acceptance tests, golden files).
+  contract: { enabled: true, frozen: [] },
+  // No weakening (weakening-gate hook): a commit or a turn that weakens verification is stopped once.
+  // tests / ci = extra path globs read as test files / CI files; ignore = path globs never analysed.
+  weakening: { enabled: true, tests: [], ci: [], ignore: [] },
   pr: { max_lines: 400, ignore: ['*.lock', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '*.min.*', '*.snap', '*.generated.*', 'dist/**', 'vendor/**'] },
   // Prices per million tokens, per model family and token type, for `kaizen cost` and metrics: overrides of
   // ledger.mjs PRICES (Anthropic API list prices, $), family by family, type by type.
@@ -106,6 +113,8 @@ export function loadConfig(root) {
   merged.pr = { ...DEFAULT_CONFIG.pr, ...(base.pr || {}), ...(local.pr || {}) };
   merged.review = { ...DEFAULT_CONFIG.review, ...(base.review || {}), ...(local.review || {}) };
   merged.secrets = { ...DEFAULT_CONFIG.secrets, ...(base.secrets || {}), ...(local.secrets || {}) };
+  merged.contract = { ...DEFAULT_CONFIG.contract, ...(base.contract || {}), ...(local.contract || {}) };
+  merged.weakening = { ...DEFAULT_CONFIG.weakening, ...(base.weakening || {}), ...(local.weakening || {}) };
   merged.cost = { ...DEFAULT_CONFIG.cost, ...(base.cost || {}), ...(local.cost || {}) };
   merged.models = { ...DEFAULT_CONFIG.models, ...(base.models || {}), ...(local.models || {}) };
   merged.models.effort = { ...DEFAULT_CONFIG.models.effort, ...(base.models?.effort || {}), ...(local.models?.effort || {}) };
@@ -501,6 +510,35 @@ export function logFriction(root, event) {
     if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
     appendFileSync(join(root, FRICTION), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
   } catch {}
+}
+
+// The two-step override of the gates that guard what the agent grades itself on (contract, weakening),
+// the review gate's: the first attempt of a change is stopped so Claude asks the user; the same change
+// retried within 30 minutes reaches Claude Code's permission prompt, which only the user answers. Single
+// use: a third attempt is stopped again. `key` names the change (gate, file, hash of the result).
+const OFFER_TTL_MS = 30 * 60 * 1000;
+export function gateOffer(root, key, { now = Date.now() } = {}) {
+  const offers = readState(root, 'gate-offers.json', {});
+  for (const [k, at] of Object.entries(offers)) if (!(now - Date.parse(at) < OFFER_TTL_MS)) delete offers[k];
+  const pending = key in offers;
+  if (pending) delete offers[key];
+  else offers[key] = new Date(now).toISOString();
+  writeState(root, 'gate-offers.json', offers);
+  return pending;
+}
+
+// A PreToolUse hook hands the decision to the user: Claude Code's own permission prompt ("ask"). In
+// bypass-permissions mode nothing guarantees that prompt is shown: refused instead (exit 2), with the
+// safe way out. Exits the process.
+export function askUser(input, reason, safe, context = null) {
+  if (input.permission_mode === 'bypassPermissions') {
+    process.stderr.write(`${reason}\n[kaizen] Claude Code is in bypass-permissions mode: the user cannot be asked. ${safe}\n`);
+    process.exit(2);
+  }
+  const out = { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason };
+  if (context) out.additionalContext = context;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+  process.exit(0);
 }
 
 // Why a push was refused, as a stable key for metrics (checkPush's reason is a sentence).
