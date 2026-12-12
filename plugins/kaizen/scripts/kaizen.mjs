@@ -17,6 +17,8 @@
 //                                                 reviewed state per branch, required before git push; the review
 //                                                 is agent-skills' and records itself
 //   node kaizen.mjs secrets scan [--staged | --base <ref>] [--json]   possible secrets in the changes (exit 1 if any)
+//   node kaizen.mjs weakening scan [--staged | --base <ref>] [--json]   changes that weaken verification (exit 1 if any)
+//   node kaizen.mjs contract status | open | close   the frozen contract: what is frozen; open/close it (the user's, from a terminal)
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
@@ -31,6 +33,8 @@ import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
+import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
+import { contractStatus, setPhase } from './contract.mjs';
 import { checkPush, currentBranch, reviewStatus } from './review-state.mjs';
 import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, verifyCommands, walkMarkdown } from './lib.mjs';
 
@@ -331,6 +335,31 @@ try {
       if (flags.json) out({ findings });
       else out(findings.length ? `✘ ${findings.length} possible secret(s):\n${formatFindings(findings)}` : '✔ no secret found');
       process.exit(findings.length ? 1 : 0);
+    }
+    case 'weakening': {
+      // The no-weakening analysis by hand or in CI: the same heuristics as the commit hook.
+      const root = requireRepo();
+      if (sub !== 'scan') die('usage: weakening scan [--staged | --base <ref>] [--json]');
+      const config = loadConfig(root);
+      const base = typeof flags.base === 'string' ? flags.base : null;
+      const scope = base ? { base } : flags.staged ? { staged: true } : { worktree: true, untrackedFiles: true };
+      const findings = findWeakening(collectChanges(root, scope), config);
+      if (flags.json) out({ findings });
+      else out(findings.length ? `✘ ${findings.length} weakening move(s):\n${formatWeakening(findings)}` : '✔ nothing weakens verification');
+      process.exit(findings.length ? 1 : 0);
+    }
+    case 'contract': {
+      // The frozen contract: what is frozen and whether it is open. `open` / `close` are the user's, from a
+      // terminal — Claude running `contract open` is refused by the review gate's state protection.
+      const root = requireRepo();
+      const config = loadConfig(root);
+      if (sub === 'open' || sub === 'close') {
+        out({ ...setPhase(root, '*', sub === 'open' ? 'open' : 'frozen', 'cli'), scope: 'repository', note: sub === 'open' ? 'open until a session edits code, or `contract close`' : undefined });
+        break;
+      }
+      if (sub && sub !== 'status') die('usage: contract status | open | close');
+      out(contractStatus(root, config));
+      break;
     }
     case 'cost': {
       // What a feature or a fix cost, end to end: `cost` lists the work items, `cost <item>` details one,

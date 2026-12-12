@@ -13,7 +13,7 @@ Conventions:
 - It must run inside a git repository; otherwise it stops with `kaizen: no git repository here`.
 - Flags are `--name value` or boolean `--name`. Paths are printed POSIX-style on every OS.
 - Output: human-readable text, or JSON for commands that return data (most accept `--json`).
-- **Exit codes**: `0` success · `1` a check is red (verify, secrets scan, learnings validate,
+- **Exit codes**: `0` success · `1` a check is red (verify, secrets scan, weakening scan, learnings validate,
   review check, doctor `--strict`) · `2` usage error or exception (message on
   stderr, `kaizen: …`).
 
@@ -89,6 +89,23 @@ minified and vendored files and the `secrets.ignore` globs are skipped. Prints `
 redacted preview, never the value. Exit 1 if anything is found. The same scan runs in the
 [secret gate](../concepts/gates.md#no-secret-committed).
 
+### `weakening scan [--staged | --base <ref>] [--json]`
+
+Looks for the moves that make a check pass by lowering it — tests deleted or disabled, tests or
+assertions removed (net, per file), coverage thresholds lowered, CI jobs made non-blocking or removed,
+`|| true` on a check ([No weakening](../concepts/gates.md#no-weakening)). Default scope: everything not
+committed yet; `--staged`: the index only; `--base <ref>`: the branch's commits since its merge base
+(for CI: `--base origin/main`). Honours `weakening.tests`, `weakening.ci` and `weakening.ignore`. Prints
+`file:line — kind: detail` (`(before)`: a line of the old version). Exit 1 on any finding.
+
+### `contract status` · `contract open` · `contract close`
+
+`status`: the [frozen contract](../concepts/gates.md#the-frozen-contract) — the files that carry one
+and how many criteria (`files`), whether it is open for the repository (`repository`) or for sessions
+(`sessions_open`). `open`: opens it for every session until a session edits code or `close` — for a
+headless run or a factory, **from your terminal**: Claude running it is refused. `close`: freezes it
+again.
+
 ## Review
 
 ### `review status` · `review check`
@@ -163,25 +180,29 @@ repository. Used by [`/kaizen:watch`](../guides/watch.md).
 
 ## Hook scripts
 
-Registered by `hooks/hooks.json`, not meant to be called by hand (calling `review-hooks.mjs` directly is
-refused):
+Registered by `hooks/hooks.json`, not meant to be called by hand (Claude calling `review-hooks.mjs`,
+`contract-gate.mjs` or `weakening-gate.mjs` directly is refused):
 
 | Script | Registered as |
 |---|---|
 | `review-hooks.mjs --heartbeat` | SessionStart: records that Kaizen's hooks fire (`doctor`'s `hooks` check) |
 | `model-hooks.mjs --record` | SessionStart and PostModelSwitch: the session's model, for the build warning |
 | `model-hooks.mjs --command` | UserPromptExpansion on `/kaizen:build` and `/kaizen:build-fork`: the build-on-another-model warning; `/kaizen:build-fork` refused while off or for `auto` ([The model hooks](../concepts/gates.md#the-model-hooks)) |
+| `contract-gate.mjs --phase` | UserPromptExpansion on a `/kaizen:` command you type: `spec`, `plan`, `constraints` open the [frozen contract](../concepts/gates.md#the-frozen-contract) for the session, build/test/review commands freeze it |
 | `secret-gate.mjs` | PreToolUse on Bash: no `git commit` adding a secret |
-| `review-gate.mjs` | PreToolUse: no unreviewed `git push` without your confirmation in Claude Code's prompt; no direct write to the review state |
-| `post-edit.mjs` | PostToolUse on Write, Edit, MultiEdit, NotebookEdit: quality gate on, learnings brought back |
+| `weakening-gate.mjs` | PreToolUse on Bash: a `git commit` that weakens verification is stopped once, then asks you ([No weakening](../concepts/gates.md#no-weakening)) |
+| `review-gate.mjs` | PreToolUse: no unreviewed `git push` without your confirmation in Claude Code's prompt; no direct write to Kaizen's gate state, no `contract open` by Claude |
+| `contract-gate.mjs` | PreToolUse on Write, Edit, MultiEdit, Bash: while frozen, a change to a criterion or to `CONSTRAINTS.md` is stopped once, then asks you |
+| `post-edit.mjs` | PostToolUse on Write, Edit, MultiEdit, NotebookEdit: quality gate on, learnings brought back, contract frozen again on a code edit, the session's edited files kept |
 | `review-hooks.mjs --evidence` | PostToolUse on Agent, Task, Skill: agent-skills' review recorded (persona) or marked (skill) |
 | `quality-gate.mjs` | Stop: verification while the gate is on |
+| `weakening-gate.mjs --stop` | Stop: the session's uncommitted changes that weaken verification, blocked once per findings set |
 | `review-hooks.mjs --stop` | Stop: reads the review agent-skills' skill wrote this turn, and records it |
 | `ledger-hook.mjs` | Stop: the turn's tokens charged to the work item |
 | `run-bounded.mjs <ms> <command>` | internal: runs a command and kills its whole process tree on timeout |
 
 The other scripts are modules the CLI loads: `lib.mjs`, `review-state.mjs`,
-`learnings.mjs`, `agentskills.mjs`, `secrets.mjs`, `doctor.mjs`,
+`learnings.mjs`, `agentskills.mjs`, `secrets.mjs`, `contract.mjs`, `weakening.mjs`, `doctor.mjs`,
 `metrics.mjs`, `ledger.mjs`, `pr.mjs`, and `aliases.mjs`, which generates `commands/` and `agents/`
 from agent-skills' commands and personas, plus `/kaizen:build-fork` and its `kaizen:fork-builder` agent
 (`--check` fails when they differ).

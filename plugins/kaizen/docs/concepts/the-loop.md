@@ -54,11 +54,14 @@ agent-skills update), as are its personas (`agents/`: `kaizen:code-reviewer`…)
 
 ## What runs without being asked
 
-Eleven hook registrations ([Gates and hooks](gates.md)):
+15 hook registrations ([Gates and hooks](gates.md)):
 
 - editing a code file turns the **quality gate** on: no end of turn on red checks;
 - agent-skills' **review records itself**, and an unreviewed branch is not pushed without your say;
 - a **commit carrying a secret** is refused;
+- while building, the spec's success criteria, the tasks' acceptance criteria and `CONSTRAINTS.md` are
+  **frozen**, and a commit that **weakens verification** (tests skipped or deleted, assertions dropped,
+  thresholds lowered, CI made non-blocking) stops and asks you;
 - writing `SPEC.md` or `tasks/`, or editing a file a learning is about, **brings the learnings back**;
 - each turn's tokens are **charged to the work item** (`kaizen cost`);
 - with `models.enabled`, `/kaizen:build` started on another model than `models.build` is **said**.
@@ -71,6 +74,7 @@ Eleven hook registrations ([Gates and hooks](gates.md)):
 | How to build it, within the plan | Claude, following agent-skills' process |
 | Whether checks pass, whether a review happened, whether a push may go | **deterministic gates** (Kaizen's hooks), not Claude's word |
 | Skipping the review | **only you**: Claude asks (the review first), you confirm in Claude Code's prompt |
+| Changing a success criterion while building, weakening a check | **only you**: Claude asks (keeping it first), you confirm in Claude Code's prompt, or type `/kaizen:spec` |
 | Merging, deploying | **only you**, with your own tools |
 
 ## Knowing where you are

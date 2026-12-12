@@ -11,6 +11,8 @@ lives is [State and files](reference/state-and-files.md).
 | [Quality gate](#quality-gate) | end of every turn that edited code | yes | `gate.enabled: false` |
 | [Review before push](#review-before-push) | every `git push` Claude runs | yes | `review.require_before_push: false` |
 | [Secret gate](#secret-gate) | every `git commit` Claude runs, in any repo | yes | `secrets.scan: false` |
+| [Frozen contract](#frozen-contract) | every edit of the spec's criteria, the tasks' acceptance or `CONSTRAINTS.md` while building | yes | `contract.enabled: false` |
+| [No weakening](#no-weakening) | every `git commit` Claude runs, and the end of every turn | yes | `weakening.enabled: false` |
 | [Learnings brought back](#learnings) | writing a spec (`SPEC.md`, `SPEC-<change>.md`, `spec/`) or `tasks/`, editing a file a learning names | yes | — (no learnings, nothing comes back) |
 | [Where you are, and doctor](#where-you-are-and-doctor) | `/kaizen:setup`, `node $K status`, `node $K doctor` | on request | — |
 | [Constraints and the floor guard](#constraints-and-the-floor-guard) | `/kaizen:constraints`, then agent-skills' guard | on request | — |
@@ -55,6 +57,33 @@ A `git commit` that adds a key, a token or a private key (~30 patterns) is refus
 `--no-verify`. Runs in every git repository. The same scan for CI: `node $K secrets scan --base
 origin/main`. Off: `secrets.scan: false`; fixtures: `secrets.ignore`. → [No secret committed](concepts/gates.md#no-secret-committed)
 
+## Frozen contract
+
+What the work is graded on does not move while it is built. An edit that removes or rewords a success
+criterion of the spec (`SPEC.md`, `SPEC-<change>.md`, `spec/`), an acceptance criterion of `tasks/`, or
+changes `CONSTRAINTS.md` (its `Measured` section aside), is stopped once: Claude asks you; the same change
+retried reaches Claude Code's prompt, where only you let it through. Ticking boxes, adding criteria and
+reading are free. Open while you are in `/kaizen:spec` or `/kaizen:plan` (`/kaizen:constraints` opens
+`CONSTRAINTS.md` only), frozen
+again by a build command or the first code edit; `node $K contract open` from a terminal for headless
+runs. More paths: `contract.frozen`. Off: `contract.enabled: false`. → [The frozen contract](concepts/gates.md#the-frozen-contract)
+
+Whatever the phase, and even with the contract off, a change **Claude** makes to `.kaizen/config.json`
+or `config.local.json` that loosens a gate (turned off, a path ignored, a `verify` command changed,
+invalid JSON) is stopped the same way. There is no switch for this one: it only reads Claude's edits —
+edit the file yourself and nothing is checked.
+
+## No weakening
+
+A `git commit` that deletes or disables tests (`skip`, `only`, `xit`, `@Disabled`, `it.todo`…), removes
+assertions from a test that stays, lowers a coverage threshold, or makes CI unable to fail
+(`continue-on-error`, `allow_failure`, `if: false`, `|| true`) is stopped once, the review gate's way;
+the end of a turn that leaves such changes uncommitted is blocked once. Net counts per file: moving,
+renaming and rewriting tests pass. The commit is read as git will record it (a deletion staged earlier, a
+`git rm` in the same command); a command that rewrites a test, CI or configuration file and commits it
+in the same call is asked to commit apart. The same analysis for CI: `node $K weakening scan --base origin/main`.
+Off: `weakening.enabled: false`; false positives: `weakening.ignore`. → [No weakening](concepts/gates.md#no-weakening)
+
 ## Learnings
 
 `/kaizen:learn` keeps one durable lesson per problem in `<docs_root>/learnings/` (`harvest` for a branch,
@@ -68,7 +97,8 @@ when a file a learning names in `files:` is edited (PostToolUse hook, once per c
 `/kaizen:setup` initializes a repository and names the next command (`node $K status`: spec, plan, build,
 review, ship or watch, from git and the task checkboxes; `/kaizen:plan` again when a delta spec
 `SPEC-<change>.md` is not implemented and no plan names it as its `Source spec:`). `node $K doctor` says which guard rails are on
-— plugin declared, agent-skills loaded once, hooks firing, branch reviewed, floor guard wired — with the
+— plugin declared, agent-skills loaded once, hooks firing, branch reviewed, floor guard wired, frozen
+contract and no-weakening gates registered — with the
 fix for each. `node $K install settings` declares Kaizen in `.claude/settings.json` for every clone.
 → [the setup guide](guides/setup.md) · [Doctor](concepts/gates.md#doctor)
 
@@ -76,7 +106,8 @@ fix for each. `node $K install settings` declares Kaizen in `.claude/settings.js
 
 `/kaizen:constraints` (agent-skills) writes the project's quality bar, `CONSTRAINTS.md`, and installs
 agent-skills' floor guard against a lowered bar (skipped tests, silenced checks, edited thresholds).
-Kaizen reads the file and `doctor` checks that the guard runs (`floor_guard`). → [Doctor](concepts/gates.md#doctor)
+Kaizen reads the file, freezes it while building ([frozen contract](#frozen-contract)) and `doctor`
+checks that the guard runs (`floor_guard`). → [Doctor](concepts/gates.md#doctor)
 
 ## Cost ledger
 

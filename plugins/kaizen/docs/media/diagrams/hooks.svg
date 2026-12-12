@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="620" viewBox="0 0 1100 620" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="690" viewBox="0 0 1100 690" role="img" aria-labelledby="t d">
 <title id="t">Kaizen’s hooks in a Claude Code session</title>
-<desc id="d">Eleven hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.</desc>
+<desc id="d">15 hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.</desc>
 <style>
   .bg { fill: #fbfaf7; stroke: #e4e0d8; }
   text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #1f2328; }
@@ -62,65 +62,77 @@
   }
 </style>
 <defs><marker id="h-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker><marker id="s-default" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker><marker id="h-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head accent" d="M0,0 L10,5 L0,10 z"/></marker><marker id="s-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head accent" d="M0,0 L10,5 L0,10 z"/></marker><marker id="h-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head bad" d="M0,0 L10,5 L0,10 z"/></marker><marker id="s-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head bad" d="M0,0 L10,5 L0,10 z"/></marker><marker id="h-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head ok" d="M0,0 L10,5 L0,10 z"/></marker><marker id="s-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head ok" d="M0,0 L10,5 L0,10 z"/></marker><marker id="h-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head blue" d="M0,0 L10,5 L0,10 z"/></marker><marker id="s-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head blue" d="M0,0 L10,5 L0,10 z"/></marker></defs>
-<rect class="bg" x="0.5" y="0.5" width="1099" height="619" rx="14"/>
+<rect class="bg" x="0.5" y="0.5" width="1099" height="689" rx="14"/>
 <text class="title" x="28" y="38">Kaizen’s hooks in a Claude Code session</text>
-<text class="desc" x="28" y="58">Eleven hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.</text>
+<text class="desc" x="28" y="58">15 hook registrations make the rules deterministic. Only the secret scan runs outside a Kaizen repo, and none blocks on its own errors.</text>
 <text class="regionlabel" x="36" y="128" text-anchor="start">YOU</text>
 <path class="line" d="M150,124 L1064,124"/>
-<text class="regionlabel" x="36" y="298" text-anchor="start">CLAUDE</text>
-<path class="line" d="M150,294 L1064,294"/>
-<text class="regionlabel" x="36" y="474" text-anchor="start">END OF TURN</text>
-<path class="line" d="M150,470 L1064,470"/>
-<rect class="gate" x="164" y="80" width="262" height="84" rx="8" stroke-width="1.5"/>
-<text class="label" x="295" y="105" text-anchor="middle" style="font-size:12.4px">SessionStart · PostModelSwitch</text>
-<text class="sub" x="295" y="120" text-anchor="middle">review-hooks.mjs --heartbeat:</text>
-<text class="sub" x="295" y="134" text-anchor="middle">hooks-seen.json, read by doctor</text>
-<text class="sub" x="295" y="148" text-anchor="middle">model-hooks.mjs --record: the model</text>
+<text class="regionlabel" x="36" y="322" text-anchor="start">CLAUDE</text>
+<path class="line" d="M150,318 L1064,318"/>
+<text class="regionlabel" x="36" y="524" text-anchor="start">END OF TURN</text>
+<path class="line" d="M150,520 L1064,520"/>
+<rect class="gate" x="164" y="74" width="262" height="100" rx="8" stroke-width="1.5"/>
+<text class="label" x="295" y="107" text-anchor="middle" style="font-size:12.4px">SessionStart · PostModelSwitch</text>
+<text class="sub" x="295" y="122" text-anchor="middle">review-hooks.mjs --heartbeat:</text>
+<text class="sub" x="295" y="136" text-anchor="middle">hooks-seen.json, read by doctor</text>
+<text class="sub" x="295" y="150" text-anchor="middle">model-hooks.mjs --record: the model</text>
 <rect class="outside" x="450" y="104" width="200" height="40" rx="8" stroke-width="1.5"/>
 <text class="label" x="550" y="128" text-anchor="middle">you send a message</text>
-<rect class="gate" x="680" y="80" width="384" height="84" rx="8" stroke-width="1.5"/>
-<text class="label" x="872" y="105" text-anchor="middle">UserPromptExpansion (/kaizen:build…)</text>
-<text class="sub" x="872" y="120" text-anchor="middle">model-hooks.mjs --command: build on another</text>
-<text class="sub" x="872" y="134" text-anchor="middle">model than models.build → a warning;</text>
-<text class="sub" x="872" y="148" text-anchor="middle">/kaizen:build-fork off, or auto → 2</text>
-<rect class="plain" x="170" y="274" width="230" height="40" rx="8" stroke-width="1.5"/>
-<text class="label" x="285" y="298" text-anchor="middle">Claude calls a tool</text>
-<rect class="gate" x="440" y="192" width="270" height="82" rx="8" stroke-width="1.5"/>
-<text class="label" x="575" y="223" text-anchor="middle">PreToolUse (Bash)</text>
-<text class="sub" x="575" y="238" text-anchor="middle">secret-gate.mjs: commit carrying</text>
-<text class="sub" x="575" y="252" text-anchor="middle">a secret, --no-verify → 2</text>
-<rect class="gate" x="440" y="294" width="270" height="82" rx="8" stroke-width="1.5"/>
-<text class="label" x="575" y="325" text-anchor="middle" style="font-size:12.8px">PreToolUse (Bash, Write, Edit)</text>
-<text class="sub" x="575" y="340" text-anchor="middle">review-gate.mjs: push without</text>
-<text class="sub" x="575" y="354" text-anchor="middle">review, state writes → 2</text>
-<rect class="gate" x="740" y="192" width="324" height="82" rx="8" stroke-width="1.5"/>
-<text class="label" x="902" y="223" text-anchor="middle">PostToolUse (Write, Edit)</text>
-<text class="sub" x="902" y="238" text-anchor="middle">post-edit.mjs: quality gate on when</text>
-<text class="sub" x="902" y="252" text-anchor="middle">code is edited · learnings read back</text>
-<rect class="gate" x="740" y="294" width="324" height="82" rx="8" stroke-width="1.5"/>
-<text class="label" x="902" y="325" text-anchor="middle">PostToolUse (Agent, Task, Skill)</text>
-<text class="sub" x="902" y="340" text-anchor="middle">review-hooks.mjs --evidence:</text>
-<text class="sub" x="902" y="354" text-anchor="middle">agent-skills’ review recorded</text>
-<path class="line dashed" d="M650,124 L680,122" marker-end="url(#h-default)"/>
-<path class="line dashed" d="M550,144 L550,182 L285,182 L285,274" marker-end="url(#h-default)"/>
-<path class="line" d="M400,294 L420,294 L420,233 L440,233" marker-end="url(#h-default)"/>
-<path class="line" d="M400,294 L420,294 L420,335 L440,335" marker-end="url(#h-default)"/>
-<path class="line ok" d="M710,233 L740,233" marker-end="url(#h-ok)"/>
-<path class="line ok" d="M710,335 L740,335" marker-end="url(#h-ok)"/>
-<text class="edge" x="740" y="184" text-anchor="start">allowed → the tool runs, then:</text>
-<rect class="gate" x="170" y="432" width="270" height="76" rx="8" stroke-width="1.5"/>
-<text class="label" x="305" y="460" text-anchor="middle">Stop</text>
-<text class="sub" x="305" y="475" text-anchor="middle">quality-gate.mjs: verify while the</text>
-<text class="sub" x="305" y="489" text-anchor="middle">gate is on · blocks ≤ 3 times</text>
-<rect class="gate" x="460" y="432" width="280" height="76" rx="8" stroke-width="1.5"/>
-<text class="label" x="600" y="460" text-anchor="middle">Stop</text>
-<text class="sub" x="600" y="475" text-anchor="middle">review-hooks.mjs --stop: the turn</text>
-<text class="sub" x="600" y="489" text-anchor="middle">that ran a review → review recorded</text>
-<rect class="gate" x="760" y="432" width="304" height="76" rx="8" stroke-width="1.5"/>
-<text class="label" x="912" y="460" text-anchor="middle">Stop</text>
-<text class="sub" x="912" y="475" text-anchor="middle">ledger-hook.mjs: charges the turn’s</text>
-<text class="sub" x="912" y="489" text-anchor="middle">tokens to the work item · never blocks</text>
-<text class="small" x="36" y="546" text-anchor="start">Exit 0 = allow, exit 2 = block with the message on stderr (sent back to Claude, or shown to you for a command). SessionStart, PostModelSwitch,</text>
-<text class="small" x="36" y="561" text-anchor="start">PostToolUse and the ledger only observe. All registrations live in hooks/hooks.json and use ${CLAUDE_PLUGIN_ROOT}; timeouts: SessionStart,</text>
-<text class="small" x="36" y="576" text-anchor="start">PostModelSwitch and UserPromptExpansion 10 s, PreToolUse 30 s, PostToolUse 15 s, Stop 900 s (gate), 15 s (review), 30 s (ledger).</text>
+<rect class="gate" x="680" y="66" width="384" height="116" rx="8" stroke-width="1.5"/>
+<text class="label" x="872" y="100" text-anchor="middle">UserPromptExpansion (/kaizen:…)</text>
+<text class="sub" x="872" y="115" text-anchor="middle">model-hooks.mjs --command (build, build-fork):</text>
+<text class="sub" x="872" y="129" text-anchor="middle">another model → a warning; build-fork off → 2</text>
+<text class="sub" x="872" y="143" text-anchor="middle">contract-gate.mjs --phase: spec, plan, constraints</text>
+<text class="sub" x="872" y="157" text-anchor="middle">open the contract; build, test, review freeze it</text>
+<rect class="plain" x="170" y="298" width="230" height="40" rx="8" stroke-width="1.5"/>
+<text class="label" x="285" y="322" text-anchor="middle">Claude calls a tool</text>
+<rect class="gate" x="440" y="206" width="290" height="96" rx="8" stroke-width="1.5"/>
+<text class="label" x="585" y="237" text-anchor="middle">PreToolUse (Bash)</text>
+<text class="sub" x="585" y="252" text-anchor="middle">secret-gate.mjs: a secret, --no-verify → 2</text>
+<text class="sub" x="585" y="266" text-anchor="middle">weakening-gate.mjs: a commit that</text>
+<text class="sub" x="585" y="280" text-anchor="middle">weakens checks → stopped, then you</text>
+<rect class="gate" x="440" y="322" width="290" height="96" rx="8" stroke-width="1.5"/>
+<text class="label" x="585" y="353" text-anchor="middle">PreToolUse (Bash, Write, Edit)</text>
+<text class="sub" x="585" y="368" text-anchor="middle">review-gate.mjs: push without review,</text>
+<text class="sub" x="585" y="382" text-anchor="middle">state writes → 2 · contract-gate.mjs:</text>
+<text class="sub" x="585" y="396" text-anchor="middle">frozen criteria → stopped, then you</text>
+<rect class="gate" x="760" y="206" width="304" height="96" rx="8" stroke-width="1.5"/>
+<text class="label" x="912" y="237" text-anchor="middle">PostToolUse (Write, Edit)</text>
+<text class="sub" x="912" y="252" text-anchor="middle">post-edit.mjs: quality gate on when</text>
+<text class="sub" x="912" y="266" text-anchor="middle">code is edited · learnings read back</text>
+<text class="sub" x="912" y="280" text-anchor="middle">· contract frozen again on code</text>
+<rect class="gate" x="760" y="322" width="304" height="96" rx="8" stroke-width="1.5"/>
+<text class="label" x="912" y="360" text-anchor="middle">PostToolUse (Agent, Task, Skill)</text>
+<text class="sub" x="912" y="375" text-anchor="middle">review-hooks.mjs --evidence:</text>
+<text class="sub" x="912" y="389" text-anchor="middle">agent-skills’ review recorded</text>
+<path class="line dashed" d="M650,124 L680,124" marker-end="url(#h-default)"/>
+<path class="line dashed" d="M550,144 L550,190 L285,190 L285,298" marker-end="url(#h-default)"/>
+<path class="line" d="M400,318 L420,318 L420,254 L440,254" marker-end="url(#h-default)"/>
+<path class="line" d="M400,318 L420,318 L420,370 L440,370" marker-end="url(#h-default)"/>
+<path class="line ok" d="M730,254 L760,254" marker-end="url(#h-ok)"/>
+<path class="line ok" d="M730,370 L760,370" marker-end="url(#h-ok)"/>
+<text class="edge" x="760" y="198" text-anchor="start">allowed → the tool runs, then:</text>
+<rect class="gate" x="170" y="476" width="214" height="92" rx="8" stroke-width="1.5"/>
+<text class="label" x="277" y="505" text-anchor="middle">Stop</text>
+<text class="sub" x="277" y="520" text-anchor="middle">quality-gate.mjs:</text>
+<text class="sub" x="277" y="534" text-anchor="middle">verify while the gate</text>
+<text class="sub" x="277" y="548" text-anchor="middle">is on · ≤ 3 blocks</text>
+<rect class="gate" x="394" y="476" width="214" height="92" rx="8" stroke-width="1.5"/>
+<text class="label" x="501" y="505" text-anchor="middle">Stop</text>
+<text class="sub" x="501" y="520" text-anchor="middle">weakening-gate.mjs --stop:</text>
+<text class="sub" x="501" y="534" text-anchor="middle">this session’s edits</text>
+<text class="sub" x="501" y="548" text-anchor="middle">weaken checks → once</text>
+<rect class="gate" x="618" y="476" width="214" height="92" rx="8" stroke-width="1.5"/>
+<text class="label" x="725" y="505" text-anchor="middle">Stop</text>
+<text class="sub" x="725" y="520" text-anchor="middle">review-hooks.mjs --stop:</text>
+<text class="sub" x="725" y="534" text-anchor="middle">the turn that ran a</text>
+<text class="sub" x="725" y="548" text-anchor="middle">review → recorded</text>
+<rect class="gate" x="842" y="476" width="222" height="92" rx="8" stroke-width="1.5"/>
+<text class="label" x="953" y="505" text-anchor="middle">Stop</text>
+<text class="sub" x="953" y="520" text-anchor="middle">ledger-hook.mjs: the</text>
+<text class="sub" x="953" y="534" text-anchor="middle">turn’s tokens → work</text>
+<text class="sub" x="953" y="548" text-anchor="middle">item · never blocks</text>
+<text class="small" x="36" y="606" text-anchor="start">Exit 0 = allow, exit 2 = block with the message on stderr (sent back to Claude, or shown to you for a command). “Stopped, then you”: stopped once, the</text>
+<text class="small" x="36" y="621" text-anchor="start">same change retried reaches Claude Code’s permission prompt. All registrations live in hooks/hooks.json and use ${CLAUDE_PLUGIN_ROOT}; timeouts:</text>
+<text class="small" x="36" y="636" text-anchor="start">SessionStart, PostModelSwitch, UserPromptExpansion 10 s, PreToolUse 30 s (contract-gate 15 s), PostToolUse 15 s, Stop 900 s (gate), 30 s, 15 s, 30 s.</text>
 </svg>

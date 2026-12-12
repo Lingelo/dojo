@@ -268,6 +268,24 @@ export function friction(root, from) {
     reviews_recorded: recorded,
     quality: { blocked: count((e) => e.gate === 'quality' && e.kind === 'blocked'), released: count((e) => e.gate === 'quality' && e.kind === 'released'), escalated: count((e) => e.gate === 'quality' && e.kind === 'escalated'), by_check: checks },
     secrets: { refused: count((e) => e.gate === 'secrets' && e.kind === 'refused'), no_verify: count((e) => e.gate === 'secrets' && e.kind === 'no_verify') },
+    // The gates against the agent grading its own work: how often it tried to move the goalposts or lower a
+    // check, and how often you let it (confirm_asked: Claude Code's prompt reached you).
+    contract: {
+      asked: count((e) => e.gate === 'contract' && e.kind === 'asked'),
+      confirm_asked: count((e) => e.gate === 'contract' && e.kind === 'confirm_asked'),
+      refused: count((e) => e.gate === 'contract' && e.kind === 'refused'),
+      by_contract: tally(events.filter((e) => e.gate === 'contract' && e.kind === 'asked'), 'contract'),
+    },
+    weakening: {
+      asked: count((e) => e.gate === 'weakening' && e.kind === 'asked'),
+      confirm_asked: count((e) => e.gate === 'weakening' && e.kind === 'confirm_asked'),
+      refused: count((e) => e.gate === 'weakening' && e.kind === 'refused'),
+      stop_blocked: count((e) => e.gate === 'weakening' && e.kind === 'stop_blocked'),
+      // a command that wrote an analysed file and committed it in one call: asked to commit apart
+      separate: count((e) => e.gate === 'weakening' && e.kind === 'separate'),
+      // First stops only: a retry (confirm_asked, refused) is the same findings again.
+      by_kind: events.filter((e) => e.gate === 'weakening' && ['asked', 'stop_blocked'].includes(e.kind)).flatMap((e) => e.kinds || []).reduce((o, k) => ((o[k] = (o[k] || 0) + 1), o), {}),
+    },
     other_refusals: tally(events.filter((e) => e.gate === 'state'), 'gate'),
     method:
       'stops logged by the Kaizen hooks on this machine (.kaizen/state/friction.jsonl); time stopped = first push stop on a ' +

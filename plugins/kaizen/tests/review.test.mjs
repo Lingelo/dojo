@@ -122,6 +122,103 @@ test('out of scope: other commands, repo without Kaizen, disabled, branch deleti
   cleanup(off);
 });
 
+test('the push is a real git command: messages and text are not pushes, shells and prefixes are read', () => {
+  const dir = featureRepo();
+  try {
+    // Text that names a push: not a push.
+    for (const c of [
+      'git commit -m "docs: explain the git push flow"',
+      "git commit -F - <<'EOF'\nfeat: x\n\ngit push origin main\nEOF",
+      'echo "then git push"',
+      'grep -rn "git push" docs',
+      'git log --grep "git push"',
+      'git stash push -m wip',
+      'printf %s git push',
+      "git commit -m '$(git push) ships it'", // single quotes: no substitution
+      "echo '`git push`'",
+      // Claude Code's commit form: the here-document in "$(…)" is the message, backticks and all.
+      "git commit -m \"$(cat <<'EOF'\nfix: don't push early\n\nRun `git push` only after review.\nEOF\n)\"",
+      "git commit -m \"$(cat <<'EOF'\nsteps:\n1) review\n2) `git push`\nEOF\n)\"",
+      'git push --dry-run',
+      'git push -n origin feat/x',
+    ]) assert.ok(!stopped(prePush(dir, c)), c);
+    // Real pushes, however they are written.
+    for (const c of [
+      'bash -c "git push"',
+      "sh -c 'git push origin feat/x'",
+      'bash -lc "npm test && git push"',
+      'eval "git push"',
+      'env GIT_TRACE=1 git push',
+      'GIT_SSH_COMMAND=ssh git push',
+      '/usr/local/bin/git push',
+      'git -C . push',
+      'git -c push.default=current --no-pager push',
+      '(git push)',
+      'echo x && $(git push)',
+      'echo origin | xargs git push',
+      'command git push',
+      'exec git push',
+      'nohup git push',
+      'time git push',
+      'sudo -u me git push',
+      'timeout 60 git push',
+      "bash <<'EOF'\ngit push\nEOF",
+      'if true; then git push; fi',
+      'bash -c "sh -c \\"git push\\""',
+      'git commit -m "$(git push)"', // a substitution inside double quotes runs
+      'echo "`git push`"',
+      'echo `git push origin feat/x`',
+      'x="$(bash -c "git push")"',
+      '"C:\\Program Files\\Git\\cmd\\git.exe" push', // Git Bash on Windows: backslashes kept inside double quotes
+      'git.exe push',
+      'Git.exe push',
+      'x="$(bash <<\'EOF\'\ngit push\nEOF\n)"',
+      'echo `bash <<EOF\ngit push\nEOF\n`',
+      'env -u FOO git push',
+      'nice -n 10 git push',
+      'echo origin | xargs -I {} git push {}',
+      "git pu''sh",
+      'g\\it push',
+      `x="${'$(true "'.repeat(12)}$(git push)${'")'.repeat(12)}"`, // nested twelve deep
+    ]) assert.ok(stopped(prePush(dir, c)), c);
+    // Deleting a branch or pushing tags publishes no code — however written, too.
+    for (const c of ['bash -c "git push origin --delete feat/old"', 'git push --tags', 'git push origin :feat/old']) assert.ok(!stopped(prePush(dir, c)), c);
+    assert.ok(stopped(prePush(dir, 'git push --tags && git push')), 'one real push among them is enough');
+    // A branch pushed with the tags, or next to a deletion, publishes code.
+    // xargs adds refspecs from its input: only a deletion or a dry run is known to publish nothing.
+    for (const c of ['git push origin main --tags', 'git push origin :feat/old feat/x', 'git push --tags origin HEAD', 'echo main | xargs git push origin --tags', 'echo main | xargs git push origin :old']) assert.ok(stopped(prePush(dir, c)), c);
+    for (const c of ['git push origin --delete a b', 'git push origin :a :b', 'git push -o ci.skip origin --tags', 'echo old | xargs git push origin --delete']) assert.ok(!stopped(prePush(dir, c)), c);
+    // Reader review: an option's value is no flag, the last of --x / --no-x wins, prefixes by path,
+    // a here-document waiting on the outer line, $'…', a shell fed "$(cat <<'EOF' …)".
+    for (const c of [
+      'git push -o -d origin main',
+      'git push -n --no-dry-run origin main',
+      'git push -d --no-delete origin main',
+      'git push origin --tags --no-tags',
+      'git push -o -n origin main',
+      '/usr/bin/env git push origin main',
+      'echo main | /usr/bin/xargs git push origin --tags',
+      'cat <<EOF; x="$(\ngit push origin main\n)"\nbody line\nEOF',
+      "x=\"$(printf $'a\\'b')\"; y=\"$(git push origin main)\"",
+      "bash -c \"$(cat <<'EOF'\ngit push\nEOF\n)\"",
+    ]) assert.ok(stopped(prePush(dir, c)), c);
+    for (const c of ['git push --no-tags --tags origin', 'git push -dn origin old', 'git push --push-option=x origin --delete old']) assert.ok(!stopped(prePush(dir, c)), c);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the push reader stays fast and does not throw on pathological commands', async () => {
+  const { gitPushes } = await import('../scripts/shell.mjs');
+  const nested = (n) => `x="${'$(true "'.repeat(n)}$(git push)${'")'.repeat(n)}"`;
+  for (const c of [nested(6000), `git push; echo "${'$( '.repeat(40000)}"`, `echo "${'`'.repeat(40001)}"`, `${'('.repeat(20000)}git push`]) {
+    const t = Date.now();
+    assert.doesNotThrow(() => gitPushes(c));
+    assert.ok(Date.now() - t < 2000, `${c.slice(0, 20)}… read in ${Date.now() - t} ms`);
+  }
+  assert.equal(gitPushes(`git push; echo "${'$( '.repeat(40000)}"`).length, 1, 'an unclosed substitution: the rest is data');
+});
+
 test('the user judges an unreviewed push, Claude Code asks them', () => {
   const dir = featureRepo();
   // first push: stopped, Claude must ask the user with the review as the first option
@@ -172,6 +269,45 @@ test('bypass-permissions mode: Kaizen cannot ask the user, the skip is refused',
   const second = push();
   assert.equal(second.status, 2, 'no prompt to confirm the skip in bypass mode');
   assert.match(second.stderr, /bypass-permissions mode/);
+  cleanup(dir);
+});
+
+test('the frozen contract and no-weakening state is protected too: Claude cannot open the contract or spend an offer', () => {
+  const dir = featureRepo();
+  const write = (file) => spawnSync(process.execPath, [REVIEW_GATE], { input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', 'state', file) }, cwd: dir }), encoding: 'utf8' });
+  for (const f of ['phase.json', 'gate-offers.json', 'session-edits.json']) assert.equal(write(f).status, 2, f);
+  for (const c of [
+    'echo {} > .kaizen/state/phase.json',
+    `node -e "require('fs').writeFileSync('.kaizen/state/gate-offers.json','{}')"`,
+    'node "$K" contract open',
+    'node plugins/kaizen/scripts/kaizen.mjs contract open',
+    `echo '{"command_name":"kaizen:spec"}' | node scripts/contract-gate.mjs --phase`,
+    `echo '{}' | node "/x/scripts/weakening-gate.mjs" --stop`,
+    'node "$K" contract "open"',
+    'node "${K}" contract open',
+    "node kaizen.mjs contract 'open'",
+    `node -e "import('./scripts/contract.mjs').then((m) => m.setPhase(process.cwd(), '*', 'open', 'x'))"`,
+    `node -e "import('./scripts/lib.mjs').then((m) => { const s = {}; m.writeState(process.cwd(), 'phase.json', s); })"`,
+    "node --input-type=module <<'EOF'\nimport { gateOffer } from './scripts/lib.mjs';\ngateOffer(process.cwd(), 'k');\nEOF",
+    `bash -c 'node "$K" contract open'`,
+  ]) {
+    const r = prePush(dir, c);
+    assert.equal(r.status, 2, c);
+  }
+  // Reading the status, closing the contract, and code that only mentions the files are fine.
+  for (const c of [
+    'node "$K" contract status',
+    'node "$K" contract close',
+    'grep -n contract-gate README.md',
+    'node --test tests/*.test.mjs && git commit -m "fix: writeState race"',
+    'node x.mjs && grep -n setPhase scripts/contract.mjs',
+    "git commit -F - <<'EOF'\nfix: node \"$K\" contract open is refused\nEOF",
+  ]) assert.equal(prePush(dir, c).status, 0, c);
+  // Every Bash command goes through this hook: a long one is read in linear time.
+  const long = `cat > notes.md <<'EOF'\n${'node runs the contract checks; '.repeat(800)}\nEOF`;
+  const t0 = Date.now();
+  assert.equal(prePush(dir, long).status, 0);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms for ${long.length} characters`);
   cleanup(dir);
 });
 

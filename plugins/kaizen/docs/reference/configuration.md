@@ -13,6 +13,11 @@ decision, only read from `config.json`.
 See the effective configuration: `node $K config`. Create the file: `/kaizen:setup` or `node $K init`.
 agent-skills has no configuration of its own: its quality bar is `CONSTRAINTS.md` (`/kaizen:constraints`).
 
+These files configure the gates that check Claude's work, so a change **Claude** makes that loosens a
+gate — one turned off, a path ignored, a frozen glob removed, a `verify` command changed, invalid JSON —
+stops once and asks you, like the frozen contract ([the list](../concepts/gates.md#the-frozen-contract)).
+Your own edits are never checked.
+
 ## Full example
 
 ```json
@@ -31,6 +36,8 @@ agent-skills has no configuration of its own: its quality bar is `CONSTRAINTS.md
   },
   "review": { "require_before_push": true, "max_unreviewed_lines": 80 },
   "secrets": { "scan": true, "ignore": ["test/fixtures/**"] },
+  "contract": { "enabled": true, "frozen": ["tests/acceptance/**"] },
+  "weakening": { "enabled": true, "tests": ["qa/**/*.js"], "ci": ["ci/*.yml"], "ignore": ["legacy/**"] },
   "pr": { "max_lines": 400, "ignore": ["*.lock", "pnpm-lock.yaml", "dist/**", "*.snap"] },
   "cost": { "prices": { "opus": { "output": 20 } } },
   "models": {
@@ -92,6 +99,34 @@ The quality gate (Stop hook). It turns itself on when a session edits a code fil
 |---|---|---|
 | `secrets.scan` | `true` | the secret gate before every `git commit` Claude makes; `false` turns it off |
 | `secrets.ignore` | `[]` | path globs never scanned (fixtures with fake keys) |
+
+### `contract`
+
+The [frozen contract](../concepts/gates.md#the-frozen-contract): while building, the spec's success
+criteria, the tasks' acceptance criteria and `CONSTRAINTS.md` are not changed without you.
+
+| Key | Default | Role |
+|---|---|---|
+| `contract.enabled` | `true` | `false` turns the gate off for the repository (`doctor` says so) |
+| `contract.frozen` | `[]` | path globs frozen **whole** while building, on top of agent-skills' files: acceptance tests, golden files, a contract test suite (`["tests/acceptance/**", "fixtures/golden/**"]`) |
+
+Which files carry criteria is agent-skills' convention (`SPEC.md`, `docs/SPEC.md`, `SPEC-<change>.md`,
+`spec/**/*.md`, `tasks/**/*.md`, `CONSTRAINTS.md`), not a setting. When it is open: `/kaizen:spec`,
+`/kaizen:plan`, `/kaizen:constraints` typed by you, or `node $K contract open` from a terminal.
+
+### `weakening`
+
+[No weakening](../concepts/gates.md#no-weakening): a commit, or a turn, that weakens verification is
+stopped once.
+
+| Key | Default | Role |
+|---|---|---|
+| `weakening.enabled` | `true` | `false` turns the gate off for the repository, commit and Stop (`doctor` says so) |
+| `weakening.tests` | `[]` | path globs read as test files, on top of the built-in patterns (`tests/`, `*.test.*`, `*_test.go`, `*Test.java`…) |
+| `weakening.ci` | `[]` | path globs read as CI configuration, on top of GitHub Actions, GitLab CI, CircleCI, Azure Pipelines, Jenkins, Bitbucket, Buildkite, Travis, Woodpecker |
+| `weakening.ignore` | `[]` | path globs never analysed (a legacy suite being retired, test helpers the patterns misread) |
+
+The same analysis in CI: `node $K weakening scan --base origin/main`, with this configuration.
 
 ### `pr`
 

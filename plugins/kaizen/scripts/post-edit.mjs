@@ -8,6 +8,9 @@
 //    `SPEC-<change>.md`, Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md`), the learnings matching
 //    it are added to Claude's context, once per version of the file; when any other file is edited, the
 //    learnings whose `files` globs match it, once per session.
+// 3. Frozen contract and no weakening: a code file edited freezes the contract again (the build has
+//    started, scripts/contract.mjs), and every file the session edits is kept in session-edits.json for
+//    the no-weakening Stop hook (weakening-gate.mjs --stop).
 // Always exit 0. Inactive outside a Kaizen repo (.kaizen/config.json).
 
 import { readFileSync } from 'node:fs';
@@ -76,7 +79,23 @@ try {
     }));
   }
 
-  if (NOT_CODE.test(relFile) || loadConfig(root).gate.enabled === false) process.exit(0);
+  // The files this session edited: the no-weakening Stop hook only reads those (another session's or the
+  // user's own work in progress is not this turn's).
+  if (!/(^|\/)\.kaizen\//.test(relFile) && session) {
+    const edits = readState(root, 'session-edits.json', {});
+    const mine = edits[session] || { files: [] };
+    if (!mine.files.includes(relFile)) {
+      edits[session] = { files: [...mine.files, relFile].slice(-500), at: new Date().toISOString() };
+      const kept = Object.entries(edits).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, 20);
+      writeState(root, 'session-edits.json', Object.fromEntries(kept));
+    }
+  }
+
+  if (NOT_CODE.test(relFile)) process.exit(0);
+  // Code edited: the build has started, the contract opened by /kaizen:spec or plan freezes again.
+  const { freezeOnCodeEdit } = await import('./contract.mjs');
+  freezeOnCodeEdit(root, session);
+  if (loadConfig(root).gate.enabled === false) process.exit(0);
   const gate = readState(root, 'gate.json', null);
   if (!gate?.active || gate.session !== session) {
     writeState(root, 'gate.json', { active: true, session, since: new Date().toISOString(), blocks: 0, files: [relFile] });

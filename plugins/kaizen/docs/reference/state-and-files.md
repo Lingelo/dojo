@@ -60,9 +60,12 @@ progress, the reviews recorded (the next push asks for one) and the cost history
 | `review-pending.json` | PostToolUse on Skill | agent-skills' review skill was loaded this turn: read by the Stop hook | until that Stop |
 | `push-offers.json` | review hook | per branch: the commit you were asked about | 30 min, used by the next push of that commit |
 | `hooks-seen.json` | SessionStart hook | the last time Kaizen's hooks fired here (`doctor`) | replaced |
+| `phase.json` | `contract-gate.mjs --phase` (the commands you type), `post-edit.mjs` (code edited), `contract open`/`close` | per session: the [frozen contract](../concepts/gates.md#the-frozen-contract)'s phase (`open`, `frozen`), by, at; `repo`: opened from a terminal | the last 20 sessions |
+| `gate-offers.json` | `contract-gate.mjs`, `weakening-gate.mjs` | the changes you were asked about: session, gate, hash of the result | 30 min, used by the retry of that change |
+| `session-edits.json` | `post-edit.mjs`, `weakening-gate.mjs --stop` | per session: the files edited, and the findings already reported at the end of a turn | the last 20 sessions |
 | `session-model.json` | `model-hooks.mjs --record` (SessionStart, PostModelSwitch) | per session: model, source (`start:…`, `switch:…`), at — read by the `/kaizen:build` warning | the last 20 sessions |
 | `learnings-seen.json` | `post-edit.mjs` | learnings already brought back: per planning file content, per session | kept |
-| `friction.jsonl` | every gate that stops the work, and what lifts it | at, gate, kind (`refused`, `asked`, `skip_confirm`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`), reason, branch, checks, source | kept |
+| `friction.jsonl` | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`), reason, branch, checks, file, contract, kinds, source | kept |
 | `ledger.jsonl` | Stop hook `ledger-hook.mjs` | at, session, item, kind, title, branch, source, usage per model, subagents | kept |
 | `ledger-cursor.json` | Stop hook `ledger-hook.mjs` | byte offset and last message ids per transcript already charged | kept |
 | `pr/<owner>-<repo>-<n>.json` | `pr snapshot`, `pr mark` | threads, comments, checks handled, started_at, budget, last head | delete to start over |

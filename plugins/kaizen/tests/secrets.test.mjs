@@ -46,6 +46,10 @@ test('commitPlan: what the command is about to commit', () => {
   assert.equal(commitPlan('git commit -am "x"').worktree, true);
   assert.equal(commitPlan('git commit -nm "x"').noVerify, true);
   assert.equal(commitPlan('git commit --no-verify -m x').noVerify, true);
+  assert.equal(commitPlan("git commit -m \"$(cat <<'EOF'\nfix: it's refused\n\n`git commit --no-verify` skips hooks.\nEOF\n)\"").noVerify, false, 'a message naming --no-verify');
+  assert.equal(commitPlan("git commit -m \"$(cat <<'EOF'\nfix: don't\n\nRun `git rm tests/a.test.js` later.\nEOF\n)\"").removed, undefined, 'a message naming git rm removes nothing (weakening simulation)');
+  const claudeForm = commitPlan("git commit -m \"$(cat <<'EOF'\nfix: src/a.js and -a, --only src/b.js\nEOF\n)\"");
+  assert.deepEqual([claudeForm.worktree, claudeForm.paths, claudeForm.only], [false, [], undefined], 'the message is the -m value, not paths or options');
   const add = commitPlan('git add src/a.js src/b.js && git commit -m "x"');
   assert.deepEqual([add.worktree, add.untrackedFiles, add.paths], [true, true, ['src/a.js', 'src/b.js']]);
   assert.deepEqual(commitPlan('git add -A; git commit -m x').paths, []);
@@ -67,6 +71,30 @@ test('hook: refuses a commit carrying a secret, including one added in the same 
     assert.match(hook(dir, 'git commit --no-verify -m "x"').stderr, /--no-verify/);
     gitc(dir, ['reset', '-q']);
     assert.equal(hook(dir, 'git commit -m "docs: nothing staged"').code, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('hook: a here-string, an arithmetic shift or an unfinished here-document never hides the commit', () => {
+  const dir = tempRepo({ 'README.md': '# app\n' });
+  try {
+    writeFiles(dir, { 'src/config.js': `export const key = "${AWS}";\n` });
+    gitc(dir, ['add', 'src/config.js']);
+    for (const c of ['read -r v <<< "$x"\ngit commit -m wip', 'n=$((1<<3))\ngit commit -m wip', 'cat <<EOF\nnever closed\ngit commit -m wip']) assert.equal(hook(dir, c).code, 2, c);
+    assert.equal(hook(dir, "git commit -F - <<'EOF'\nfeat: x\nEOF").code, 2, 'a message in a here-document');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('hook: the folder the commit runs in — cd, git -C; commit -e takes no value', () => {
+  const dir = tempRepo({ 'README.md': '# app\n', 'sub/a.js': 'a\n' });
+  try {
+    writeFiles(dir, { 'sub/k.env': `KEY=${AWS}\n` });
+    assert.equal(hook(dir, 'cd sub && git add k.env && git commit -m x').code, 2);
+    assert.equal(hook(dir, 'git -C sub add k.env && git -C sub commit -m x').code, 2);
+    assert.deepEqual(commitPlan('git commit -e -m x').paths, [], '-e is --edit');
   } finally {
     cleanup(dir);
   }

@@ -40,6 +40,13 @@ export const DEFAULT_CONFIG = {
   review: { require_before_push: true, max_unreviewed_lines: 80, cost_weights: {} },
   // Secret scan before every commit Claude makes (secret-gate hook); ignore = path globs.
   secrets: { scan: true, ignore: [] },
+  // Frozen contract (contract-gate hook): while building, the spec's success criteria, the tasks'
+  // acceptance criteria and CONSTRAINTS.md are not edited without the user; frozen = extra path globs
+  // frozen whole (acceptance tests, golden files).
+  contract: { enabled: true, frozen: [] },
+  // No weakening (weakening-gate hook): a commit or a turn that weakens verification is stopped once.
+  // tests / ci = extra path globs read as test files / CI files; ignore = path globs never analysed.
+  weakening: { enabled: true, tests: [], ci: [], ignore: [] },
   pr: { max_lines: 400, ignore: ['*.lock', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '*.min.*', '*.snap', '*.generated.*', 'dist/**', 'vendor/**'] },
   // Prices per million tokens, per model family and token type, for `kaizen cost` and metrics: overrides of
   // ledger.mjs PRICES (Anthropic API list prices, $), family by family, type by type.
@@ -99,6 +106,12 @@ function readJson(file) {
 export function loadConfig(root) {
   const base = root ? readJson(join(root, '.kaizen', 'config.json')) || {} : {};
   const local = root ? readJson(join(root, '.kaizen', 'config.local.json')) || {} : {};
+  return mergeConfig(base, local);
+}
+
+// The configuration config.json and config.local.json make together (contract-gate compares it before
+// and after an edit of either).
+export function mergeConfig(base = {}, local = {}) {
   const { docs_root: _ignored, ...localRest } = local;
   const merged = { ...DEFAULT_CONFIG, ...base, ...localRest };
   merged.gate = { ...DEFAULT_CONFIG.gate, ...(base.gate || {}), ...(local.gate || {}) };
@@ -106,6 +119,8 @@ export function loadConfig(root) {
   merged.pr = { ...DEFAULT_CONFIG.pr, ...(base.pr || {}), ...(local.pr || {}) };
   merged.review = { ...DEFAULT_CONFIG.review, ...(base.review || {}), ...(local.review || {}) };
   merged.secrets = { ...DEFAULT_CONFIG.secrets, ...(base.secrets || {}), ...(local.secrets || {}) };
+  merged.contract = { ...DEFAULT_CONFIG.contract, ...(base.contract || {}), ...(local.contract || {}) };
+  merged.weakening = { ...DEFAULT_CONFIG.weakening, ...(base.weakening || {}), ...(local.weakening || {}) };
   merged.cost = { ...DEFAULT_CONFIG.cost, ...(base.cost || {}), ...(local.cost || {}) };
   merged.models = { ...DEFAULT_CONFIG.models, ...(base.models || {}), ...(local.models || {}) };
   merged.models.effort = { ...DEFAULT_CONFIG.models.effort, ...(base.models?.effort || {}), ...(local.models?.effort || {}) };
@@ -148,6 +163,29 @@ function realPath(p) {
     return parent === p ? p : join(realPath(parent), basename(p));
   }
 }
+// An absolute path as a repository-relative POSIX path, or null outside it (or the root itself). Both
+// sides go through their real path first: git gives the root real (macOS /private/var, Windows long
+// names with `/`), while Claude's folder may be a symlink (/var) or an 8.3 short name (RUNNER~1); the
+// platform's `relative` then deals with separators, case (Windows) and drives. `path` and `real` are
+// injectable to test other platforms.
+export function pathInRepo(root, abs, { path = { relative, isAbsolute, sep }, real = realPath } = {}) {
+  const rel = path.relative(real(root), real(abs));
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || rel.startsWith('../') || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+}
+
+// A commit plan (secrets.mjs commitPlan with a cwd: absolute paths) made repository-relative, so git
+// reads its paths from the root whatever folder the command ran in; paths outside the repository go.
+export function planInRepo(root, plan, opts) {
+  const map = (list) => list.map((p) => pathInRepo(root, p, opts)).filter(Boolean);
+  const out = { ...plan, paths: map(plan.paths || []) };
+  if (plan.commitPaths) {
+    out.commitPaths = map(plan.commitPaths);
+    if (!out.commitPaths.length) out.only = false;
+  }
+  return out;
+}
+
 export function repoRelative(root, file, cwd = root) {
   const abs = isAbsolute(file) ? file : join(cwd, file);
   return relative(realPath(root), realPath(abs)).split(sep).join('/');
@@ -458,9 +496,9 @@ export function runVerify(root, { only, timeoutSeconds, budgetSeconds, overrides
 // Git: default branch, comparison base, diff size
 // ---------------------------------------------------------------------------
 
-export function git(root, args, { allowFail = false } = {}) {
+export function git(root, args, { allowFail = false, env = null } = {}) {
   try {
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }).trim();
   } catch (err) {
     if (allowFail) return null;
     throw new Error(`git ${args.join(' ')} : ${String(err.stderr || err.message).trim().split('\n')[0]}`);
@@ -501,6 +539,35 @@ export function logFriction(root, event) {
     if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
     appendFileSync(join(root, FRICTION), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
   } catch {}
+}
+
+// The two-step override of the gates that guard what the agent grades itself on (contract, weakening),
+// the review gate's: the first attempt of a change is stopped so Claude asks the user; the same change
+// retried within 30 minutes reaches Claude Code's permission prompt, which only the user answers. Single
+// use: a third attempt is stopped again. `key` names the change (gate, file, hash of the result).
+const OFFER_TTL_MS = 30 * 60 * 1000;
+export function gateOffer(root, key, { now = Date.now() } = {}) {
+  const offers = readState(root, 'gate-offers.json', {});
+  for (const [k, at] of Object.entries(offers)) if (!(now - Date.parse(at) < OFFER_TTL_MS)) delete offers[k];
+  const pending = key in offers;
+  if (pending) delete offers[key];
+  else offers[key] = new Date(now).toISOString();
+  writeState(root, 'gate-offers.json', offers);
+  return pending;
+}
+
+// A PreToolUse hook hands the decision to the user: Claude Code's own permission prompt ("ask"). In
+// bypass-permissions mode nothing guarantees that prompt is shown: refused instead (exit 2), with the
+// safe way out. Exits the process.
+export function askUser(input, reason, safe, context = null) {
+  if (input.permission_mode === 'bypassPermissions') {
+    process.stderr.write(`${reason}\n[kaizen] Claude Code is in bypass-permissions mode: the user cannot be asked. ${safe}\n`);
+    process.exit(2);
+  }
+  const out = { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: reason };
+  if (context) out.additionalContext = context;
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
+  process.exit(0);
 }
 
 // Why a push was refused, as a stable key for metrics (checkPush's reason is a sentence).
