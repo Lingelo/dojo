@@ -30,11 +30,8 @@ const command = String(input.tool_input?.command || '');
 if (mode === 'pre' && input.tool_name && input.tool_name !== 'Bash') process.exit(0);
 // Cheap filter before the analysis (this hook sees every Bash command; it saves ~25 ms of imports and
 // reading): the command flattened as the reader reads it — `Git commit`, `git com''mit` pass.
-if (mode === 'pre') {
-  const { armReadBudget, mayCommit } = await import('./shell.mjs');
-  if (!mayCommit(command)) process.exit(0);
-  armReadBudget(); // both readings of the command below (commitPlan, then shellCommands) share it
-}
+const { armReadBudget, mayCommit } = await import('./shell.mjs');
+if (mode === 'pre' && !mayCommit(command)) process.exit(0);
 
 try {
   const { existsSync } = await import('node:fs');
@@ -47,6 +44,7 @@ try {
   let plan = null;
   if (mode === 'pre') {
     const { commitPlan } = await import('./secrets.mjs');
+    armReadBudget(); // each reading of the command has its own budget (the git calls between are not counted)
     plan = commitPlan(command, cwd);
     if (!plan.commit) process.exit(0);
   }
@@ -89,6 +87,7 @@ try {
   const { statSync } = await import('node:fs');
   // What the same command does to the repository before the commit: `git rm` and `git mv` are simulated;
   // any other write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
+  armReadBudget();
   const cmds = shellCommands(command);
   const dirs = folders(cmds, cwd);
   const found = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');

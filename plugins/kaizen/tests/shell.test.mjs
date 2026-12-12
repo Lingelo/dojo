@@ -73,6 +73,7 @@ test('reading stays linear on long runs of comments, open() calls and path-like 
   for (const [what, c] of [
     ['a# repeated', `${'a#'.repeat(100000)}\ngit push`],
     ['# repeated', `git push ${'#'.repeat(200000)}`],
+    ['cases left open', `${'"$([[ a =~ (case) ]]) " '.repeat(8000)}; git push`], // each read again once at most
   ]) {
     const { value, ms } = timed(() => gitPushes(c));
     assert.equal(value.length, 1, what);
@@ -129,12 +130,50 @@ test('fail-closed: past the budget, each of the four Bash gates blocks the comma
       assert.match(r.stderr, /blocked rather than let through/, name);
       assert.ok(friction(dir).some((e) => e.gate === gateName && e.kind === 'unreadable'), `${name}: logged in friction.jsonl`);
     }
-    // The environment only lowers the budget: a huge value is the default, and ordinary commands pass.
+    // Ordinary commands pass.
     for (const name of ['secret-gate.mjs', 'weakening-gate.mjs', 'contract-gate.mjs']) {
-      assert.equal(gate(name, dir, 'git commit -m "docs: nothing staged"', { KAIZEN_READ_BUDGET_MS: '999999999' }).code, 0, name);
+      assert.equal(gate(name, dir, 'git commit -m "docs: nothing staged"').code, 0, name);
     }
   } finally {
     cleanup(dir);
+  }
+});
+
+test('the environment only lowers the budget, never raises it', () => {
+  const saved = process.env.KAIZEN_READ_BUDGET_MS;
+  try {
+    process.env.KAIZEN_READ_BUDGET_MS = '999999999';
+    shell.armReadBudget(50);
+    const t = Date.now();
+    assert.throws(() => commitPlan(SLOW.heredocs('git commit -m x'), '/tmp'), (err) => err.code === 'KAIZEN_UNREADABLE' && err.budget === 50);
+    assert.ok(Date.now() - t < 5000, `stopped after ${Date.now() - t} ms`);
+    process.env.KAIZEN_READ_BUDGET_MS = '20';
+    shell.armReadBudget(50);
+    assert.throws(() => commitPlan(SLOW.heredocs('git commit -m x'), '/tmp'), (err) => err.budget === 20);
+  } finally {
+    if (saved === undefined) delete process.env.KAIZEN_READ_BUDGET_MS;
+    else process.env.KAIZEN_READ_BUDGET_MS = saved;
+    shell.armReadBudget(Infinity);
+  }
+});
+
+test('fail-closed respects each gate\'s switch: a gate turned off, or out of its scope, lets through', () => {
+  const long = (tail) => `${'echo a; '.repeat(200000)}${tail}`;
+  const tight = { KAIZEN_READ_BUDGET_MS: '1' };
+  const off = tempRepo({ '.kaizen/config.json': { secrets: { scan: false }, review: { require_before_push: false }, weakening: { enabled: false } }, 'README.md': '# app\n' });
+  const outside = tempRepo({ 'README.md': '# app\n' });
+  try {
+    for (const [name, tail] of [['secret-gate.mjs', 'git commit -m x'], ['weakening-gate.mjs', 'git commit -m x'], ['review-gate.mjs', 'git push origin main']]) {
+      const r = gate(name, off, long(tail), tight);
+      assert.equal(r.code, 0, `${name} turned off: ${r.stderr.slice(0, 200)}`);
+    }
+    for (const name of ['weakening-gate.mjs', 'review-gate.mjs', 'contract-gate.mjs']) {
+      assert.equal(gate(name, outside, long('git push; git commit -m x; rm SPEC.md'), tight).code, 0, `${name} outside a Kaizen repository`);
+    }
+    assert.equal(gate('secret-gate.mjs', outside, long('git commit -m x'), tight).code, 2, 'the secret gate runs in every git repository');
+  } finally {
+    cleanup(off);
+    cleanup(outside);
   }
 });
 
@@ -169,4 +208,36 @@ test('a case pattern inside "$(…)" does not close the substitution', () => {
   assert.equal(gitPushes('x="$(case $a in a) echo;; esac; case $b in b) git push;; esac)"').length, 1, 'two cases');
   assert.equal(gitPushes('x="`case $a in a) git push;; esac`"').length, 1, 'backticks');
   assert.equal(gitPushes('x=$(case $a in a) git push;; esac)').length, 1, 'unquoted');
+});
+
+test('a word the reader takes for a case, with no esac, never hides what 1.4.0 read', () => {
+  // `(` of an array or a regex group, an escaped separator: not a command position — and any case left
+  // open at the end of a substitution makes the reader read it again without following cases.
+  for (const c of [
+    'echo "$(a=(case b); git push)"',
+    'echo "$(echo \\|case x)" "x #" ; git push',
+    'echo "$(echo \\;case x)" "y #" ; git push',
+    'x="$([[ a =~ (case) ]]; git push)"',
+    'x="$(a=(case b); case $x in y) echo;; esac; git push)"',
+  ]) assert.equal(gitPushes(c).length, 1, c);
+  assert.equal(commitPlan('echo "$(a=(case b); git commit -m x)"').commit, true);
+  assert.equal(bashWrites('echo "$(a=(case b); rm SPEC.md)"', () => true).length, 1);
+});
+
+test('a here-document delimiter split by a line continuation ends the body, as bash reads it', () => {
+  assert.equal(gitPushes('cat <<EOF\nhello\nEO\\\nF\ngit push\nEOF').length, 1, 'unquoted delimiter: EO\\⏎F is EOF');
+  assert.equal(gitPushes("cat <<'EOF'\nhello\nEO\\\nF\ngit push\nEOF").length, 0, 'quoted delimiter: no continuation, the body runs to EOF');
+  assert.equal(gitPushes('cat <<\\EOF\nEO\\\nF\ngit push\nEOF').length, 0, 'a backslash quotes the delimiter too');
+  assert.equal(gitPushes('cat <<EOF\na \\\\\nEOF\ngit push').length, 1, 'an escaped backslash continues nothing');
+});
+
+test('git commit options are read in linear time (a regex the budget cannot stop)', () => {
+  for (const letter of ['n', 'a', 'i']) {
+    const { value, ms } = timed(() => commitPlan(`git commit -${letter.repeat(60000)}1 x`));
+    assert.equal(value.commit, true);
+    assert.ok(ms < 1000, `-${letter}…: read in ${ms} ms`);
+  }
+  assert.equal(commitPlan('git commit -anm x').noVerify, true, 'bundled flags still read');
+  assert.equal(commitPlan('git commit -am x').worktree, true);
+  assert.equal(commitPlan('git commit -im x a.js').only, false);
 });

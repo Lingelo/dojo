@@ -78,8 +78,12 @@ try {
     process.exit(2);
   }
   if (!isBash || !maybePush(flat)) process.exit(0);
+  // Turned off: the push is not read at all (a command too long to read is not this gate's to block).
+  const { loadConfig } = await import('./lib.mjs');
+  if (loadConfig(root).review.require_before_push === false) process.exit(0);
   // Deleting a remote branch or pushing only tags publishes no new code: every push of the command must be one.
   const { gitPushes, publishesNoCode } = await import('./shell.mjs');
+  armReadBudget();
   const pushes = gitPushes(command);
   if (!pushes.length || pushes.every(publishesNoCode)) process.exit(0);
 

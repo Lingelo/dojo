@@ -549,9 +549,10 @@ export function isUnreadable(err) {
 }
 export function refuseUnreadable(root, gate, err) {
   if (root) logFriction(root, { gate, kind: 'unreadable', source: 'claude' });
-  const s = Math.round((err?.budget || 0) / 100) / 10;
+  const ms = err?.budget || 0;
+  const within = ms >= 1000 ? `${Math.round(ms / 100) / 10} s` : `${ms} ms`;
   process.stderr.write(
-    `[kaizen] ${gate} gate: the command could not be read within ${s} s, so it is blocked rather than let through unchecked.\n` +
+    `[kaizen] ${gate} gate: the command could not be read within ${within}, so it is blocked rather than let through unchecked.\n` +
       'Nothing is wrong with the change itself: run it as simpler commands — one `git commit` or `git push` per call, a long\n' +
       'message in a file given with `-F`, no deeply nested quotes or here-documents. If it must run as written, ask the user\n' +
       'to run it in their terminal.\n',

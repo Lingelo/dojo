@@ -62,7 +62,12 @@ try {
   );
   process.exit(2);
 } catch (err) {
-  const { isUnreadable, refuseUnreadable, repoRoot } = await import('./lib.mjs');
-  if (isUnreadable(err)) refuseUnreadable(repoRoot(cwd), 'secrets', err);
+  const { isUnreadable, loadConfig, refuseUnreadable, repoRoot } = await import('./lib.mjs');
+  if (isUnreadable(err)) {
+    // Where the gate is on: a git repository (the one Claude runs in: the commit's own could not be read)
+    // whose configuration does not turn the scan off.
+    const root = repoRoot(cwd);
+    if (root && loadConfig(root).secrets.scan !== false) refuseUnreadable(root, 'secrets', err);
+  }
   process.exit(0);
 }

@@ -55,14 +55,27 @@ function tick() {
 // here-document's body starts after the end of the line at its own level: `cat <<EOF; x="$(⏎…⏎)"⏎body`
 // reads the substitution's lines as commands, `body` as the body.
 // `case` and `esac` inside a `$(…)`: a pattern's `)` (`a)`) closes nothing. Read as reserved words in
-// command position only — after `;`, `&`, `|`, `(` or a newline (`solid`: the last character that is not
-// a blank); after another keyword (`then case`, `do case`) they are not seen, and a pattern's `)` closes
-// the substitution as before.
+// command position only — after `;`, `&`, `|`, `(` (not an array's `=(`) or a newline (`solid`: the last
+// character that is not a blank; an escaped one is a word); after another keyword (`then case`,
+// `do case`) they are not seen, and a pattern's `)` closes the substitution as before. A `case` still
+// open at the end (a word taken for one: `[[ x =~ (case) ]]`) makes the reader read again without
+// following cases: never less than before it followed them.
 const SEPARATORS = ';&|(\n';
-const keywordAt = (cmd, i, word, solid) =>
-  SEPARATORS.includes(solid) && cmd.startsWith(word, i) && /[\s;&|()]/.test(cmd[i - 1] ?? ' ') && !/[\w-]/.test(cmd[i + word.length] ?? '');
+// Does a line end with an escaping backslash (an odd number of them)?
+function continued(line) {
+  let k = line.length;
+  while (k > 0 && line[k - 1] === '\\') k--;
+  return (line.length - k) % 2 === 1;
+}
+function keywordAt(cmd, i, word, solid) {
+  if (!SEPARATORS.includes(solid) || !cmd.startsWith(word, i) || !/[\s;&|()]/.test(cmd[i - 1] ?? ' ') || /[\w-]/.test(cmd[i + word.length] ?? '')) return false;
+  if (solid !== '(') return true;
+  let k = i - 1;
+  while (k > 0 && (cmd[k] === ' ' || cmd[k] === '\t')) k--;
+  return cmd[k - 1] !== '='; // `a=(case b)`: an array
+}
 
-function liftHeredocs(cmd) {
+function liftHeredocs(cmd, followCases = true) {
   const bodies = [];
   const pending = []; // { strip, delim, n (its body's index), level (the stack depth of its `<<`) }
   let out = '';
@@ -115,7 +128,7 @@ function liftHeredocs(cmd) {
       stack.pop();
       continue;
     }
-    if (typeof top === 'object') {
+    if (followCases && typeof top === 'object') {
       const word = ['case', 'esac'].find((w) => keywordAt(cmd, i, w, solid));
       if (word) {
         if (word === 'case') top.cases.push(top.depth);
@@ -140,7 +153,10 @@ function liftHeredocs(cmd) {
     if (c === '"' || c === "'") stack.push(c);
     else if (c === '\\') {
       // A line continuation is removed, as bash does: `git \⏎ commit` is `git commit`.
-      if (cmd[i + 1] !== '\n') put(c + (cmd[i + 1] ?? ''));
+      if (cmd[i + 1] !== '\n') {
+        put(c + (cmd[i + 1] ?? ''));
+        solid = 'w'; // `\|`, `\;`: a word, not a separator
+      }
       i++;
       continue;
     } else if (c === '#' && (last === '' || /[\s;&|()]/.test(last))) {
@@ -163,7 +179,9 @@ function liftHeredocs(cmd) {
     } else if (!arith && cmd.startsWith('<<', i)) {
       const m = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))/.exec(cmd.slice(i));
       if (m) {
-        pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4], n: bodies.length, level: stack.length });
+        // `quoted`: 'EOF', "EOF" or \EOF — its body's lines are taken as they are (no line continuation).
+        const quoted = m[2] !== undefined || m[3] !== undefined || m[0].includes('\\');
+        pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4], quoted, n: bodies.length, level: stack.length });
         put(`<< \0H${bodies.length} `);
         bodies.push(''); // no body before the end: nothing to read
         i += m[0].length - 1;
@@ -185,8 +203,26 @@ function liftHeredocs(cmd) {
           tick();
           const nl = cmd.indexOf('\n', j);
           const end = nl === -1 ? cmd.length : nl;
-          const line = cmd.slice(j, end);
+          let line = cmd.slice(j, end);
           j = end + 1;
+          // An unquoted delimiter: bash joins a line ending in an odd number of backslashes to the next
+          // before comparing it (`EO\⏎F` is `EOF`); a quoted one takes every line as it is.
+          if (!h.quoted && nl !== -1 && continued(line)) {
+            const parts = [line.slice(0, -1)];
+            for (;;) {
+              tick();
+              const next = cmd.indexOf('\n', j);
+              const stop = next === -1 ? cmd.length : next;
+              const segment = cmd.slice(j, stop);
+              j = stop + 1;
+              if (next !== -1 && continued(segment)) parts.push(segment.slice(0, -1));
+              else {
+                parts.push(segment);
+                break;
+              }
+            }
+            line = parts.join('');
+          }
           if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) {
             found = true;
             break;
@@ -205,6 +241,8 @@ function liftHeredocs(cmd) {
     }
     put(c);
   }
+  // A case never closed: a word taken for one (see keywordAt) — read again as before cases were followed.
+  if (followCases && stack.some((f) => typeof f === 'object' && f.cases.length)) return liftHeredocs(cmd, false);
   return { line: out, bodies };
 }
 
@@ -213,7 +251,10 @@ export const withoutHeredocs = (cmd) => liftHeredocs(String(cmd || '')).line.rep
 
 // Where a command substitution opened at i ends: the `)` closing `$(` (quotes inside skipped) or the
 // next unescaped backtick. -1 when it never closes.
-function substitutionEnd(cmd, i) {
+// `reading.cases`: follow `case … esac` (keywordAt). A scan that ran to the end with a case still open is
+// read again without, and so is every later substitution of the same command: each scan to the end
+// happens once (linear).
+function substitutionEnd(cmd, i, reading = { cases: true }) {
   if (cmd[i] === '`') {
     for (let j = i + 1; j < cmd.length; j++) {
       tick();
@@ -234,7 +275,7 @@ function substitutionEnd(cmd, i) {
       else if (c === '\\' && q !== "'") j++;
       continue;
     }
-    const word = depth > 0 && ['case', 'esac'].find((w) => keywordAt(cmd, j, w, solid));
+    const word = reading.cases && depth > 0 && ['case', 'esac'].find((w) => keywordAt(cmd, j, w, solid));
     if (word) {
       if (word === 'case') cases.push(depth);
       else cases.pop();
@@ -250,7 +291,10 @@ function substitutionEnd(cmd, i) {
     else if (c === ')' && cases.length && cases[cases.length - 1] === depth) continue; // a case pattern's end
     else if (c === ')' && --depth === 0) return j;
   }
-  return -1;
+  // A case never closed: a word taken for one — read again as before cases were followed.
+  if (!reading.cases || !cases.length) return -1;
+  reading.cases = false;
+  return substitutionEnd(cmd, i, reading);
 }
 
 // Shell words and operators, quotes removed. Unquoted parentheses separate commands (subshells,
@@ -264,6 +308,7 @@ function tokenize(cmd) {
   let has = false;
   let q = null;
   const opaque = { '`': false, $: false }; // a `$(` (or a backtick) never closed: the next ones are data
+  const reading = { cases: true }; // substitutionEnd: cases followed until one is left open
   const push = () => {
     if (cur || has) out.push(cur);
     cur = '';
@@ -273,7 +318,7 @@ function tokenize(cmd) {
     tick();
     const c = cmd[i];
     const sub = !opaque[c] && (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
-    const end = sub ? substitutionEnd(cmd, i) : -1;
+    const end = sub ? substitutionEnd(cmd, i, reading) : -1;
     if (sub && end < 0) opaque[c] = true; // each scan to the end happens once per kind: linear
     if (end > 0) {
       out.push({ sub: cmd.slice(c === '`' ? i + 1 : i + 2, end) });

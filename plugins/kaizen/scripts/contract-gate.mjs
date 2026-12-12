@@ -52,7 +52,6 @@ try {
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const config = loadConfig(root);
   const session = input.session_id || null;
-  armReadBudget(); // the command's two readings below (configuration, contract) share it
 
   if (mode === 'phase') {
     const phase = config.contract.enabled !== false && phaseForCommand(input.command_name);
@@ -91,6 +90,7 @@ try {
   let loosened = null;
   let configRel = null;
   if (tool === 'Bash') {
+    armReadBudget(); // each reading of the command has its own budget
     const writes = bashWrites(command, isConfig);
     if (writes.length) {
       configRel = relOf(writes[0].path);
@@ -156,6 +156,7 @@ try {
   let detail = '';
   let key = null;
   if (tool === 'Bash') {
+    armReadBudget();
     const writes = bashWrites(command, (p) => {
       const r = relOf(p);
       return Boolean(r && frozenKind(r) && contractOf(r, read(r), config));
