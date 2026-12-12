@@ -98,6 +98,12 @@ test('metrics: learnings cited by agent-skills\' plan, applied in a commit, neve
   assert.equal(loop.learning_reuse_rate, 0.5);
   assert.deepEqual(loop.learnings_never_cited_sample, ['learnings/bugs/forgotten.md']);
   assert.equal(m.instability.time_to_restore_hours_median, null);
+  // A delta spec plans a change too: its citations count.
+  writeFiles(dir, { 'SPEC-x.md': '# Spec Delta: X\n\nStatus: proposed\n\nSee docs/learnings/bugs/forgotten.md\n' });
+  gitc(dir, ['add', '-A'], ['commit', '-qm', 'docs: delta spec']);
+  const again = cli(dir, ['metrics', '--since', '30d', '--no-github']).json.kaizen_loop;
+  assert.equal(again.learnings_cited_by_plans, 2);
+  assert.deepEqual(again.learnings_never_cited_sample, []);
   cleanup(dir);
 });
 
@@ -132,6 +138,41 @@ test('status: setup, then agent-skills\' commands, review and ship in order', ()
   gitc(dir, ['remote', 'add', 'origin', origin], ['push', '-q', '-u', 'origin', 'feat/x']);
   assert.deepEqual(next(), ['/kaizen:watch']);
   cleanup(origin);
+  cleanup(dir);
+});
+
+test('status: a delta spec not implemented and not planned → /kaizen:plan; a branch of specs only is not code to review', () => {
+  const done = '# Tasks\n\n## Task 1: A\n\n**Acceptance criteria:**\n- [x] a\n';
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'a.js': '1\n', 'SPEC.md': '# Spec: X — V1\n', 'tasks/plan.md': '# Plan\n\nSource spec: SPEC.md\n', 'tasks/todo.md': done });
+  const st = () => cli(dir, ['status', '--json']).json;
+  const next = () => st().next.map((n) => n.command.split(' ')[0]);
+  assert.deepEqual(next(), ['/kaizen:spec']);
+  gitc(dir, ['checkout', '-qb', 'feat/ocr']);
+  writeFiles(dir, { 'SPEC-ocr.md': '# Spec Delta: OCR\n\nStatus: proposed\n', 'spec/capability-map.md': '# Capability map\n' });
+  gitc(dir, ['add', '-A'], ['commit', '-qm', 'docs: OCR delta spec']);
+  const s = st();
+  assert.deepEqual(s.next.map((n) => n.command), ['/kaizen:plan']);
+  assert.equal(s.next[0].why, 'SPEC-ocr.md (delta spec, proposed) has no plan yet: tasks/plan.md comes from SPEC.md');
+  assert.deepEqual(s.agent_skills.deltas, ['SPEC-ocr.md']);
+  assert.match(cli(dir, ['status']).stdout, /agent-skills: SPEC\.md · SPEC-ocr\.md \(delta\) · tasks\/plan\.md/);
+  // Planned from the delta: the branch holds specs and a plan, nothing to review yet.
+  writeFiles(dir, { 'tasks/plan.md': '# Plan\n\nSource spec: SPEC-ocr.md\n' });
+  gitc(dir, ['commit', '-qam', 'docs: OCR plan']);
+  assert.deepEqual(next(), ['/kaizen:spec']);
+  // A second change queued behind the planned one is not nagged about; once OCR ships, it is next.
+  writeFiles(dir, { 'SPEC-pdf.md': '# Spec Delta: PDF\n\nStatus: proposed\n' });
+  assert.deepEqual(next(), ['/kaizen:spec']);
+  writeFiles(dir, { 'SPEC-ocr.md': '# Spec Delta: OCR\n\nStatus: implemented\n' });
+  assert.match(st().next[0].why, /^SPEC-pdf\.md \(delta spec, proposed\) has no plan yet/);
+  // Several deltas, none planned: the user picks the change.
+  writeFiles(dir, { 'SPEC-ocr.md': '# Spec Delta: OCR\n', 'tasks/plan.md': '# Plan\n' });
+  assert.equal(st().next[0].why, '2 delta specs not implemented (SPEC-ocr.md, SPEC-pdf.md): choose the change to plan first');
+  cleanup(dir);
+});
+
+test('status: a plan whose tasks live in a tracker (no tasks/todo.md) is not asked for again', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'SPEC.md': '# Spec: X\n', 'tasks/plan.md': '# Plan\n\n## Task List\n- PROJ-1\n- PROJ-2\n' });
+  assert.deepEqual(cli(dir, ['status', '--json']).json.next.map((n) => n.command.split(' ')[0]), ['/kaizen:spec']);
   cleanup(dir);
 });
 

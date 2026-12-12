@@ -4,8 +4,9 @@
 // 1. Quality gate on: a code file was edited in this session, so the Stop hook (quality-gate.mjs) will
 //    not let the turn end while the checks are red. No command to run, no skill to remember: editing
 //    code is what turns it on (Markdown, `.kaizen/` and agent-skills' planning files do not).
-// 2. Learnings read back: when agent-skills' spec or plan is written (`SPEC.md`, `docs/SPEC.md`,
-//    `tasks/plan.md`, `tasks/todo.md`), the learnings matching it are added to Claude's context, once per
+// 2. Learnings read back: when agent-skills' spec or plan is written (`SPEC.md`, `docs/SPEC.md`, a delta
+//    `SPEC-<change>.md`, Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md`), the learnings matching
+//    it are added to Claude's context, once per
 //    version of the file; when any other file is edited, the learnings whose `files` globs match it,
 //    once per session.
 // Always exit 0. Inactive outside a Kaizen repo (.kaizen/config.json).
@@ -19,7 +20,7 @@ try {
 const file = String(input.tool_input?.file_path || input.tool_input?.notebook_path || '');
 if (!file) process.exit(0);
 
-const PLANNING = /(^|[\\/])(SPEC\.md|docs[\\/]SPEC\.md|tasks[\\/](plan|todo)\.md)$/;
+const TASKS = /(^|\/)tasks\/(plan|todo)\.md$/;
 const NOT_CODE = /\.(md|mdx|txt|rst|adoc)$|(^|[\\/])\.kaizen[\\/]|(^|[\\/])(CHANGELOG|LICENSE)(\.\w+)?$/i;
 
 try {
@@ -33,7 +34,8 @@ try {
   // Outside the repository (another folder, another Windows drive): not this repository's code.
   if (!relFile || relFile.startsWith('..') || isAbsolute(relFile)) process.exit(0);
 
-  if (PLANNING.test(relFile)) {
+  const { isSpecFile } = await import('./agentskills.mjs');
+  if (isSpecFile(relFile) || TASKS.test(relFile)) {
     const text = existsSync(join(root, relFile)) ? readFileSync(join(root, relFile), 'utf8') : '';
     const hash = createHash('sha1').update(text).digest('hex').slice(0, 12);
     const seen = readState(root, 'learnings-seen.json', {});

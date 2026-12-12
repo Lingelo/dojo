@@ -7,6 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { specFiles } from './agentskills.mjs';
 import { costByKind, itemCosts, pricingOf, readLedger } from './ledger.mjs';
 import { FRICTION, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
 
@@ -84,8 +85,8 @@ function loopHealth(root, from, branch) {
   }
   const learningsDir = join(docs, 'learnings');
   const learnings = walkMarkdown(learningsDir).map((f) => ({ f, data: parseFrontmatter(readFileSync(f, 'utf8')).data || {} }));
-  // What plans the work: agent-skills' spec and plan.
-  const plans = [join(root, 'SPEC.md'), join(root, 'docs', 'SPEC.md'), join(root, 'tasks', 'plan.md'), join(root, 'tasks', 'todo.md')].filter((f) => existsSync(f));
+  // What plans the work: agent-skills' specs (delta and module specs included) and plan.
+  const plans = [...specFiles(root).map((f) => join(root, f)), join(root, 'tasks', 'plan.md'), join(root, 'tasks', 'todo.md')].filter((f) => existsSync(f));
   // A plan touched in the window counts as recent: agent-skills' files carry no date.
   const touched = (f) => {
     const d = parseFrontmatter(readFileSync(f, 'utf8')).data?.date;

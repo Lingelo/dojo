@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { readAgentSkills } from '../scripts/agentskills.mjs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { isSpecFile, readAgentSkills, specFiles } from '../scripts/agentskills.mjs';
 import { PLUGIN, cleanup, tempRepo } from './helpers.mjs';
 
 const FIXTURES = join(PLUGIN, 'tests', 'fixtures', 'agent-skills');
@@ -67,6 +67,51 @@ test('agent-skills: reads CONSTRAINTS.md — floor, enforced rows with their com
     ]);
     assert.deepEqual(constraints.measured, [{ metric: 'Project coverage', today: '62.4%', direction: 'must not fall' }]);
     assert.deepEqual(constraints.exceptions, [{ id: 'W1', rule: 'Metrics/MethodLength', path: 'app/legacy/**', owner: '@ana', expires: '2026-11-01' }]);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('agent-skills: delta specs (SPEC-<change>.md) with their Status, and the spec the plan was made from', () => {
+  const dir = withFixtures({
+    'SPEC-ocr.md': '# Spec Delta: OCR intake\n\nStatus: proposed\n\n## Objective\nx\n',
+    'SPEC-postgres.md': '# Spec Delta: Postgres\r\n\r\nStatus: Implemented\r\n',
+    'SPEC-notes.md': '# Spec Delta: Notes\n\nStatus quo: notes are lost.\n',
+    'tasks/plan.md': '# Implementation Plan: OCR\n\nSource spec: `SPEC-ocr.md`\n\n## Overview\nx\n',
+  });
+  try {
+    const r = readAgentSkills(dir);
+    assert.equal(r.spec.path, 'SPEC.md', 'the original spec stays the spec');
+    assert.deepEqual(r.deltas, [
+      { path: 'SPEC-notes.md', title: 'Notes', status: null, active: true },
+      { path: 'SPEC-ocr.md', title: 'OCR intake', status: 'proposed', active: true },
+      { path: 'SPEC-postgres.md', title: 'Postgres', status: 'implemented', active: false },
+    ]);
+    assert.deepEqual(r.plan, { path: 'tasks/plan.md', source: 'SPEC-ocr.md' });
+    writeFileSync(join(dir, 'tasks', 'plan.md'), '# Plan\n\n**Source spec:** SPEC.md\n');
+    assert.equal(readAgentSkills(dir).plan.source, 'SPEC.md');
+    const plain = withFixtures();
+    try {
+      assert.equal(readAgentSkills(plain).plan.source, null, 'a plan older than 0.6.16 names no spec');
+      assert.equal(readAgentSkills(plain).deltas, undefined, 'no delta, no field');
+    } finally {
+      cleanup(plain);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('agent-skills: its spec files — SPEC.md, docs/SPEC.md, delta specs, Markdown under spec/ — never a Ruby spec', () => {
+  for (const f of ['SPEC.md', 'docs/SPEC.md', 'docs\\SPEC.md', 'SPEC-ocr.md', 'spec/capability-map.md', 'spec/SPEC-billing.md', 'packages/api/SPEC.md']) assert.ok(isSpecFile(f), f);
+  for (const f of ['spec/models/user_spec.rb', 'spec/spec_helper.rb', 'SPECS.md', 'SPEC.mdx', 'tasks/plan.md', 'specs/a.md', 'src/SPEC-x.ts']) assert.equal(isSpecFile(f), false, f);
+  const dir = withFixtures({ 'SPEC-ocr.md': '# Spec Delta: OCR\n' });
+  try {
+    for (const [p, text] of Object.entries({ 'spec/capability-map.md': '# Map\n', 'spec/billing/SPEC-billing.md': '# B\n', 'spec/models/user_spec.rb': 'x\n', 'docs/SPEC.md': '# D\n' })) {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), text);
+    }
+    assert.deepEqual(specFiles(dir), ['SPEC.md', 'docs/SPEC.md', 'SPEC-ocr.md', 'spec/billing/SPEC-billing.md', 'spec/capability-map.md']);
   } finally {
     cleanup(dir);
   }
