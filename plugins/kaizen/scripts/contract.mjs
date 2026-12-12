@@ -13,8 +13,10 @@
 // criterion raises the bar and is free; removing or rewording one is a change. In CONSTRAINTS.md and a
 // frozen file, any change is one: a new Exceptions row lowers the bar.
 
-import { globToRegex, readState, writeState, PHASES } from './lib.mjs';
-import { isSpecFile } from './agentskills.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { git, globToRegex, readState, writeState, PHASES } from './lib.mjs';
+import { isSpecFile, specFiles } from './agentskills.mjs';
 
 const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 
@@ -314,6 +316,30 @@ export function setPhase(root, session, phase, by) {
   }
   writeState(root, 'phase.json', state);
   return entry;
+}
+
+// What is frozen in the repository right now, for `kaizen contract status` and doctor:
+// { enabled, repository: phase opened from a terminal or null, sessions, files: [{ file, kind, criteria }] }.
+export function contractStatus(root, config) {
+  const candidates = new Set([...specFiles(root), 'CONSTRAINTS.md']);
+  const tracked = (git(root, ['-c', 'core.quotePath=false', 'ls-files'], { allowFail: true }) || '').split('\n').filter(Boolean);
+  for (const f of tracked) if (/^tasks\/.+\.md$/.test(f) || contractKind(f, config) === 'frozen') candidates.add(f);
+  const files = [];
+  for (const rel of candidates) {
+    let text = null;
+    try {
+      text = readFileSync(join(root, rel), 'utf8');
+    } catch {}
+    const c = contractOf(rel, text, config);
+    if (c) files.push({ file: rel, kind: c.kind, criteria: c.items.length });
+  }
+  const state = readState(root, 'phase.json', {});
+  return {
+    enabled: config.contract.enabled !== false,
+    repository: state.repo?.phase === 'open' ? state.repo : null,
+    sessions_open: Object.entries(state.sessions || {}).filter(([, s]) => s.phase === 'open').map(([id, s]) => ({ session: id, ...s })),
+    files: files.sort((a, b) => a.file.localeCompare(b.file)),
+  };
 }
 
 // A code file edited: the build has started, the contract freezes again (the session's, and the one
