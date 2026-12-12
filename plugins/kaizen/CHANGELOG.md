@@ -70,6 +70,9 @@ Two gates against the agent grading its own work
   `.kaizen/` folder itself. The commit check reads paths from Claude's folder and `git commit <paths>`
   as git does (those paths only). `/kaizen:constraints` opens `CONSTRAINTS.md` only. The state
   protection's first filter is linear (a 25 KB command took 6.8 s).
+- Third review: `git commit <paths>` narrows the commit only when every path exists (an odd `"` in a
+  `$(cat <<'EOF' …)` message no longer hides a staged test deletion); `cd sub && git add …` before a
+  commit is followed.
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

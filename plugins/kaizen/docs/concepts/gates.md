@@ -171,7 +171,9 @@ the conflict.
 Before a `git commit` Claude runs, the hook reads what it is about to record — the index (a deletion
 staged in an earlier call included), plus what a `git add` or `git rm` in the same command or `commit -a`
 brings in, simulated in a copy of the index (the real one is never touched); `git commit <paths>`
-records those paths alone, as git does. Paths are read from the folder Claude runs the command in — and looks
+records those paths alone, as git does (only when each path exists — a word that names nothing never
+narrows what is read). Paths are read from the folder Claude runs the command in, after any `cd` it
+makes first — and looks
 for the moves that make a check pass by lowering it. A command that **rewrites** an analysed file and
 commits it in the same call (`sed -i … tests/a.test.js && git commit -am wip`) cannot be read before it
 runs: it is stopped with a request to commit apart.

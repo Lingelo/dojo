@@ -166,7 +166,8 @@ const COMMIT_VALUE = /^-[a-zA-Z]*[mFCcte]$|^--(message|file|author|date|fixup|sq
 
 // What a Bash command is about to commit, so the hook scans before it happens:
 // `git add …` earlier in the same command, `commit -a`, or paths passed to commit. Read with shell.mjs:
-// quotes, here-documents (a message given with `-F - <<EOF` is data), `cd x && git …`, `sudo git`.
+// quotes, here-documents (a message given with `-F - <<EOF` is data), `sudo git`. Paths stay as written:
+// a `cd` before them is followed by the weakening gate only (its commit simulation), not here.
 // Paths given to `commit` without `-i` commit those paths only (git's --only): `only`, `commitPaths`.
 export function commitPlan(command) {
   const plan = { commit: false, noVerify: false, staged: true, worktree: false, untrackedFiles: false, paths: [] };

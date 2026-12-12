@@ -299,6 +299,21 @@ test('second review: paths from a subfolder, paths given to commit (--only), a b
   }
 });
 
+test('third review: a word that is no path never narrows the commit; cd before git is followed', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'tests/a.test.js': TESTS, 'sub/tests/c.test.js': TESTS });
+  try {
+    gitc(dir, ['rm', '-q', 'tests/a.test.js']);
+    const odd = 'git commit -m "$(cat <<\'EOF\'\nfeat: support 12" screens\nEOF\n)"';
+    assert.equal(bash(dir, odd).code, 2, 'an odd quote in the message: the staged deletion is still read');
+    assert.equal(bash(dir, 'git commit -m wip $(git diff --name-only)', { session_id: 'S2' }).code, 2);
+    gitc(dir, ['reset', '-q', 'HEAD', '--', 'tests/a.test.js'], ['checkout', '--', 'tests/a.test.js']);
+    writeFiles(dir, { 'sub/tests/c.test.js': TESTS.replace("test('adds', ()", S("test('adds', ", NODESKIP, ', ()')) });
+    assert.equal(bash(dir, 'cd sub && git add tests/c.test.js && git commit -m x', { session_id: 'S3' }).code, 2, 'the path is read from sub/');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('commit hook: bypass mode refuses, configuration narrows or turns it off, outside Kaizen it is silent', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'legacy/old.test.js': "it('x', () => {});\n", 'tests/a.test.js': "it('a', () => {\n  expect(1).toBe(1);\n});\n" });
   try {

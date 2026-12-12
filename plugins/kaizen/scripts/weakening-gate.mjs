@@ -69,7 +69,7 @@ try {
   }
 
   const { commitPlan } = await import('./secrets.mjs');
-  const { commandWrites, gitCall, shellCommands } = await import('./shell.mjs');
+  const { commandWrites, gitCall, invocation, shellCommands } = await import('./shell.mjs');
   const { isAbsolute, relative, resolve } = await import('node:path');
   const plan = commitPlan(command);
   if (!plan.commit) process.exit(0);
@@ -78,13 +78,22 @@ try {
   const cmds = shellCommands(command);
   const found = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
   const at = found < 0 ? cmds.length : found; // the commit not located: every command may come first
+  // The folder each command runs in: `cd sub && git add tests/a.test.js` names sub/tests/a.test.js.
+  // A `cd` the reader cannot resolve (`cd -`, `~`, a variable) leaves it where it was.
+  let here = cwd;
   const relOf = (p) => {
-    const rel = relative(root, resolve(cwd, p)).split('\\').join('/');
+    const rel = relative(root, resolve(here, p)).split('\\').join('/');
     return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
   };
   const removed = [];
   const unread = [];
   for (const c of cmds.slice(0, at)) {
+    const { name, args } = invocation(c.words);
+    if (name === 'cd') {
+      const to = args.find((a) => !a.startsWith('-'));
+      if (to && !/^~|\$/.test(to)) here = resolve(here, to);
+      continue;
+    }
     for (const w of commandWrites(c, (p) => Boolean(relOf(p)))) {
       const rel = relOf(w.path);
       if (w.how === 'git rm') removed.push(rel);
@@ -101,7 +110,7 @@ try {
     );
     process.exit(2);
   }
-  const findings = findWeakening(commitChanges(root, { ...plan, removed }, cwd), config);
+  const findings = findWeakening(commitChanges(root, { ...plan, removed }, here), config);
   if (!findings.length) process.exit(0);
 
   const key = `weakening:${session}:${fingerprint(findings)}`;

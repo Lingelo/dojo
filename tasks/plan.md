@@ -38,7 +38,7 @@ CLI, metrics, hooks.json, diagrams and docs. Test first at each step.
 - [x] Task 6: docs, diagrams, README, CHANGELOG, version 1.4.0, CLAUDE.md
 
 ### Checkpoint: Complete
-- [ ] Full suite green, own weakening scan clean on the branch, review recorded
+- [x] Full suite green, own weakening scan clean on the branch, review recorded
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

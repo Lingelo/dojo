@@ -207,7 +207,10 @@ export function commitChanges(root, plan = {}, cwd = root) {
     if (existsSync(real)) copyFileSync(real, index);
     const env = { GIT_INDEX_FILE: index };
     const paths = plan.paths || [];
-    if (plan.only && plan.commitPaths?.length) {
+    // A word read as a path but naming nothing (a message the reader split wrong, `$(…)`) must not narrow
+    // the commit: --only only when every path is in the worktree or the index — else the whole index.
+    const known = (p) => existsSync(resolve(cwd, p)) || git(cwd, ['ls-files', '--error-unmatch', '--', p], { allowFail: true }) !== null;
+    if (plan.only && plan.commitPaths?.length && plan.commitPaths.every(known)) {
       const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
       git(root, hasHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], { allowFail: true, env });
       for (const p of plan.commitPaths) git(cwd, ['add', '-A', '--', p], { allowFail: true, env });
