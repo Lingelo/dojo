@@ -287,6 +287,8 @@ export function friction(root, from) {
       by_kind: events.filter((e) => e.gate === 'weakening' && ['asked', 'stop_blocked'].includes(e.kind)).flatMap((e) => e.kinds || []).reduce((o, k) => ((o[k] = (o[k] || 0) + 1), o), {}),
     },
     other_refusals: tally(events.filter((e) => e.gate === 'state'), 'gate'),
+    // Bash commands a gate could not read within its budget, blocked rather than let through, by gate.
+    unreadable: tally(events.filter((e) => e.kind === 'unreadable'), 'gate'),
     method:
       'stops logged by the Kaizen hooks on this machine (.kaizen/state/friction.jsonl); time stopped = first push stop on a ' +
       'branch → next review recorded on it; skip share = pushes without a review (a declined prompt included) / (reviews + those)',

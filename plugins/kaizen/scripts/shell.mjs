@@ -9,6 +9,43 @@ import { resolve } from 'node:path';
 
 const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 
+// The gates' first filters (run on every Bash command, before any parsing): the command flattened as the
+// reader reads its words — quotes, `$` (of `$'…'`) and backslashes dropped, line continuations joined —
+// so a filter is never stricter than the reader: `Git commit`, `git com''mit`, `git \⏎ commit` all pass
+// it. Linear, and tested apart: a test anchored on both ends of `[\s\S]*` would not be.
+export const flatCommand = (command) => String(command || '').replace(/\\\n|['"\\$]/g, '');
+// Might this command commit? (secret-gate, weakening-gate) — git found whatever its case: macOS and
+// Windows run `Git`, and isGit reads it so.
+export const mayCommit = (command) => {
+  const flat = flatCommand(command);
+  return /git/i.test(flat) && /commit/i.test(flat);
+};
+
+// The reading budget. A gate arms it before reading a command (armReadBudget): past it, the reader
+// throws an UnreadableCommand error (code KAIZEN_UNREADABLE) that the gate turns into a block — a command
+// that takes too long to read is never let through unchecked, as a hook killed by its timeout would be.
+// Not armed (tests, the CLI), the reader has no budget. KAIZEN_READ_BUDGET_MS can only lower it (tests).
+export const READ_BUDGET_MS = 3000;
+let deadline = Infinity;
+let budget = Infinity;
+let ticks = 0;
+export class UnreadableCommand extends Error {
+  constructor(ms) {
+    super(`the command could not be read within ${ms} ms`);
+    this.code = 'KAIZEN_UNREADABLE';
+    this.budget = ms;
+  }
+}
+export function armReadBudget(ms = READ_BUDGET_MS) {
+  const lower = Number(process.env.KAIZEN_READ_BUDGET_MS);
+  budget = lower > 0 ? Math.min(ms, lower) : ms;
+  deadline = Number.isFinite(budget) ? Date.now() + budget : Infinity;
+}
+// Called in every loop of the reader; the clock is read once every 256 steps.
+function tick() {
+  if ((++ticks & 255) === 0 && Date.now() > deadline) throw new UnreadableCommand(budget);
+}
+
 // Here-documents out of the command line: each body (its lines are data — an apostrophe there opens no
 // quote) is lifted out and replaced by a `\0H<n>` word after its `<<`, so the command it feeds can read
 // it. `<<<` (a here-string) and `<<` inside `((…))` are not here-documents. A here-document whose
@@ -17,83 +54,117 @@ const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 // `git commit -m "$(cat <<'EOF' … EOF)"`, has its message lifted out like any here-document. A
 // here-document's body starts after the end of the line at its own level: `cat <<EOF; x="$(⏎…⏎)"⏎body`
 // reads the substitution's lines as commands, `body` as the body.
+// `case` and `esac` inside a `$(…)`: a pattern's `)` (`a)`) closes nothing. Read as reserved words in
+// command position only — after `;`, `&`, `|`, `(` or a newline (`solid`: the last character that is not
+// a blank); after another keyword (`then case`, `do case`) they are not seen, and a pattern's `)` closes
+// the substitution as before.
+const SEPARATORS = ';&|(\n';
+const keywordAt = (cmd, i, word, solid) =>
+  SEPARATORS.includes(solid) && cmd.startsWith(word, i) && /[\s;&|()]/.test(cmd[i - 1] ?? ' ') && !/[\w-]/.test(cmd[i + word.length] ?? '');
+
 function liftHeredocs(cmd) {
   const bodies = [];
   const pending = []; // { strip, delim, n (its body's index), level (the stack depth of its `<<`) }
   let out = '';
-  // Where we are: [] the command line; '"', "'" or "$'" a quote; { depth } a `$(…)` (its own unquoted
-  // parentheses counted); '`' backticks opened inside double quotes.
+  // The last character written, and the last one that is not a blank, kept apart: reading `out`'s own
+  // last character would flatten the string V8 builds by concatenation, at every `#` — quadratic on a
+  // line of thousands of them.
+  let last = '';
+  let solid = '\n';
+  const put = (s) => {
+    out += s;
+    if (!s) return;
+    last = s[s.length - 1];
+    const t = s.replace(/[ \t]+$/, '');
+    if (t) solid = t[t.length - 1];
+  };
+  // Where we are: [] the command line; '"', "'" or "$'" a quote; { depth, cases } a `$(…)` (its own
+  // unquoted parentheses counted; `cases`, the depth of each `case` open in it); '`' backticks opened
+  // inside double quotes.
   const stack = [];
   let arith = 0;
   for (let i = 0; i < cmd.length; i++) {
+    tick();
     const c = cmd[i];
     const top = stack[stack.length - 1];
     if (top === "'") {
-      out += c;
+      put(c);
       if (c === "'") stack.pop();
       continue;
     }
     if (top === "$'") {
-      out += c;
-      if (c === '\\' && i + 1 < cmd.length) out += cmd[++i];
+      put(c);
+      if (c === '\\' && i + 1 < cmd.length) put(cmd[++i]);
       else if (c === "'") stack.pop();
       continue;
     }
     if (top === '"') {
-      out += c;
+      put(c);
       if (c === '"') stack.pop();
-      else if (c === '\\' && i + 1 < cmd.length) out += cmd[++i];
+      else if (c === '\\' && i + 1 < cmd.length) put(cmd[++i]);
       else if (c === '`') stack.push('`');
       else if (c === '$' && cmd[i + 1] === '(' && cmd[i + 2] !== '(') {
-        out += '(';
+        put('(');
         i++;
-        stack.push({ depth: 0 });
+        stack.push({ depth: 0, cases: [] });
       }
       continue;
     }
     if (top === '`' && c === '`') {
-      out += c;
+      put(c);
       stack.pop();
       continue;
     }
+    if (typeof top === 'object') {
+      const word = ['case', 'esac'].find((w) => keywordAt(cmd, i, w, solid));
+      if (word) {
+        if (word === 'case') top.cases.push(top.depth);
+        else top.cases.pop();
+        put(word);
+        i += word.length - 1;
+        continue;
+      }
+    }
     if (typeof top === 'object' && c === ')' && !(arith && cmd.startsWith('))', i))) {
-      out += c;
+      put(c);
+      if (top.cases.length && top.cases[top.cases.length - 1] === top.depth) continue; // a case pattern's end
       if (top.depth-- === 0) stack.pop();
       continue;
     }
     if (typeof top === 'object' && c === '(' && cmd[i + 1] !== '(') top.depth++;
     if (c === '$' && (cmd[i + 1] === "'" || (cmd[i + 1] === '(' && cmd[i + 2] !== '('))) {
-      stack.push(cmd[i + 1] === "'" ? "$'" : { depth: 0 });
-      out += c + cmd[++i];
+      stack.push(cmd[i + 1] === "'" ? "$'" : { depth: 0, cases: [] });
+      put(c + cmd[++i]);
       continue;
     }
     if (c === '"' || c === "'") stack.push(c);
     else if (c === '\\') {
-      out += c + (cmd[i + 1] ?? '');
+      // A line continuation is removed, as bash does: `git \⏎ commit` is `git commit`.
+      if (cmd[i + 1] !== '\n') put(c + (cmd[i + 1] ?? ''));
       i++;
       continue;
-    } else if (c === '#' && (out === '' || /[\s;&|()]$/.test(out))) {
+    } else if (c === '#' && (last === '' || /[\s;&|()]/.test(last))) {
       while (i + 1 < cmd.length && cmd[i + 1] !== '\n') i++; // a comment, to the end of the line
       continue;
     } else if (cmd.startsWith('((', i)) {
       arith++;
-      out += '((';
+      put('((');
       i++;
       continue;
     } else if (arith && cmd.startsWith('))', i)) {
       arith--;
-      out += '))';
+      put('))');
       i++;
       continue;
     } else if (cmd.startsWith('<<<', i)) {
-      out += '<<<';
+      put('<<<');
       i += 2;
       continue;
     } else if (!arith && cmd.startsWith('<<', i)) {
       const m = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))/.exec(cmd.slice(i));
       if (m) {
         pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4], n: bodies.length, level: stack.length });
-        out += `<< \0H${bodies.length} `;
+        put(`<< \0H${bodies.length} `);
         bodies.push(''); // no body before the end: nothing to read
         i += m[0].length - 1;
         continue;
@@ -102,7 +173,7 @@ function liftHeredocs(cmd) {
       // The end of a line at the here-documents' level (or outside it): their bodies follow, in order.
       const ready = pending.filter((h) => h.level >= stack.length);
       pending.splice(0, pending.length, ...pending.filter((h) => h.level < stack.length));
-      out += c;
+      put(c);
       let j = i + 1;
       let open = false;
       for (const h of ready) {
@@ -111,6 +182,7 @@ function liftHeredocs(cmd) {
         const lines = [];
         let found = false;
         while (j < cmd.length) {
+          tick();
           const nl = cmd.indexOf('\n', j);
           const end = nl === -1 ? cmd.length : nl;
           const line = cmd.slice(j, end);
@@ -131,7 +203,7 @@ function liftHeredocs(cmd) {
       i = j - 2; // back on the newline that ends the last delimiter line: a command separator
       continue;
     }
-    out += c;
+    put(c);
   }
   return { line: out, bodies };
 }
@@ -144,6 +216,7 @@ export const withoutHeredocs = (cmd) => liftHeredocs(String(cmd || '')).line.rep
 function substitutionEnd(cmd, i) {
   if (cmd[i] === '`') {
     for (let j = i + 1; j < cmd.length; j++) {
+      tick();
       if (cmd[j] === '\\') j++;
       else if (cmd[j] === '`') return j;
     }
@@ -151,15 +224,30 @@ function substitutionEnd(cmd, i) {
   }
   let depth = 0;
   let q = null;
+  const cases = []; // the depth of each `case` open (keywordAt)
+  let solid = '\n'; // the last character outside quotes that is not a blank (a quoted word: 'w')
   for (let j = i + 1; j < cmd.length; j++) {
+    tick();
     const c = cmd[j];
     if (q) {
       if (c === q[q.length - 1]) q = null;
       else if (c === '\\' && q !== "'") j++;
-    } else if (c === '$' && cmd[j + 1] === "'") q = cmd.slice(j, ++j + 1); // $'…': \' does not close it
+      continue;
+    }
+    const word = depth > 0 && ['case', 'esac'].find((w) => keywordAt(cmd, j, w, solid));
+    if (word) {
+      if (word === 'case') cases.push(depth);
+      else cases.pop();
+      j += word.length - 1;
+      solid = 'w';
+      continue;
+    }
+    if (c !== ' ' && c !== '\t') solid = c === '"' || c === "'" || c === '$' || c === '\\' ? 'w' : c;
+    if (c === '$' && cmd[j + 1] === "'") q = cmd.slice(j, ++j + 1); // $'…': \' does not close it
     else if (c === '"' || c === "'") q = c;
     else if (c === '\\') j++;
     else if (c === '(') depth++;
+    else if (c === ')' && cases.length && cases[cases.length - 1] === depth) continue; // a case pattern's end
     else if (c === ')' && --depth === 0) return j;
   }
   return -1;
@@ -182,6 +270,7 @@ function tokenize(cmd) {
     has = false;
   };
   for (let i = 0; i < cmd.length; i++) {
+    tick();
     const c = cmd[i];
     const sub = !opaque[c] && (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
     const end = sub ? substitutionEnd(cmd, i) : -1;
@@ -195,7 +284,9 @@ function tokenize(cmd) {
     }
     if (q) {
       if (c === q[q.length - 1]) q = null;
-      else if (c === '\\' && q === '"' && '$`"\\\n'.includes(cmd[i + 1] ?? '')) cur += cmd[++i];
+      else if (c === '\\' && q === '"' && '$`"\\\n'.includes(cmd[i + 1] ?? '')) {
+        if (cmd[++i] !== '\n') cur += cmd[i]; // a line continuation is removed
+      }
       else if (c === '\\' && q === "$'" && i + 1 < cmd.length) cur += cmd[++i]; // $'a\'b' (escapes kept rough)
       else cur += c;
       continue;
@@ -207,7 +298,8 @@ function tokenize(cmd) {
     } else if (c === '"' || c === "'") {
       q = c;
       has = true;
-    } else if (c === '\\' && i + 1 < cmd.length) {
+    } else if (c === '\\' && cmd[i + 1] === '\n') i++; // a line continuation (liftHeredocs removes them already)
+    else if (c === '\\' && i + 1 < cmd.length) {
       cur += cmd[++i];
       has = true;
     } else if (c === ' ' || c === '\t' || c === '\r') push();
@@ -253,6 +345,7 @@ export function shellCommands(cmd, lifted = null, depth = 0) {
   const fresh = () => ({ words: [], redirects: [], heredocs: [], scope: stack[stack.length - 1] });
   let cur = fresh();
   for (let i = 0; i < toks.length; i++) {
+    tick();
     const t = toks[i];
     if (typeof t === 'string') cur.words.push(t.includes('\0H') ? withBodies(t, bodies) : t);
     else if (t.sub !== undefined) {
@@ -344,6 +437,7 @@ export function folders(cmds, cwd) {
   const pushed = new Map();
   const at = (scope) => {
     for (let s = scope; ; s = s.includes('.') ? s.slice(0, s.lastIndexOf('.')) : '') {
+      tick(); // deep nesting makes this walk slow: the budget bounds it
       if (dirs.has(s)) return dirs.get(s);
       if (s === '') return cwd;
     }
@@ -376,7 +470,9 @@ export function bashWritesIn(command, cwd, isProtected) {
   });
 }
 
-const WRITE_CALL = /writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|truncateSync|open\([^)]*,\s*['"][rwab]*[wax+]|write_text|write_bytes|File\.write|\.unlink\(|os\.remove|os\.rename|os\.replace|shutil\.(move|copy)|file_put_contents|unlink\(|rename\(/;
+// (`open(` arguments read up to the next parenthesis, `[^()]`: `[^)]` rescans the rest of a long command
+// at every `open(` — quadratic. A regex cannot be stopped by the reading budget: each one here is linear.)
+const WRITE_CALL = /writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|truncateSync|open\([^()]*,\s*['"][rwab]*[wax+]|write_text|write_bytes|File\.write|\.unlink\(|os\.remove|os\.rename|os\.replace|shutil\.(move|copy)|file_put_contents|unlink\(|rename\(/;
 const INTERPRETERS = /^(node|deno|bun|python[\d.]*|ruby|perl|php)$/;
 const SHELLS = /^(sh|bash|zsh|dash|ksh|ash)$/;
 // rsync options whose value is a pattern or a program, not a path to write.
@@ -416,7 +512,8 @@ export function commandWrites({ words, redirects, heredocs = [] }, isProtected, 
   } else if (name === 'eval') inner(args.join(' '));
   if (INTERPRETERS.test(name)) {
     for (const code of [...args, ...heredocs].filter((a) => WRITE_CALL.test(a))) {
-      for (const m of code.matchAll(/[\w./-]+\.\w+/g)) add(m[0], `${name} script`);
+      // A path-like word, matched from its first character only (the lookbehind): linear on a long word.
+      for (const m of code.matchAll(/(?<![\w./-])[\w./-]+\.\w+/g)) add(m[0], `${name} script`);
     }
   }
   return found;

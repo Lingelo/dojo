@@ -15,7 +15,8 @@
 //              of findings, then lets the turn end — Claude must report it.
 //
 // Only active in a Kaizen repository with `weakening.enabled` (default). Any internal error lets the
-// command through: a broken gate never blocks work.
+// command through: a broken gate never blocks work — but a command that cannot be read within the budget
+// (shell.mjs armReadBudget) is blocked: a hook killed by its timeout would let it through unseen.
 
 import { readFileSync } from 'node:fs';
 
@@ -26,8 +27,14 @@ try {
 
 const mode = process.argv.includes('--stop') ? 'stop' : 'pre';
 const command = String(input.tool_input?.command || '');
-// Cheap filter before any import: this hook sees every Bash command.
-if (mode === 'pre' && ((input.tool_name && input.tool_name !== 'Bash') || !/\bgit\b[\s\S]*\bcommit\b/.test(command))) process.exit(0);
+if (mode === 'pre' && input.tool_name && input.tool_name !== 'Bash') process.exit(0);
+// Cheap filter before the analysis (this hook sees every Bash command; it saves ~25 ms of imports and
+// reading): the command flattened as the reader reads it — `Git commit`, `git com''mit` pass.
+if (mode === 'pre') {
+  const { armReadBudget, mayCommit } = await import('./shell.mjs');
+  if (!mayCommit(command)) process.exit(0);
+  armReadBudget(); // both readings of the command below (commitPlan, then shellCommands) share it
+}
 
 try {
   const { existsSync } = await import('node:fs');
@@ -154,6 +161,15 @@ try {
     '[kaizen] If the user declined, restore what was weakened (tests, assertions, thresholds, CI), then commit again.',
   );
 } catch (err) {
+  if (err?.code === 'KAIZEN_UNREADABLE') {
+    // Where the gate is on: the repository Claude runs in (the commit's own could not be read).
+    const { existsSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { loadConfig, refuseUnreadable, repoRoot } = await import('./lib.mjs');
+    const root = repoRoot(input.cwd || process.cwd());
+    if (root && existsSync(join(root, '.kaizen', 'config.json')) && loadConfig(root).weakening.enabled !== false) refuseUnreadable(root, 'weakening', err);
+    process.exit(0);
+  }
   process.stderr.write(`[kaizen] weakening-gate: ${err.message} — let through.\n`);
   process.exit(0);
 }

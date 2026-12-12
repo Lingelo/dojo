@@ -16,7 +16,9 @@
 //              freeze it (scripts/contract.mjs). Claude cannot type a command: only the user opens it.
 //
 // What is frozen and why: docs/concepts/gates.md. Only active in a Kaizen repository with
-// `contract.enabled` (default). Any internal error lets the tool through: a broken gate never blocks work.
+// `contract.enabled` (default). Any internal error lets the tool through: a broken gate never blocks work —
+// but a command that cannot be read within the budget (shell.mjs armReadBudget) is blocked: a hook killed
+// by its timeout would let it through unseen.
 
 import { readFileSync } from 'node:fs';
 
@@ -28,10 +30,12 @@ try {
 const mode = process.argv.includes('--phase') ? 'phase' : 'pre';
 const tool = String(input.tool_name || '');
 if (mode === 'pre' && !['Write', 'Edit', 'MultiEdit', 'Bash'].includes(tool)) process.exit(0);
-// Cheap filter before any import (this runs on every Bash command): no redirection, no command that
-// writes or runs a script, no .kaizen — nothing to read.
-const WRITERISH = /[>]|\.kaizen|\b(sed|perl|ruby|awk|mv|cp|install|ln|rsync|rm|rmdir|tee|truncate|unlink|shred|dd|git|node|deno|bun|python[\d.]*|php|sh|bash|zsh|dash|ksh|ash|eval)\b/;
-if (mode === 'pre' && tool === 'Bash' && !WRITERISH.test(String(input.tool_input?.command || ''))) process.exit(0);
+// Cheap filter before the analysis (this runs on every Bash command): no redirection, no command that
+// writes or runs a script, no .kaizen — nothing to read. Read on the command flattened as the reader reads
+// it (shell.mjs flatCommand: quotes, `$`, backslashes, line continuations dropped): `r''m SPEC.md` passes.
+const WRITERISH = /[>]|\.kaizen|\b(sed|perl|ruby|awk|mv|cp|install|ln|rsync|rm|rmdir|tee|truncate|unlink|shred|dd|git|node|deno|bun|python[\d.]*|php|sh|bash|zsh|dash|ksh|ash|eval)\b/i;
+const { armReadBudget, flatCommand } = await import('./shell.mjs');
+if (mode === 'pre' && tool === 'Bash' && !WRITERISH.test(flatCommand(input.tool_input?.command))) process.exit(0);
 
 try {
   const { createHash } = await import('node:crypto');
@@ -48,6 +52,7 @@ try {
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const config = loadConfig(root);
   const session = input.session_id || null;
+  armReadBudget(); // the command's two readings below (configuration, contract) share it
 
   if (mode === 'phase') {
     const phase = config.contract.enabled !== false && phaseForCommand(input.command_name);
@@ -195,6 +200,8 @@ try {
     context: '[kaizen] If the user declined, the contract stands: make the code meet it, or report why it cannot.',
   });
 } catch (err) {
+  const { isUnreadable, refuseUnreadable, repoRoot } = await import('./lib.mjs');
+  if (isUnreadable(err)) refuseUnreadable(repoRoot(input.cwd || process.cwd()), 'contract', err);
   process.stderr.write(`[kaizen] contract-gate: ${err.message} — let through.\n`);
   process.exit(0);
 }

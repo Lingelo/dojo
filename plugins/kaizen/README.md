@@ -229,6 +229,7 @@ command: [CLI reference](docs/reference/cli.md).
 | `CLAUDE_PLUGIN_ROOT` | the plugin's folder, set by Claude Code |
 | `CLAUDE_CONFIG_DIR` | where `doctor` looks for your user settings (default `~/.claude`) |
 | `KAIZEN_GH` | binary to use instead of `gh` (tests) |
+| `KAIZEN_READ_BUDGET_MS` | lowers the Bash gates' 3 s reading budget, never raises it (tests) |
 
 ## Quality of the plugin itself
 

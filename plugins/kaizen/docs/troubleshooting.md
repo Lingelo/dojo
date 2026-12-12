@@ -94,6 +94,20 @@ Known, and what to do:
 | updating `CONSTRAINTS.md` outside `Measured` after a ratchet | contract | the whole file is the bar | `/kaizen:constraints`, which opens it |
 | a spec refined after code was edited in the same session | contract | the first code edit freezes it | type `/kaizen:spec` again |
 
+## A command could not be read within 3 s
+
+`[kaizen] <gate> gate: the command could not be read within 3 s, so it is blocked rather than let through
+unchecked.` The secret, no-weakening, push or contract gate gave up reading a Bash command: Kaizen blocks
+it rather than let it through unchecked, as a hook killed by Claude Code's timeout used to
+([common rules](concepts/gates.md#gates-and-hooks)). Nothing is wrong with the change itself.
+
+1. Split the command: one `git commit` or `git push` per Bash call, a long message in a file given with
+   `-F`, no generated script pasted inline.
+2. The command must run as written (a generated one): run it yourself in a terminal.
+3. It keeps happening on ordinary commands: report it with the command
+   ([Reporting a problem](#reporting-a-problem)) — an ordinary command reads in milliseconds. The stops are
+   counted as `unreadable` in `.kaizen/state/friction.jsonl` (`node $K metrics`, `friction.unreadable`).
+
 ## `/kaizen:spec` or `/kaizen:build` is unknown
 
 Those commands are generated from the agent-skills Kaizen embeds: the plugin is not loaded, or is an old

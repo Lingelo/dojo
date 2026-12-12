@@ -296,6 +296,8 @@ test('hook: Write, MultiEdit and Bash are judged too; CONSTRAINTS.md thresholds 
     const r = bash(dir, "sed -i 's/80%/60%/' CONSTRAINTS.md");
     assert.equal(r.code, 2);
     assert.match(r.stderr, /Edit tool/);
+    // The first filter reads the command without its quotes and continuations, as the reader does.
+    for (const c of ["r''m SPEC.md", 's""ed -i s/80%/60%/ CONSTRAINTS.md', 'r\\\nm SPEC.md']) assert.equal(bash(dir, c).code, 2, c);
     assert.equal(bash(dir, 'cat > SPEC-new.md <<EOF\n# x\nEOF').code, 0, 'a file that does not exist yet');
   } finally {
     cleanup(dir);

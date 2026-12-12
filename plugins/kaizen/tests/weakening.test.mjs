@@ -248,6 +248,21 @@ test('commit hook: a weakening commit is stopped once, the same commit asks, a c
   }
 });
 
+test('commit hook: the first filter reads the command as the reader does — case, quotes, line continuations', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'tests/cart.test.mjs': TESTS });
+  try {
+    writeFiles(dir, { 'tests/cart.test.mjs': TESTS.replace("test('adds', ()", S("test('adds', ", NODESKIP, ', ()')) });
+    gitc(dir, ['add', '-A']);
+    for (const [i, c] of ['Git commit -m wip', "git com''mit -m wip", "git co$'m'mit -m wip", 'git \\\n  commit -m wip'].entries()) {
+      const r = bash(dir, c, { session_id: `F${i}` });
+      assert.equal(r.code, 2, c);
+      assert.match(r.stderr, /test_disabled/, c);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('commit hook: what the commit records is read, and a file changed in the same command must be committed apart', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'tests/cart.test.mjs': TESTS, 'src/x.js': 'x\n' });
   try {

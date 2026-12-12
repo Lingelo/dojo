@@ -541,6 +541,24 @@ export function logFriction(root, event) {
   } catch {}
 }
 
+// A Bash gate that could not read the command within its budget (shell.mjs UnreadableCommand) blocks it:
+// fail closed. Before, a hook killed by its timeout let the command through unchecked. `root` may be null
+// (outside a repository): nothing is logged then. Other internal errors still let the command through.
+export function isUnreadable(err) {
+  return err?.code === 'KAIZEN_UNREADABLE';
+}
+export function refuseUnreadable(root, gate, err) {
+  if (root) logFriction(root, { gate, kind: 'unreadable', source: 'claude' });
+  const s = Math.round((err?.budget || 0) / 100) / 10;
+  process.stderr.write(
+    `[kaizen] ${gate} gate: the command could not be read within ${s} s, so it is blocked rather than let through unchecked.\n` +
+      'Nothing is wrong with the change itself: run it as simpler commands — one `git commit` or `git push` per call, a long\n' +
+      'message in a file given with `-F`, no deeply nested quotes or here-documents. If it must run as written, ask the user\n' +
+      'to run it in their terminal.\n',
+  );
+  process.exit(2);
+}
+
 // The two-step override of the gates that guard what the agent grades itself on (contract, weakening),
 // the review gate's: the first attempt of a change is stopped so Claude asks the user; the same change
 // retried within 30 minutes reaches Claude Code's permission prompt, which only the user answers. Single

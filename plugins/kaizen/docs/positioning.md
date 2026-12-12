@@ -1,6 +1,6 @@
 # Kaizen — positioning
 
-*Kaizen 1.4.0 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
+*Kaizen 1.4.1 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
 November 11, 2026.*
 
 Kaizen is not a method of its own. The method is Addy Osmani's
