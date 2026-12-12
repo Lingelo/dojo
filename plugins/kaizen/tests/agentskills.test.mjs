@@ -88,8 +88,29 @@ test('agent-skills: delta specs (SPEC-<change>.md) with their Status, and the sp
       { path: 'SPEC-postgres.md', title: 'Postgres', status: 'implemented', active: false },
     ]);
     assert.deepEqual(r.plan, { path: 'tasks/plan.md', source: 'SPEC-ocr.md' });
-    writeFileSync(join(dir, 'tasks', 'plan.md'), '# Plan\n\n**Source spec:** SPEC.md\n');
-    assert.equal(readAgentSkills(dir).plan.source, 'SPEC.md');
+    // The source as a plan may write it: bold, ./, a link relative to tasks/, a backslash, a note after it.
+    for (const [line, want] of [
+      ['**Source spec:** SPEC.md', 'SPEC.md'],
+      ['Source spec: ./SPEC-ocr.md', 'SPEC-ocr.md'],
+      ['Source spec: [SPEC-ocr.md](../SPEC-ocr.md)', 'SPEC-ocr.md'],
+      ['Source spec: ../SPEC-ocr.md', 'SPEC-ocr.md'],
+      ['Source spec: spec\\SPEC-billing.md (module)', 'spec/SPEC-billing.md'],
+    ]) {
+      writeFileSync(join(dir, 'tasks', 'plan.md'), `# Plan\n\n${line}\n`);
+      assert.equal(readAgentSkills(dir).plan.source, want, line);
+    }
+    // The Status line as a delta may write it, read in the header only; the first word decides.
+    for (const [text, status, active] of [
+      ['# Spec Delta: A\n\n- **Status:** implemented\n', 'implemented', false],
+      ['# Spec Delta: A\n\n> Status: Implemented.\n', 'implemented.', false],
+      ['# Spec Delta: A\n\nStatus: in progress\n', 'in progress', true],
+      ['# Spec Delta: A\n\nStatus: implemented\n\n## Current Behavior\nStatus: shipped in 2.0\n', 'implemented', false],
+      ['# Spec Delta: A\n\n## Current Behavior\nStatus: implemented\n', null, true],
+    ]) {
+      writeFileSync(join(dir, 'SPEC-a.md'), text);
+      const a = readAgentSkills(dir).deltas.find((d) => d.path === 'SPEC-a.md');
+      assert.deepEqual([a.status, a.active], [status, active], text);
+    }
     const plain = withFixtures();
     try {
       assert.equal(readAgentSkills(plain).plan.source, null, 'a plan older than 0.6.16 names no spec');
@@ -104,7 +125,8 @@ test('agent-skills: delta specs (SPEC-<change>.md) with their Status, and the sp
 
 test('agent-skills: its spec files — SPEC.md, docs/SPEC.md, delta specs, Markdown under spec/ — never a Ruby spec', () => {
   for (const f of ['SPEC.md', 'docs/SPEC.md', 'docs\\SPEC.md', 'SPEC-ocr.md', 'spec/capability-map.md', 'spec/SPEC-billing.md', 'packages/api/SPEC.md']) assert.ok(isSpecFile(f), f);
-  for (const f of ['spec/models/user_spec.rb', 'spec/spec_helper.rb', 'SPECS.md', 'SPEC.mdx', 'tasks/plan.md', 'specs/a.md', 'src/SPEC-x.ts']) assert.equal(isSpecFile(f), false, f);
+  // Delta specs and spec/ at the root only, where agent-skills writes and reads them.
+  for (const f of ['spec/models/user_spec.rb', 'spec/spec_helper.rb', 'SPECS.md', 'SPEC.mdx', 'tasks/plan.md', 'specs/a.md', 'src/SPEC-x.ts', 'docs/SPEC-x.md', 'packages/a/spec/notes.md', 'node_modules/x/spec/a.md']) assert.equal(isSpecFile(f), false, f);
   const dir = withFixtures({ 'SPEC-ocr.md': '# Spec Delta: OCR\n' });
   try {
     for (const [p, text] of Object.entries({ 'spec/capability-map.md': '# Map\n', 'spec/billing/SPEC-billing.md': '# B\n', 'spec/models/user_spec.rb': 'x\n', 'docs/SPEC.md': '# D\n' })) {

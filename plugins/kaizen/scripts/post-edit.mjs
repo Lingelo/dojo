@@ -6,9 +6,8 @@
 //    code is what turns it on (Markdown, `.kaizen/` and agent-skills' planning files do not).
 // 2. Learnings read back: when agent-skills' spec or plan is written (`SPEC.md`, `docs/SPEC.md`, a delta
 //    `SPEC-<change>.md`, Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md`), the learnings matching
-//    it are added to Claude's context, once per
-//    version of the file; when any other file is edited, the learnings whose `files` globs match it,
-//    once per session.
+//    it are added to Claude's context, once per version of the file; when any other file is edited, the
+//    learnings whose `files` globs match it, once per session.
 // Always exit 0. Inactive outside a Kaizen repo (.kaizen/config.json).
 
 import { readFileSync } from 'node:fs';
