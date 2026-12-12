@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
@@ -154,14 +154,31 @@ export function launchFor(command, config) {
 // A file a tool names (absolute, or relative to the session's cwd), relative to the repository, POSIX
 // slashes. Both sides are resolved to their real path first: git reports the real one, while the tool may
 // pass a symbolic link (macOS: /var → /private/var) or a Windows short name (RUNNER~1). A file not
-// written yet resolves through its nearest existing folder.
+// written yet resolves through its nearest existing folder — found by halving, since every prefix of an
+// existing path exists: a few calls and no recursion, even for a path thousands of folders deep (a
+// recursive walk overflowed the stack there, and the gate let the command through).
 function realPath(p) {
-  try {
-    return realpathSync.native(p);
-  } catch {
-    const parent = dirname(p);
-    return parent === p ? p : join(realPath(parent), basename(p));
+  const real = (q) => {
+    try {
+      return realpathSync.native(q);
+    } catch {
+      return null;
+    }
+  };
+  const whole = real(p);
+  if (whole !== null) return whole;
+  const top = parse(p).root;
+  const parts = p.slice(top.length).split(/[\\/]+/).filter(Boolean);
+  const prefix = (n) => top + parts.slice(0, n).join(sep);
+  let lo = 0; // prefix(lo) exists (the root is taken as existing), prefix(hi + 1) does not
+  let hi = parts.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (real(prefix(mid)) !== null) lo = mid;
+    else hi = mid - 1;
   }
+  const base = lo === 0 ? real(top) ?? top : real(prefix(lo));
+  return join(base, parts.slice(lo).join(sep));
 }
 // An absolute path as a repository-relative POSIX path, or null outside it (or the root itself). Both
 // sides go through their real path first: git gives the root real (macOS /private/var, Windows long

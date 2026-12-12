@@ -310,7 +310,10 @@ and asks you first (above).
     in `"$(if x; then case $a in a) …; esac; fi)"`, the pattern's `)` still closes the substitution, and
     the commands of that branch are read as text. A word taken for a `case` that no `esac` closes
     (`[[ x =~ (case) ]]`) makes the reader read the command again without following cases, as 1.4.0
-    did — and for the rest of that command: one such word turns the `case` reading off;
+    did — and for the rest of that command: one such word turns the `case` reading off. The commands it
+    reads less than 1.4.0 found are commands bash refuses as syntax errors (random differential test);
+  - an internal error still lets the command through (a broken gate never blocks the work): only the
+    reading budget fails closed;
   - a here-document's delimiter is compared as bash does for `<<EOF` (a line continuation joins two
     lines first: `EO\⏎F` ends it) and `<<'EOF'`, but a delimiter quoted in part (`<<E"O"F`, `<<E\OF`)
     is read as written;

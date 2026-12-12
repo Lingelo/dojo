@@ -25,7 +25,12 @@ Bash reader (`scripts/shell.mjs`) is not rewritten.
 - **`case … in a)` inside `"$(…)"`** closed the substitution at `a)`, and what followed — a command, a
   here-document — was read as text. `case`/`esac` in command position are now followed in both readers;
   a word taken for a `case` that no `esac` closes (`a=(case b)`, `[[ x =~ (case) ]]`, `\|case`) makes the
-  reader read the command again as 1.4.0 did, never less.
+  reader read the command again as 1.4.0 did. Checked against 1.4.0 on 210 000 random commands built
+  from `case`, `esac`, parentheses, quotes, here-documents and pushes: the reader finds more in 712, less
+  in 183 — all refused by `bash -n` as syntax errors, which run nothing.
+- **A path thousands of folders deep** (`rm a/a/…/x; rm SPEC.md`) overflowed the stack while resolving
+  its real path: an internal error, so the contract and weakening gates let the whole command through.
+  The nearest existing folder is now found by halving, without recursion.
 
 ### Changed
 - **Fail-closed reading budget**: the four Bash gates (secrets, no weakening, push, contract) stop

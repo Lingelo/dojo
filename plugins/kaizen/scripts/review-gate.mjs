@@ -57,6 +57,8 @@ function askUser(reason, safe, context = null) {
   process.exit(0);
 }
 if (!stateWrite && !maybeCall && (!isBash || !maybePush(flat))) process.exit(0);
+// Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
+let reading = 'push';
 
 try {
   const { existsSync } = await import('node:fs');
@@ -66,6 +68,7 @@ try {
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const { logFriction } = await import('./lib.mjs');
   armReadBudget();
+  reading = 'state';
   const tamper = stateWrite || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
   if (tamper) {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
@@ -84,6 +87,7 @@ try {
   // Deleting a remote branch or pushing only tags publishes no new code: every push of the command must be one.
   const { gitPushes, publishesNoCode } = await import('./shell.mjs');
   armReadBudget();
+  reading = 'push';
   const pushes = gitPushes(command);
   if (!pushes.length || pushes.every(publishesNoCode)) process.exit(0);
 
@@ -110,7 +114,7 @@ try {
   );
 } catch (err) {
   const { isUnreadable, refuseUnreadable, repoRoot } = await import('./lib.mjs');
-  if (isUnreadable(err)) refuseUnreadable(repoRoot(input.cwd || process.cwd()), 'push', err);
+  if (isUnreadable(err)) refuseUnreadable(repoRoot(input.cwd || process.cwd()), reading, err);
   process.stderr.write(`[kaizen] review-gate: ${err.message} — push let through.\n`);
   process.exit(0);
 }
