@@ -35,7 +35,15 @@ try {
   const { askUser, gateOffer, loadConfig, logFriction, readState, repoRoot, writeState } = await import('./lib.mjs');
   const { collectChanges, commitChanges, findWeakening, fingerprint, formatWeakening, isAnalysed } = await import('./weakening.mjs');
   const cwd = input.cwd || process.cwd();
-  const root = repoRoot(cwd);
+  // The commit: its paths made absolute from the folder each command runs in (cd, pushd, subshells,
+  // git -C), and the repository it runs in — not necessarily the one Claude's folder is in.
+  let plan = null;
+  if (mode === 'pre') {
+    const { commitPlan } = await import('./secrets.mjs');
+    plan = commitPlan(command, cwd);
+    if (!plan.commit) process.exit(0);
+  }
+  const root = repoRoot(plan?.dir || cwd);
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const config = loadConfig(root);
   if (config.weakening.enabled === false) process.exit(0);
@@ -68,34 +76,45 @@ try {
     process.exit(2);
   }
 
-  const { commitPlan } = await import('./secrets.mjs');
-  const { commandWrites, gitCall, invocation, shellCommands } = await import('./shell.mjs');
-  const { isAbsolute, relative, resolve } = await import('node:path');
-  const plan = commitPlan(command);
-  if (!plan.commit) process.exit(0);
-  // What the same command does to the repository before the commit: a `git rm` is simulated; any other
-  // write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
+  const { commandFolder, commandWrites, folders, gitCall, shellCommands } = await import('./shell.mjs');
+  const { basename, isAbsolute, relative, resolve } = await import('node:path');
+  const { statSync } = await import('node:fs');
+  // What the same command does to the repository before the commit: `git rm` and `git mv` are simulated;
+  // any other write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
   const cmds = shellCommands(command);
+  const dirs = folders(cmds, cwd);
   const found = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
   const at = found < 0 ? cmds.length : found; // the commit not located: every command may come first
-  // The folder each command runs in: `cd sub && git add tests/a.test.js` names sub/tests/a.test.js.
-  // A `cd` the reader cannot resolve (`cd -`, `~`, a variable) leaves it where it was.
-  let here = cwd;
-  const relOf = (p) => {
-    const rel = relative(root, resolve(here, p)).split('\\').join('/');
+  const relOf = (abs) => {
+    const rel = relative(root, abs).split('\\').join('/');
     return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
   };
-  const removed = [];
-  const unread = [];
-  for (const c of cmds.slice(0, at)) {
-    const { name, args } = invocation(c.words);
-    if (name === 'cd') {
-      const to = args.find((a) => !a.startsWith('-'));
-      if (to && !/^~|\$/.test(to)) here = resolve(here, to);
-      continue;
+  const isDir = (abs) => {
+    try {
+      return statSync(abs).isDirectory();
+    } catch {
+      return false;
     }
-    for (const w of commandWrites(c, (p) => Boolean(relOf(p)))) {
-      const rel = relOf(w.path);
+  };
+  const removed = [];
+  const moved = [];
+  const unread = [];
+  for (const [i, c] of cmds.slice(0, at).entries()) {
+    const folder = commandFolder(c, dirs[i]);
+    const call = gitCall(c.words);
+    if (call?.sub === 'mv') {
+      const paths = call.args.filter((a) => !a.startsWith('-')).map((p) => resolve(folder, p));
+      if (paths.length >= 2) {
+        const dest = paths.pop();
+        for (const src of paths) {
+          const to = paths.length > 1 || isDir(dest) ? resolve(dest, basename(src)) : dest;
+          if (relOf(src) && relOf(to)) moved.push([relOf(src), relOf(to)]);
+        }
+        continue;
+      }
+    }
+    for (const w of commandWrites(c, (p) => Boolean(relOf(resolve(folder, p))))) {
+      const rel = relOf(resolve(folder, w.path));
       if (w.how === 'git rm') removed.push(rel);
       else if (isAnalysed(rel, config) && !unread.some((u) => u.rel === rel)) unread.push({ rel, how: w.how });
     }
@@ -110,7 +129,7 @@ try {
     );
     process.exit(2);
   }
-  const findings = findWeakening(commitChanges(root, { ...plan, removed }, here), config);
+  const findings = findWeakening(commitChanges(root, { ...plan, removed, moved }, root), config);
   if (!findings.length) process.exit(0);
 
   const key = `weakening:${session}:${fingerprint(findings)}`;

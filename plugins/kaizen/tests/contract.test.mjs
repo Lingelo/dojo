@@ -355,6 +355,19 @@ test('second review: the commands the quality gate runs are compared as it runs 
   }
 });
 
+test('final review: the folder each command runs in — cd, pushd, git -C', () => {
+  const dir = kaizenRepo();
+  let n = 0;
+  try {
+    for (const c of ["cd tasks && sed -i '/Rounding/d' todo.md", 'pushd tasks && rm todo.md', 'git -C tasks checkout todo.md', `cd .kaizen && echo '{"weakening":{"enabled":false}}' > config.json`]) {
+      assert.equal(bash(dir, c, { session_id: `D${n++}` }).code, 2, c);
+    }
+    assert.equal(bash(dir, '(cd tasks && cat todo.md) && rm todo.md', { session_id: `D${n++}` }).code, 0, 'the subshell is over: todo.md is not tasks/todo.md');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('second review: /kaizen:constraints opens CONSTRAINTS.md, not the spec nor the tasks', () => {
   const dir = kaizenRepo();
   try {

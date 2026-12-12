@@ -28,6 +28,10 @@ try {
 const mode = process.argv.includes('--phase') ? 'phase' : 'pre';
 const tool = String(input.tool_name || '');
 if (mode === 'pre' && !['Write', 'Edit', 'MultiEdit', 'Bash'].includes(tool)) process.exit(0);
+// Cheap filter before any import (this runs on every Bash command): no redirection, no command that
+// writes or runs a script, no .kaizen — nothing to read.
+const WRITERISH = /[>]|\.kaizen|\b(sed|perl|ruby|awk|mv|cp|install|ln|rsync|rm|rmdir|tee|truncate|unlink|shred|dd|git|node|deno|bun|python[\d.]*|php|sh|bash|zsh|dash|ksh|ash|eval)\b/;
+if (mode === 'pre' && tool === 'Bash' && !WRITERISH.test(String(input.tool_input?.command || ''))) process.exit(0);
 
 try {
   const { createHash } = await import('node:crypto');
@@ -35,7 +39,10 @@ try {
   const { isAbsolute, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const { askUser, gateOffer, loadConfig, logFriction, mergeConfig, repoRelative, repoRoot, verifyCommands } = await import('./lib.mjs');
-  const { CONFIG_FILES, applyEdit, bashWrites, configLoosening, contractChange, contractKind, contractOf, phaseForCommand, phaseOf, setPhase } = await import('./contract.mjs');
+  const { bashWritesIn } = await import('./shell.mjs');
+  // Each command read in its own folder (cd, pushd, subshells, git -C): paths come back absolute.
+  const bashWrites = (c, isProtected) => bashWritesIn(c, cwd, isProtected);
+  const { CONFIG_FILES, applyEdit, configLoosening, contractChange, contractKind, contractOf, phaseForCommand, phaseOf, setPhase } = await import('./contract.mjs');
   const cwd = input.cwd || process.cwd();
   const root = repoRoot(cwd);
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);

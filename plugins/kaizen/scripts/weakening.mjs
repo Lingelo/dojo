@@ -24,7 +24,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { git, globToRegex } from './lib.mjs';
 
 const CODE_EXT = /\.(m?[jt]sx?|c[jt]s|py|go|java|kts?|scala|groovy|cs|fs|vb|rs|rb|php|swift|exs?|erl|clj|dart|c|cc|cpp|h|hpp|m|mm|lua|r|jl|feature)$/i;
@@ -193,9 +193,10 @@ export function collectChanges(root, { staged = false, worktree = false, untrack
 // The changes `git commit` will record, as parsed files: the index as it is (deletions staged in an
 // earlier call included), plus what the same command adds first (`plan`: secrets.mjs commitPlan) and
 // `plan.removed` (a `git rm` before the commit). Simulated in a copy of the index (GIT_INDEX_FILE): the
-// real one is never touched. Paths the command names are relative to `cwd` (where Claude runs it);
-// `plan.removed` is relative to the root. Paths given to `commit` without -i (`plan.only`) commit those
-// paths alone, from HEAD — as git does. Should git fail on the copy (an unusual index format), nothing
+// real one is never touched. Paths the command names are relative to `cwd` (or absolute: commitPlan with
+// a cwd); `plan.removed` and `plan.moved` ([from, to], a `git mv`) are relative to the root. Paths given
+// to `commit` without -i (`plan.only`) commit those paths alone, from HEAD — as git does — with what
+// the same command removes or moves under them. Should git fail on the copy (an unusual index format), nothing
 // is read and the commit passes: a broken gate never blocks.
 export function commitChanges(root, plan = {}, cwd = root) {
   const where = git(root, ['rev-parse', '--git-path', 'index'], { allowFail: true });
@@ -210,17 +211,30 @@ export function commitChanges(root, plan = {}, cwd = root) {
     // A word read as a path but naming nothing (a message the reader split wrong, `$(…)`) must not narrow
     // the commit: --only only when every path is in the worktree or the index — else the whole index.
     const known = (p) => existsSync(resolve(cwd, p)) || git(cwd, ['ls-files', '--error-unmatch', '--', p], { allowFail: true }) !== null;
-    if (plan.only && plan.commitPaths?.length && plan.commitPaths.every(known)) {
+    const only = plan.only && plan.commitPaths?.length && plan.commitPaths.every(known);
+    // With --only, what the same command removes or moves counts where a commit path covers it.
+    const covers = (rel) => !only || plan.commitPaths.some((p) => {
+      const a = resolve(root, rel);
+      const b = resolve(cwd, p);
+      return a === b || a.startsWith(b.endsWith(sep) ? b : b + sep);
+    });
+    if (only) {
       const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
       git(root, hasHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], { allowFail: true, env });
       for (const p of plan.commitPaths) git(cwd, ['add', '-A', '--', p], { allowFail: true, env });
-    } else {
-      if (plan.worktree) {
-        const mode = plan.untrackedFiles ? '-A' : '-u';
-        if (paths.length) for (const p of paths) git(cwd, ['add', mode, '--', p], { allowFail: true, env });
-        else git(root, ['add', mode], { allowFail: true, env });
-      }
-      if (plan.removed?.length) git(root, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...plan.removed], { allowFail: true, env });
+    } else if (plan.worktree) {
+      const mode = plan.untrackedFiles ? '-A' : '-u';
+      if (paths.length) for (const p of paths) git(cwd, ['add', mode, '--', p], { allowFail: true, env });
+      else git(root, ['add', mode], { allowFail: true, env });
+    }
+    const removed = (plan.removed || []).filter(covers);
+    if (removed.length) git(root, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...removed], { allowFail: true, env });
+    // `git mv a b`: the entry of a, under b (the files have not moved yet when the hook runs).
+    for (const [from, to] of (plan.moved || []).filter(([f, t]) => covers(f) || covers(t))) {
+      const entry = /^(\d+) ([0-9a-f]+) 0\t/.exec(git(root, ['ls-files', '-s', '--', from], { allowFail: true, env }) || '');
+      if (!entry) continue;
+      git(root, ['rm', '-q', '--cached', '--', from], { allowFail: true, env });
+      git(root, ['update-index', '--add', '--cacheinfo', `${entry[1]},${entry[2]},${to}`], { allowFail: true, env });
     }
     const out = git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', '--cached'], { allowFail: true, env }) || '';
     return parseDiff(out);

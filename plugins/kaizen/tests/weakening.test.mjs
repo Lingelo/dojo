@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { collectChanges, findWeakening, fingerprint, isCiFile, isTestFile, parseDiff } from '../scripts/weakening.mjs';
 import { DEFAULT_CONFIG, loadConfig } from '../scripts/lib.mjs';
 import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { PLUGIN, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles } from './helpers.mjs';
 
 const execGit = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
@@ -309,6 +310,31 @@ test('third review: a word that is no path never narrows the commit; cd before g
     gitc(dir, ['reset', '-q', 'HEAD', '--', 'tests/a.test.js'], ['checkout', '--', 'tests/a.test.js']);
     writeFiles(dir, { 'sub/tests/c.test.js': TESTS.replace("test('adds', ()", S("test('adds', ", NODESKIP, ', ()')) });
     assert.equal(bash(dir, 'cd sub && git add tests/c.test.js && git commit -m x', { session_id: 'S3' }).code, 2, 'the path is read from sub/');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('final review: git rm with commit paths, subshell cd, git -C, a folder outside the repository, git mv', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'tests/a.test.js': TESTS, 'sub/tests/c.test.js': TESTS, 'sub/x.js': 'x\n' });
+  let n = 0;
+  const run = (c, extra = {}) => bash(dir, c, { session_id: `F${n++}`, ...extra });
+  const reset = () => gitc(dir, ['reset', '-q', '--hard']);
+  try {
+    assert.equal(run('git rm tests/a.test.js && git commit -m rm tests/a.test.js').code, 2, 'git rm then commit <path>');
+    assert.equal(run('git rm -q tests/a.test.js && git commit -m x -- tests').code, 2, 'git rm then commit <folder>');
+    const skipped = TESTS.replace("test('adds', ()", S("test('adds', ", NODESKIP, ', ()'));
+    writeFiles(dir, { 'tests/a.test.js': skipped });
+    assert.equal(run('(cd sub && ls) && git add tests/a.test.js && git commit -m x').code, 2, 'a cd inside a subshell stays there');
+    reset();
+    writeFiles(dir, { 'sub/tests/c.test.js': skipped });
+    assert.equal(run('git -C sub add tests/c.test.js && git -C sub commit -m x').code, 2, 'git -C');
+    assert.equal(run('git -C sub commit -m x tests/c.test.js').code, 2, 'git -C with commit paths');
+    assert.equal(run(`git -C ${JSON.stringify(dir)} add sub/tests/c.test.js && git -C ${JSON.stringify(dir)} commit -m x`, { cwd: tmpdir() }).code, 2, 'run from outside the repository');
+    reset();
+    assert.equal(run(`cd ${JSON.stringify(dir)} && git rm -q tests/a.test.js && git commit -m x`, { cwd: tmpdir() }).code, 2, 'cd into the repository first');
+    reset();
+    assert.equal(run('git mv tests/a.test.js tests/b.test.js && git commit -m mv').code, 0, 'a test renamed with git mv is a move');
   } finally {
     cleanup(dir);
   }

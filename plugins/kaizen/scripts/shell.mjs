@@ -5,6 +5,8 @@
 // what the same command changes first), secret-gate.mjs (secrets.mjs commitPlan) and review-gate.mjs
 // (calls of the gates' private state).
 
+import { resolve } from 'node:path';
+
 const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 
 // Here-documents out of the command line: each body (its lines are data — an apostrophe there opens no
@@ -136,7 +138,7 @@ function tokenize(cmd) {
       i++;
     } else if (';|&\n><()'.includes(c)) {
       push();
-      out.push({ op: c === '\n' || c === '(' || c === ')' ? ';' : c });
+      out.push({ op: c === '\n' ? ';' : c });
     } else {
       cur += c;
       has = true;
@@ -146,17 +148,26 @@ function tokenize(cmd) {
   return out;
 }
 
-// Simple commands: { words, redirects, heredocs } split on ; && || | & ( ) and newlines. A
+// Simple commands: { words, redirects, heredocs, scope } split on ; && || | & ( ) and newlines. A
 // here-document's body is not part of the command line: it is the input of the command it follows.
+// `scope` names the subshell a command runs in ('' outside any, '1', '1.2'…): a `cd` there ends with it.
 export function shellCommands(cmd) {
   const { line, bodies } = liftHeredocs(String(cmd || ''));
   const toks = tokenize(line);
   const list = [];
-  const fresh = () => ({ words: [], redirects: [], heredocs: [] });
+  const stack = [];
+  let next = 0;
+  const fresh = () => ({ words: [], redirects: [], heredocs: [], scope: stack.join('.') });
   let cur = fresh();
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     if (typeof t === 'string') cur.words.push(t);
+    else if (t.op === '(' || t.op === ')') {
+      list.push(cur);
+      if (t.op === '(') stack.push(++next);
+      else stack.pop();
+      cur = fresh();
+    }
     else if (t.op === '>' || t.op === '>>') {
       const next = toks[i + 1];
       if (typeof next === 'object' && next.op === '&') i += 2; // 2>&1
@@ -202,13 +213,58 @@ export function invocation(words) {
   return { name: (words[k] || '').split('/').pop(), args: words.slice(k + 1) };
 }
 
-// git [-C dir] [-c k=v] [--git-dir …] <sub> args → { sub, args } or null.
+// git [-C dir] [-c k=v] [--git-dir …] <sub> args → { sub, args, dirs } or null (`dirs`: the -C values,
+// each relative to the previous one, as git applies them).
 export function gitCall(words) {
   const { name, args } = invocation(words);
   if (name !== 'git') return null;
   let j = 0;
-  while (j < args.length && args[j].startsWith('-')) j += /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(args[j]) ? 2 : 1;
-  return j < args.length ? { sub: args[j], args: args.slice(j + 1) } : null;
+  const dirs = [];
+  while (j < args.length && args[j].startsWith('-')) {
+    if (args[j] === '-C' && args[j + 1] !== undefined) dirs.push(args[j + 1]);
+    j += /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(args[j]) ? 2 : 1;
+  }
+  return j < args.length ? { sub: args[j], args: args.slice(j + 1), dirs } : null;
+}
+
+// The folder each command of `cmds` (shellCommands) runs in, from `cwd`: `cd` and `pushd`/`popd` move it,
+// until the end of the subshell they run in. A target the reader cannot resolve (`cd -`, `~`, a
+// variable) leaves it where it was. `git -C` is the command's own: see `commandFolder`.
+export function folders(cmds, cwd) {
+  const dirs = new Map([['', cwd]]);
+  const pushed = new Map();
+  const at = (scope) => {
+    for (let s = scope; ; s = s.includes('.') ? s.slice(0, s.lastIndexOf('.')) : '') {
+      if (dirs.has(s)) return dirs.get(s);
+      if (s === '') return cwd;
+    }
+  };
+  return cmds.map((c) => {
+    const here = at(c.scope);
+    const { name, args } = invocation(c.words);
+    if (name === 'cd' || name === 'pushd') {
+      const to = args.find((a) => !a.startsWith('-'));
+      if (to && !/^~|\$/.test(to)) {
+        if (name === 'pushd') pushed.set(c.scope, [...(pushed.get(c.scope) || []), here]);
+        dirs.set(c.scope, resolve(here, to));
+      }
+    } else if (name === 'popd' && pushed.get(c.scope)?.length) dirs.set(c.scope, pushed.get(c.scope).pop());
+    return here;
+  });
+}
+
+// The folder a command works on: its shell folder, then `git -C`.
+export const commandFolder = (c, here) => (gitCall(c.words)?.dirs || []).reduce((d, x) => resolve(d, x), here);
+
+// bashWrites, every path absolute: each command read in its own folder (cd, pushd, subshells, git -C).
+// `isProtected` receives absolute paths.
+export function bashWritesIn(command, cwd, isProtected) {
+  const cmds = shellCommands(command);
+  const dirs = folders(cmds, cwd);
+  return cmds.flatMap((c, i) => {
+    const d = commandFolder(c, dirs[i]);
+    return commandWrites(c, (p) => isProtected(resolve(d, p))).map((w) => ({ ...w, path: resolve(d, w.path) }));
+  });
 }
 
 const WRITE_CALL = /writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|truncateSync|open\([^)]*,\s*['"][rwab]*[wax+]|write_text|write_bytes|File\.write|\.unlink\(|os\.remove|os\.rename|os\.replace|shutil\.(move|copy)|file_put_contents|unlink\(|rename\(/;

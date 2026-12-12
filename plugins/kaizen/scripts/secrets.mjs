@@ -7,7 +7,8 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, globToRegex } from './lib.mjs';
-import { gitCall, shellCommands } from './shell.mjs';
+import { resolve } from 'node:path';
+import { commandFolder, folders, gitCall, shellCommands } from './shell.mjs';
 
 export const SECRET_PATTERNS = [
   // AI / ML (Anthropic before OpenAI: both start with sk-)
@@ -162,25 +163,33 @@ export function scan(root, { staged = false, worktree = false, untrackedFiles = 
 }
 
 // Options of `git commit` whose value is the next word (a message, a file, an author…).
-const COMMIT_VALUE = /^-[a-zA-Z]*[mFCcte]$|^--(message|file|author|date|fixup|squash|reuse-message|reedit-message|template|trailer|cleanup|pathspec-from-file)$/;
+// (`-e` is --edit: no value.)
+const COMMIT_VALUE = /^-[a-zA-Z]*[mFCct]$|^--(message|file|author|date|fixup|squash|reuse-message|reedit-message|template|trailer|cleanup|pathspec-from-file)$/;
 
 // What a Bash command is about to commit, so the hook scans before it happens:
 // `git add …` earlier in the same command, `commit -a`, or paths passed to commit. Read with shell.mjs:
-// quotes, here-documents (a message given with `-F - <<EOF` is data), `sudo git`. Paths stay as written:
-// a `cd` before them is followed by the weakening gate only (its commit simulation), not here.
+// quotes, here-documents (a message given with `-F - <<EOF` is data), `sudo git`. With `cwd`, each path
+// is made absolute from the folder its command runs in (cd, pushd, subshells, git -C) and `dir` is the
+// folder the commit runs in; without, paths stay as written.
 // Paths given to `commit` without `-i` commit those paths only (git's --only): `only`, `commitPaths`.
-export function commitPlan(command) {
+export function commitPlan(command, cwd = null) {
   const plan = { commit: false, noVerify: false, staged: true, worktree: false, untrackedFiles: false, paths: [] };
   const addPaths = [];
   let addAll = false;
-  for (const { words } of shellCommands(String(command || ''))) {
+  const cmds = shellCommands(String(command || ''));
+  const dirs = cwd ? folders(cmds, cwd) : [];
+  for (const [i, c] of cmds.entries()) {
+    const { words } = c;
     const call = gitCall(words);
     if (!call) continue;
+    const folder = cwd ? commandFolder(c, dirs[i]) : null;
+    const abs = (p) => (folder ? resolve(folder, p) : p);
+    if (call.sub === 'commit' && folder) plan.dir = folder;
     if (call.sub === 'add' && !plan.commit) {
       const opts = call.args.filter((a) => a.startsWith('-'));
       const files = call.args.filter((a) => !a.startsWith('-'));
       if (opts.some((o) => /^(-A|--all|-u|--update)$/.test(o)) || files.includes('.') || !files.length) addAll = true;
-      addPaths.push(...files.filter((f) => f !== '.'));
+      addPaths.push(...files.filter((f) => f !== '.').map(abs));
       plan.worktree = true;
       if (!opts.some((o) => /^(-u|--update)$/.test(o))) plan.untrackedFiles = true;
     }
@@ -204,8 +213,8 @@ export function commitPlan(command) {
       }
       if (bare.length) {
         plan.worktree = true;
-        addPaths.push(...bare);
-        plan.commitPaths = bare;
+        addPaths.push(...bare.map(abs));
+        plan.commitPaths = bare.map(abs);
         plan.only = !opts.some((o) => o === '--include' || /^-[a-zA-Z]*i[a-zA-Z]*$/.test(o));
       }
     }

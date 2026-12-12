@@ -84,6 +84,18 @@ test('hook: a here-string, an arithmetic shift or an unfinished here-document ne
   }
 });
 
+test('hook: the folder the commit runs in — cd, git -C; commit -e takes no value', () => {
+  const dir = tempRepo({ 'README.md': '# app\n', 'sub/a.js': 'a\n' });
+  try {
+    writeFiles(dir, { 'sub/k.env': `KEY=${AWS}\n` });
+    assert.equal(hook(dir, 'cd sub && git add k.env && git commit -m x').code, 2);
+    assert.equal(hook(dir, 'git -C sub add k.env && git -C sub commit -m x').code, 2);
+    assert.deepEqual(commitPlan('git commit -e -m x').paths, [], '-e is --edit');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('hook: out of scope, configurable, and fails open', () => {
   const dir = tempRepo({ 'README.md': '# app\n' });
   try {

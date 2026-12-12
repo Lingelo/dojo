@@ -172,8 +172,9 @@ Before a `git commit` Claude runs, the hook reads what it is about to record —
 staged in an earlier call included), plus what a `git add` or `git rm` in the same command or `commit -a`
 brings in, simulated in a copy of the index (the real one is never touched); `git commit <paths>`
 records those paths alone, as git does (only when each path exists — a word that names nothing never
-narrows what is read). Paths are read from the folder Claude runs the command in, after any `cd` it
-makes first — and looks
+narrows what is read; a `git rm` or `git mv` under those paths is included). Paths are read from the
+folder each command runs in — `cd`, `pushd`, subshells, `git -C`, a commit run in another repository —
+and looks
 for the moves that make a check pass by lowering it. A command that **rewrites** an analysed file and
 commits it in the same call (`sed -i … tests/a.test.js && git commit -am wip`) cannot be read before it
 runs: it is stopped with a request to commit apart.
@@ -246,8 +247,10 @@ and asks you first (above).
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
 - **The command reader is not a shell.** It reads quotes, here-documents and here-strings, comments,
-  `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`; a here-document with no
-  closing line is read as commands (closed, not open). It does not see a here-document piped into an
+  `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
+  runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
+  closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the
+  reader cannot pair — the contract gate may then stop a command that only quotes a contract path. It does not see a here-document piped into an
   interpreter (`cat <<EOF | python3`), Node reached through `$NODE` or `npx node`, nor what a patch
   (`git apply`) changes. An inline script that writes any file and merely names a contract file is
   stopped (a false positive: use the Edit tool).

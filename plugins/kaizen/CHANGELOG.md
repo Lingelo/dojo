@@ -73,6 +73,12 @@ Two gates against the agent grading its own work
 - Third review: `git commit <paths>` narrows the commit only when every path exists (an odd `"` in a
   `$(cat <<'EOF' …)` message no longer hides a staged test deletion); `cd sub && git add …` before a
   commit is followed.
+- Final review: `shell.mjs` `folders` / `bashWritesIn` give each command its folder (`cd`, `pushd`/`popd`,
+  scoped to their subshell, `git -C`) to the contract, weakening and secret gates — `cd tasks && sed -i …
+  todo.md`, `cd .kaizen && echo … > config.json`, `git -C sub commit`, `cd sub && git add k.env` (secret
+  gate) are now read, a commit run in another repository is checked there. `git rm` and `git mv` before a
+  `git commit <paths>` are simulated (a renamed test passes, a removed one stops). `git commit -e` takes
+  no value. The contract gate skips, before any import, Bash commands that cannot write a file.
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,
