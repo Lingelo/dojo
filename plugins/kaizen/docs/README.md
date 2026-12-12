@@ -25,6 +25,7 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 | Tune Kaizen for my project | [Configuration](reference/configuration.md) |
 | Get unstuck | [Troubleshooting](troubleshooting.md) |
 | Compare Kaizen with other AI SDLCs | [Positioning](positioning.md) |
+| Run agents unattended, with hidden scenarios and a separate evaluator | [Kaizen inside a software factory](concepts/factory.md) |
 
 ## Guides
 
@@ -40,6 +41,8 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 - [Gates and hooks](concepts/gates.md) — quality gate, review before push, secrets, model hooks, doctor
 - [Learnings](concepts/learnings.md) — the format, the durability test, how they come back
 - [Metrics](concepts/metrics.md) — every number and how it is computed
+- [Kaizen inside a software factory](concepts/factory.md) — unattended agents, one lead, hidden scenarios,
+  a separate evaluator: where Kaizen stops and what goes around it
 
 ## Reference
 

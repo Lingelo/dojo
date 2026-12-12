@@ -478,4 +478,59 @@ written.push(
   }),
 );
 
+// ---------------------------------------------------------------------------------------------------
+// 8. Kaizen inside a software factory
+// ---------------------------------------------------------------------------------------------------
+written.push(
+  diagram('factory', 1100, 660, 'Kaizen inside a software factory', 'Kaizen holds the generator to its method up to a looks-ready PR; the factory judges the product with scenarios the generator never sees.', (d) => {
+    d.box('you', 36, 86, 200, 62, 'outside', 'you', 'the intent, the approved\nscenarios, the merge order');
+    d.box('lead', 300, 86, 230, 62, 'plain', 'the lead (one agent)', 'splits the work, writes the\nprompts, proposes the merge');
+    d.box('scen', 830, 86, 234, 62, 'state', 'hidden scenarios', 'user stories in plain language,\noutside the repository', { round: 10 });
+    d.arrow(['you.r', 'lead.l'], { tone: 'accent', label: 'intent' });
+    d.arrow(['lead.r', 'scen.l'], { dashed: true, label: 'proposes them · you approve' });
+
+    d.region(28, 176, 520, 318, 'Kaizen — up to a looks-ready PR');
+    d.box('gen', 44, 206, 488, 58, 'agent', 'generator — Claude Code in a worktree', 'agent-skills’ method: spec → plan → build test-first → review');
+    d.box('gates', 44, 292, 488, 58, 'gate', 'Kaizen’s gates (hooks)', 'no end of turn on red checks · frozen contract · no weakened test\nno secret committed · no push without a review');
+    d.arrow(['gates.t@0.2', [d.pt('gates.t@0.2')[0], 264]], { tone: 'bad', dashed: true });
+    d.arrow(['gates.t@0.5', [d.pt('gates.t@0.5')[0], 264]], { tone: 'bad', dashed: true });
+    d.arrow(['gates.t@0.8', [d.pt('gates.t@0.8')[0], 264]], { tone: 'bad', dashed: true });
+    d.arrow(['lead.b', [415, 206]], { tone: 'accent', label: 'one batch, one prompt', anchor: 'start', dx: 8, dy: -10 });
+    d.box('pr', 44, 378, 230, 58, 'artifact', 'pull request', 'CI green required');
+    d.box('watch', 302, 378, 230, 58, 'skill', '/kaizen:watch', 'PR driven to “looks ready”');
+    d.arrow(['gates.b@0.235', 'pr.t'], { tone: 'accent' });
+    d.arrow(['pr.r', 'watch.l'], { tone: 'accent' });
+    d.text(44, 470, 'Sees the code. Never the scenarios, nor the evaluator’s reports.', 'small');
+
+    d.region(572, 176, 500, 318, 'The factory — out of the generator’s reach');
+    d.box('prev', 588, 206, 196, 62, 'artifact', 'preview', 'the PR’s build, served\nwith production data');
+    d.box('eval', 836, 206, 220, 76, 'agent', 'evaluator', 'a separate session: sees the\nproduct and the scenarios,\nnever the code');
+    d.box('report', 836, 306, 220, 82, 'state', 'report', 'verdict per scenario and a\nsatisfaction score, against the\nreference: the live site', { round: 10 });
+    d.box('decide', 588, 306, 220, 82, 'plain', 'decision', 'mergeable only if the score\nrises and no satisfied\nscenario regresses');
+    d.box('merge', 588, 414, 220, 58, 'outside', 'you merge', 'on your order, never Kaizen');
+    d.box('ref', 836, 414, 220, 58, 'state', 'new reference', 'the published product', { round: 10 });
+    d.arrow(['watch.r', [554, 407], [554, 237], 'prev.l'], { tone: 'accent' });
+    d.arrow(['scen.b', [946, 206]], { tone: 'blue', label: 'read', anchor: 'start', dx: 8, dy: -10 });
+    d.arrow(['prev.r', [836, 237]], { tone: 'accent', label: 'plays', dy: -10 });
+    d.arrow(['eval.b', 'report.t'], { tone: 'blue' });
+    d.arrow(['report.l', 'decide.r'], { tone: 'blue' });
+    d.arrow(['decide.b', 'merge.t'], { tone: 'ok' });
+    d.arrow(['merge.r', 'ref.l'], { tone: 'ok' });
+
+    d.box('defects', 300, 522, 500, 52, 'state', 'defect report', 'what is still wrong, as a user would live it — never the scenarios', { round: 10 });
+    d.arrow(['ref.b', [946, 548], 'defects.r'], { tone: 'blue', label: 'what is left', at: 1, lx: 956, ly: 512, anchor: 'start' });
+    d.arrow(['defects.l', [14, 548], [14, 235], 'gen.l'], { tone: 'blue', dashed: true, label: 'next batch, through the lead', at: 0 });
+    d.text(36, 602, 'A loop script chains generation, CI, preview, evaluation and decision, and keeps the log. The lead decides what to propose; you decide the merge.', 'small');
+    d.legend(36, 636, [
+      ['outside', 'you'],
+      ['plain', 'lead, decision'],
+      ['agent', 'Claude Code session'],
+      ['gate', 'Kaizen gates'],
+      ['skill', 'Kaizen skill'],
+      ['artifact', 'PR, preview'],
+      ['state', 'scenarios, reports'],
+    ]);
+  }),
+);
+
 for (const n of written) process.stdout.write(`docs/media/diagrams/${n}.svg\n`);

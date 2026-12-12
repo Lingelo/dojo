@@ -49,8 +49,8 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
   watching production belong to your tools.
 - **Guard rails against forgetfulness, not against a malicious agent.** An intermediate script is
   enough to bypass a hook. The frozen contract and no weakening keep the agent from quietly moving the
-  goalposts it can see; acceptance scenarios it cannot see, run by someone else, belong to the factory
-  around Kaizen. `kaizen weakening scan` in CI closes part of the gap.
+  goalposts it can see; acceptance scenarios it cannot see, run by someone else, belong to the
+  [factory around Kaizen](concepts/factory.md). `kaizen weakening scan` in CI closes part of the gap.
 - **Gates in Claude Code only.** Other agents get agent-skills' skills and the learnings as Markdown; the quality gate, the review record and the read-back need Claude Code's hooks.
 - **Two sources.** agent-skills is maintained upstream; dojo syncs it by pull request, reviewed before
   it reaches users.
