@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { applyEdit, bashWrites, contractChange, contractOf, phaseForCommand, phaseOf, setPhase } from '../scripts/contract.mjs';
+import { applyEdit, bashWrites, callsGateState, contractChange, contractOf, phaseForCommand, phaseOf, setPhase } from '../scripts/contract.mjs';
 import { DEFAULT_CONFIG, loadConfig } from '../scripts/lib.mjs';
 import { PLUGIN, POST_EDIT, cleanup, hook, tempRepo, writeFiles } from './helpers.mjs';
 
@@ -159,6 +159,28 @@ test('review findings: here-documents, shells, git -C, >|, r+ and perl -M are re
   assert.deepEqual(writes("cat <<'EOF' > /tmp/notes.md\nSPEC.md > x\nEOF"), [], 'a here-document body is data');
 });
 
+test('second review: here-strings, arithmetic, unterminated here-documents, shell grammar, comments', () => {
+  const isContract = (p) => /(^|\/)(SPEC\.md|CONSTRAINTS\.md|tasks\/todo\.md)$/.test(p);
+  const writes = (c) => bashWrites(c, isContract).map((w) => w.path);
+  assert.deepEqual(writes('read -r v <<< "$x"\nrm SPEC.md'), ['SPEC.md'], 'a here-string is no here-document');
+  assert.deepEqual(writes('n=$((1<<3))\nrm SPEC.md'), ['SPEC.md'], 'a shift is no here-document');
+  assert.deepEqual(writes('cat <<EOF\nno delimiter\nrm SPEC.md'), ['SPEC.md'], 'no delimiter line: the lines stay commands');
+  assert.deepEqual(writes('if true; then rm SPEC.md; fi'), ['SPEC.md']);
+  assert.deepEqual(writes('(rm SPEC.md)'), ['SPEC.md']);
+  assert.deepEqual(writes('true && { rm SPEC.md; }'), ['SPEC.md']);
+  assert.deepEqual(writes("timeout 30 sed -i '/x/d' CONSTRAINTS.md"), ['CONSTRAINTS.md']);
+  assert.deepEqual(writes('sudo -u me rm SPEC.md'), ['SPEC.md']);
+  assert.deepEqual(writes("# don't\nrm SPEC.md"), ['SPEC.md'], 'an apostrophe in a comment');
+  assert.deepEqual(writes('rsync -a src/ dst/ --exclude SPEC.md'), []);
+  assert.deepEqual(writes('git restore --staged SPEC.md'), [], 'the index only');
+  assert.deepEqual(writes('git restore --staged --worktree SPEC.md'), ['SPEC.md']);
+});
+
+test('second review: the gates\' private state, read command by command', () => {
+  for (const c of ['if true; then node "$K" contract open; fi', '(node "$K" contract open)', 'node --eval="m.setPhase(1)"', "node - <<'EOF'\nsetPhase()\nEOF"]) assert.equal(callsGateState(c), true, c);
+  for (const c of ["node tool.mjs <<'EOF'\nsetPhase is a word here\nEOF", 'node other-tool.mjs contract open', 'git commit -m "node $K contract open"', 'grep -rn setPhase scripts']) assert.equal(callsGateState(c), false, c);
+});
+
 test('review findings: task acceptance headers in their other spellings', () => {
   const a = '## Task 1: X\n\n**Acceptance criteria**:\n- [ ] One\n\n**Verification:**\n- [ ] `npm test`\n';
   const b = '## Task 1: X\n\n### Acceptance criteria\n- [ ] One\n\n### Verification\n- [ ] `npm test`\n';
@@ -310,6 +332,36 @@ test('hook: loosening a gate in .kaizen/config.json or config.local.json is the 
     assert.equal(write('config.json', '{ "verify": ', 'S4').code, 2, 'unreadable configuration turns every gate off');
     assert.equal(write('config.json', JSON.stringify({ verify: { test: 'npm test' }, contract: { frozen: ['tests/acceptance/**'] } }), 'S5').code, 0, 'tightening and other keys are free');
     assert.equal(bash(dir, 'echo {} > .kaizen/config.local.json', { session_id: 'S6' }).code, 2);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('second review: the commands the quality gate runs are compared as it runs them; the folder is protected too', () => {
+  const dir = kaizenRepo({ 'package.json': JSON.stringify({ scripts: { test: 'vitest run', lint: 'eslint .' } }) });
+  let n = 0;
+  const write = (content) => hook(GATE, { cwd: dir, session_id: `C${n++}`, tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', 'config.json'), content } });
+  try {
+    for (const cfg of [{ verify: { test: 'true' } }, { verify: { test: '' } }, { verify: { lint: false } }, { gate: { targeted: { test: 'true' } } }, { gate: { budget_seconds: 1 } }, { gate: { timeout_seconds: 1 } }, { gate: { max_age_hours: 0 } }]) {
+      const r = write(JSON.stringify(cfg));
+      assert.equal(r.code, 2, JSON.stringify(cfg));
+    }
+    assert.equal(write(JSON.stringify({ verify: { typecheck: 'tsc --noEmit' }, gate: { budget_seconds: 1200 } })).code, 0, 'a check added, a budget raised');
+    assert.equal(write('null').code, 0, 'null reads as the defaults, as loadConfig reads it');
+    for (const c of ['rm -rf .kaizen', 'mv .kaizen /tmp/kaizen-away', 'rm -r .kaizen/']) assert.equal(bash(dir, c, { session_id: `B${n++}` }).code, 2, c);
+    assert.equal(bash(dir, 'rm -rf .kaizen/state/cache', { session_id: `B${n++}` }).code, 0, 'not the configuration');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('second review: /kaizen:constraints opens CONSTRAINTS.md, not the spec nor the tasks', () => {
+  const dir = kaizenRepo();
+  try {
+    expand(dir, 'kaizen:constraints');
+    assert.equal(edit(dir, 'CONSTRAINTS.md', '≥ 80%', '≥ 85%').code, 0);
+    assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x').code, 2);
+    assert.equal(bash(dir, 'rm tasks/todo.md').code, 2);
   } finally {
     cleanup(dir);
   }

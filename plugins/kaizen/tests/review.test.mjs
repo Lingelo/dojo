@@ -206,6 +206,11 @@ test('the frozen contract and no-weakening state is protected too: Claude cannot
     'node x.mjs && grep -n setPhase scripts/contract.mjs',
     "git commit -F - <<'EOF'\nfix: node \"$K\" contract open is refused\nEOF",
   ]) assert.equal(prePush(dir, c).status, 0, c);
+  // Every Bash command goes through this hook: a long one is read in linear time.
+  const long = `cat > notes.md <<'EOF'\n${'node runs the contract checks; '.repeat(800)}\nEOF`;
+  const t0 = Date.now();
+  assert.equal(prePush(dir, long).status, 0);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms for ${long.length} characters`);
   cleanup(dir);
 });
 

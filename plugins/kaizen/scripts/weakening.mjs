@@ -193,8 +193,11 @@ export function collectChanges(root, { staged = false, worktree = false, untrack
 // The changes `git commit` will record, as parsed files: the index as it is (deletions staged in an
 // earlier call included), plus what the same command adds first (`plan`: secrets.mjs commitPlan) and
 // `plan.removed` (a `git rm` before the commit). Simulated in a copy of the index (GIT_INDEX_FILE): the
-// real one is never touched.
-export function commitChanges(root, plan = {}) {
+// real one is never touched. Paths the command names are relative to `cwd` (where Claude runs it);
+// `plan.removed` is relative to the root. Paths given to `commit` without -i (`plan.only`) commit those
+// paths alone, from HEAD — as git does. Should git fail on the copy (an unusual index format), nothing
+// is read and the commit passes: a broken gate never blocks.
+export function commitChanges(root, plan = {}, cwd = root) {
   const where = git(root, ['rev-parse', '--git-path', 'index'], { allowFail: true });
   if (!where) return collectChanges(root, { staged: true });
   const real = resolve(root, where);
@@ -204,12 +207,18 @@ export function commitChanges(root, plan = {}) {
     if (existsSync(real)) copyFileSync(real, index);
     const env = { GIT_INDEX_FILE: index };
     const paths = plan.paths || [];
-    if (plan.worktree) {
-      const mode = plan.untrackedFiles ? '-A' : '-u';
-      if (paths.length) for (const p of paths) git(root, ['add', mode, '--', p], { allowFail: true, env });
-      else git(root, ['add', mode], { allowFail: true, env });
+    if (plan.only && plan.commitPaths?.length) {
+      const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
+      git(root, hasHead ? ['read-tree', 'HEAD'] : ['read-tree', '--empty'], { allowFail: true, env });
+      for (const p of plan.commitPaths) git(cwd, ['add', '-A', '--', p], { allowFail: true, env });
+    } else {
+      if (plan.worktree) {
+        const mode = plan.untrackedFiles ? '-A' : '-u';
+        if (paths.length) for (const p of paths) git(cwd, ['add', mode, '--', p], { allowFail: true, env });
+        else git(root, ['add', mode], { allowFail: true, env });
+      }
+      if (plan.removed?.length) git(root, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...plan.removed], { allowFail: true, env });
     }
-    if (plan.removed?.length) git(root, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...plan.removed], { allowFail: true, env });
     const out = git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', '--cached'], { allowFail: true, env }) || '';
     return parseDiff(out);
   } finally {

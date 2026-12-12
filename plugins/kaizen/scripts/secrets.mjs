@@ -7,7 +7,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, globToRegex } from './lib.mjs';
-import { withoutHeredocs } from './contract.mjs';
+import { gitCall, shellCommands } from './shell.mjs';
 
 export const SECRET_PATTERNS = [
   // AI / ML (Anthropic before OpenAI: both start with sk-)
@@ -161,33 +161,19 @@ export function scan(root, { staged = false, worktree = false, untrackedFiles = 
   });
 }
 
-// Strips quoted strings (commit messages may contain anything) and splits on shell separators.
-function segments(command) {
-  return command
-    .replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, '""')
-    .split(/&&|\|\||[;|\n]/)
-    .map((s) => s.trim().split(/\s+/).filter(Boolean));
-}
-
-// git [-C dir] [-c k=v] <sub> args… → { sub, args } or null.
-function gitCall(tokens) {
-  const i = tokens.findIndex((t) => t === 'git' || t.endsWith('/git'));
-  if (i < 0) return null;
-  let j = i + 1;
-  while (j < tokens.length && /^-[cC]$/.test(tokens[j])) j += 2;
-  while (j < tokens.length && tokens[j].startsWith('-')) j++;
-  return j < tokens.length ? { sub: tokens[j], args: tokens.slice(j + 1) } : null;
-}
+// Options of `git commit` whose value is the next word (a message, a file, an author…).
+const COMMIT_VALUE = /^-[a-zA-Z]*[mFCcte]$|^--(message|file|author|date|fixup|squash|reuse-message|reedit-message|template|trailer|cleanup|pathspec-from-file)$/;
 
 // What a Bash command is about to commit, so the hook scans before it happens:
-// `git add …` earlier in the same command, `commit -a`, or paths passed to commit.
+// `git add …` earlier in the same command, `commit -a`, or paths passed to commit. Read with shell.mjs:
+// quotes, here-documents (a message given with `-F - <<EOF` is data), `cd x && git …`, `sudo git`.
+// Paths given to `commit` without `-i` commit those paths only (git's --only): `only`, `commitPaths`.
 export function commitPlan(command) {
   const plan = { commit: false, noVerify: false, staged: true, worktree: false, untrackedFiles: false, paths: [] };
   const addPaths = [];
   let addAll = false;
-  // A here-document's body (a commit message given with -F -) is data, not commands.
-  for (const tokens of segments(withoutHeredocs(String(command || '')))) {
-    const call = gitCall(tokens);
+  for (const { words } of shellCommands(String(command || ''))) {
+    const call = gitCall(words);
     if (!call) continue;
     if (call.sub === 'add' && !plan.commit) {
       const opts = call.args.filter((a) => a.startsWith('-'));
@@ -199,18 +185,27 @@ export function commitPlan(command) {
     }
     if (call.sub === 'commit') {
       plan.commit = true;
-      const opts = call.args.filter((a) => a.startsWith('-') && a !== '--');
+      // Option values (a message may contain anything) are not options nor paths.
+      const dd = call.args.indexOf('--');
+      const head = dd >= 0 ? call.args.slice(0, dd) : call.args;
+      const opts = [];
+      const bare = dd >= 0 ? call.args.slice(dd + 1) : [];
+      for (let k = 0; k < head.length; k++) {
+        if (head[k].startsWith('-')) {
+          opts.push(head[k]);
+          if (COMMIT_VALUE.test(head[k])) k++;
+        } else if (dd < 0) bare.push(head[k]);
+      }
       if (opts.some((o) => o === '--no-verify' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(o))) plan.noVerify = true;
       if (opts.some((o) => o === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(o))) {
         plan.worktree = true;
         addAll = true;
       }
-      // Pathspecs after `--`, or bare arguments that are not option values (messages were stripped).
-      const dd = call.args.indexOf('--');
-      const bare = dd >= 0 ? call.args.slice(dd + 1) : call.args.filter((a, k) => !a.startsWith('-') && a !== '""' && !/^-[a-zA-Z]*[mFCcte]$|^--(message|file|author|date|fixup|squash|reuse-message|reedit-message|template|trailer)$/.test(call.args[k - 1] || ''));
       if (bare.length) {
         plan.worktree = true;
         addPaths.push(...bare);
+        plan.commitPaths = bare;
+        plan.only = !opts.some((o) => o === '--include' || /^-[a-zA-Z]*i[a-zA-Z]*$/.test(o));
       }
     }
   }

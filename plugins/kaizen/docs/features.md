@@ -63,7 +63,8 @@ What the work is graded on does not move while it is built. An edit that removes
 criterion of the spec (`SPEC.md`, `SPEC-<change>.md`, `spec/`), an acceptance criterion of `tasks/`, or
 changes `CONSTRAINTS.md` (its `Measured` section aside), is stopped once: Claude asks you; the same change
 retried reaches Claude Code's prompt, where only you let it through. Ticking boxes, adding criteria and
-reading are free. Open while you are in `/kaizen:spec`, `/kaizen:plan` or `/kaizen:constraints`, frozen
+reading are free. Open while you are in `/kaizen:spec` or `/kaizen:plan` (`/kaizen:constraints` opens
+`CONSTRAINTS.md` only), frozen
 again by a build command or the first code edit; `node $K contract open` from a terminal for headless
 runs. More paths: `contract.frozen`. Off: `contract.enabled: false`. → [The frozen contract](concepts/gates.md#the-frozen-contract)
 

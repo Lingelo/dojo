@@ -26,14 +26,15 @@ const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
 // A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too. The cheap
-// test only says "maybe"; contract.mjs callsGateState reads the command one simple command at a time
-// (quotes, ${K}, here-documents, bash -c), so a commit message or a grep naming them is not a call.
-const CALLS = /\b(node|deno|bun)\b[\s\S]*((contract|weakening)-gate\.mjs|\bcontract\b[\s\S]*\bopen\b|\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b)/;
+// tests (independent, linear: this runs on every Bash command) only say "maybe"; shell.mjs
+// callsGateState reads the command one simple command at a time (quotes, ${K}, here-documents,
+// bash -c), so a commit message or a grep naming them is not a call.
 const isBash = !input.tool_name || input.tool_name === 'Bash';
 const stateWrite = input.tool_name === 'Bash'
   ? TAMPER.test(command) && /\.kaizen|review-hooks\.mjs/.test(command)
   : /\.kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
-const maybeCall = input.tool_name === 'Bash' && CALLS.test(command);
+const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(command)
+  && (/-gate\.mjs/.test(command) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(command) || (/\bcontract\b/.test(command) && /\bopen\b/.test(command)));
 
 // The user's approval goes through Claude Code's own permission prompt ("ask"). In bypass-permissions
 // mode nothing guarantees that prompt is shown: refuse instead, the safe option stays open.
@@ -56,7 +57,7 @@ try {
   const root = repoRoot(input.cwd || process.cwd());
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const { logFriction } = await import('./lib.mjs');
-  const tamper = stateWrite || (maybeCall && (await import('./contract.mjs')).callsGateState(command));
+  const tamper = stateWrite || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
   if (tamper) {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(

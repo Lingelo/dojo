@@ -281,6 +281,24 @@ test('commit hook: a commit message in a here-document is a message, not command
   }
 });
 
+test('second review: paths from a subfolder, paths given to commit (--only), a block in braces', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'sub/tests/a.test.js': TESTS, 'sub/x.js': 'x\n', 'tests/b.test.js': TESTS });
+  try {
+    writeFiles(dir, { 'sub/tests/a.test.js': TESTS.replace("test('adds', ()", S("test('adds', ", NODESKIP, ', ()')) });
+    assert.equal(bash(dir, 'git add tests/a.test.js && git commit -m x', { cwd: join(dir, 'sub') }).code, 2, 'relative to the folder Claude runs in');
+    gitc(dir, ['checkout', '--', 'sub/tests/a.test.js'], ['rm', '-q', 'tests/b.test.js']);
+    writeFiles(dir, { 'sub/x.js': 'y\n' });
+    assert.equal(bash(dir, 'git commit -m x sub/x.js', { session_id: 'S2' }).code, 0, 'git commit <paths> records those paths only');
+    assert.equal(bash(dir, 'git commit -m x', { session_id: 'S3' }).code, 2, 'while a plain commit takes the staged deletion');
+    gitc(dir, ['reset', '-q', 'HEAD', '--', 'tests/b.test.js'], ['checkout', '--', 'tests/b.test.js']);
+    const r = bash(dir, S("true && { sed -i 's/test(/test", ".skip(/' tests/b.test.js; git commit -am wip; }"), { session_id: 'S4' });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /separate/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('commit hook: bypass mode refuses, configuration narrows or turns it off, outside Kaizen it is silent', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'legacy/old.test.js': "it('x', () => {});\n", 'tests/a.test.js': "it('a', () => {\n  expect(1).toBe(1);\n});\n" });
   try {

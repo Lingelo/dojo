@@ -61,6 +61,15 @@ Two gates against the agent grading its own work
 - `commitPlan` (secret and weakening gates) skips here-document bodies: a commit message given with
   `-F - <<EOF` that mentions `git commit -a` no longer widens what the commit is read as.
 - `metrics` friction: `weakening.separate` (asked to commit apart) and `contract.by_contract.config`.
+- Second review: the Bash reader moves to `scripts/shell.mjs`, shared by the four gates (`commitPlan`
+  included): a here-string (`<<<`) or `$((1<<3))` no longer swallows the following lines — which hid a
+  `git commit` from the secret gate —, a here-document without its closing line stays commands,
+  comments, `if/then`, `{ …; }`, subshells, `sudo -u`, `timeout N` are read, `rsync --exclude` and
+  `git restore --staged` are not writes. The configuration check compares the checks the quality gate
+  really runs (detected ones included), `gate.targeted`, lowered budgets and timeouts, and protects the
+  `.kaizen/` folder itself. The commit check reads paths from Claude's folder and `git commit <paths>`
+  as git does (those paths only). `/kaizen:constraints` opens `CONSTRAINTS.md` only. The state
+  protection's first filter is linear (a 25 KB command took 6.8 s).
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

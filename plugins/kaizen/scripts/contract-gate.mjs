@@ -34,7 +34,7 @@ try {
   const { existsSync } = await import('node:fs');
   const { isAbsolute, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
-  const { askUser, gateOffer, loadConfig, logFriction, mergeConfig, repoRelative, repoRoot } = await import('./lib.mjs');
+  const { askUser, gateOffer, loadConfig, logFriction, mergeConfig, repoRelative, repoRoot, verifyCommands } = await import('./lib.mjs');
   const { CONFIG_FILES, applyEdit, bashWrites, configLoosening, contractChange, contractKind, contractOf, phaseForCommand, phaseOf, setPhase } = await import('./contract.mjs');
   const cwd = input.cwd || process.cwd();
   const root = repoRoot(cwd);
@@ -71,7 +71,11 @@ try {
   };
 
   // --- Kaizen's configuration: whatever the phase, and with the contract off (it guards every gate). ---
-  const isConfig = (p) => CONFIG_FILES.includes(relOf(p) || '');
+  // The files, and the folders holding them (`rm -rf .kaizen` turns every gate off too).
+  const isConfig = (p) => {
+    const r = (relOf(p) || '').replace(/\/+$/, '');
+    return Boolean(r) && CONFIG_FILES.some((f) => f === r || f.startsWith(`${r}/`));
+  };
   let loosened = null;
   let configRel = null;
   if (tool === 'Bash') {
@@ -88,9 +92,13 @@ try {
         configRel = rel;
         const other = CONFIG_FILES.find((f) => f !== rel);
         try {
-          const parse = (t) => (t === null || !t.trim() ? {} : JSON.parse(t));
+          // As loadConfig reads it: an empty file or `null` is the defaults.
+          const parse = (t) => {
+            const v = t === null || !t.trim() ? null : JSON.parse(t);
+            return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+          };
           const next = { [rel]: parse(after), [other]: parse(read(other)) };
-          loosened = configLoosening(config, mergeConfig(next['.kaizen/config.json'], next['.kaizen/config.local.json']));
+          loosened = configLoosening(config, mergeConfig(next['.kaizen/config.json'], next['.kaizen/config.local.json']), (c) => verifyCommands(root, c).commands);
         } catch {
           loosened = ['the file would not be valid JSON — every Kaizen gate turns off with an unreadable configuration'];
         }
@@ -122,7 +130,14 @@ try {
 
   // --- The contract ------------------------------------------------------------------------------------
   if (config.contract.enabled === false) process.exit(0);
-  if (phaseOf(root, session).phase === 'open') process.exit(0);
+  const phase = phaseOf(root, session);
+  // /kaizen:constraints writes CONSTRAINTS.md: it opens that file, not the spec nor the tasks.
+  const constraintsOnly = phase.phase === 'open' && phase.scope === 'session' && /:constraints$/.test(phase.by || '');
+  if (phase.phase === 'open' && !constraintsOnly) process.exit(0);
+  const frozenKind = (r) => {
+    const k = contractKind(r, config);
+    return k && !(constraintsOnly && k === 'constraints') ? k : null;
+  };
   const WHAT = { spec: 'success criteria', tasks: 'acceptance criteria', constraints: 'quality bar', frozen: 'frozen file' };
 
   let rel = null;
@@ -131,7 +146,7 @@ try {
   if (tool === 'Bash') {
     const writes = bashWrites(command, (p) => {
       const r = relOf(p);
-      return Boolean(r && contractKind(r, config) && contractOf(r, read(r), config));
+      return Boolean(r && frozenKind(r) && contractOf(r, read(r), config));
     });
     if (!writes.length) process.exit(0);
     rel = relOf(writes[0].path);
@@ -140,7 +155,7 @@ try {
   } else {
     const file = String(input.tool_input?.file_path || '');
     rel = file && relOf(file);
-    if (!rel || !contractKind(rel, config)) process.exit(0);
+    if (!rel || !frozenKind(rel)) process.exit(0);
     const before = read(rel);
     const after = applyEdit(before, tool, input.tool_input);
     if (after === null) process.exit(0);

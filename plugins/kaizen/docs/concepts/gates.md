@@ -135,7 +135,8 @@ box, use the Edit tool.
 | Event | Contract |
 |---|---|
 | a session starts, or no command was typed | frozen |
-| you type `/kaizen:spec`, `/kaizen:plan` or `/kaizen:constraints` | open for this session |
+| you type `/kaizen:spec` or `/kaizen:plan` | open for this session |
+| you type `/kaizen:constraints` | `CONSTRAINTS.md` open for this session (the spec and the tasks stay frozen) |
 | you type a build, test or review command: `/kaizen:build`, `build-fork`, `test`, `code-simplify`, `webperf`, `a11y`, `debug`, `watch`, `learn`, `metrics`, `review`, `security`, `ship` | frozen (and an opening from a terminal is closed too) |
 | the session edits a code file (the build started in plain words) | frozen — except after `/kaizen:constraints`, which installs the tools that enforce the bar (scripts, CI, configuration) while it writes `CONSTRAINTS.md` |
 | you run `node $K contract open` in a terminal | open for every session, until a session edits code, types a build command, or `contract close` |
@@ -149,11 +150,14 @@ state protection. `node $K contract status` shows what is frozen and whether it 
 **Kaizen's own configuration is yours too.** Whatever the phase — and even with the contract off — an
 edit of `.kaizen/config.json` or `config.local.json` that **loosens a gate** gets the same stop-then-ask:
 a gate turned off (`gate.enabled`, `review.require_before_push`, `secrets.scan`, `contract.enabled`,
-`weakening.enabled`), `gate.max_blocks` lowered, `review.max_unreviewed_lines` raised, a path added to
+`weakening.enabled`), `gate.max_blocks`, `timeout_seconds`, `budget_seconds` or `max_age_hours` lowered,
+a `gate.targeted` command added or changed, `review.max_unreviewed_lines` raised, a path added to
 `secrets.ignore` or `weakening.ignore`, a glob removed from `contract.frozen`, `weakening.tests` or
-`weakening.ci`, a `verify` command changed or removed, or a file that would no longer be valid JSON (an
-unreadable configuration turns every gate off). Tightening and every other key are free. A Bash command
-writing either file is stopped: it cannot be checked key by key — use the Edit tool.
+`weakening.ci`, a check the quality gate runs changed or removed — compared as it runs them, detected
+commands included, so `"verify": { "test": "true" }` over a detected `npm test` counts — or a file that
+would no longer be valid JSON (an unreadable configuration turns every gate off). Tightening and every
+other key are free. A Bash command writing either file, or removing or moving `.kaizen/`, is stopped: it
+cannot be checked key by key — use the Edit tool.
 
 **What Claude is told.** The criteria the change removes (`-`) or adds (`+`), and what to do instead:
 make the code meet the criterion as written; if it cannot, keep the criterion and tell you why; if the
@@ -165,8 +169,9 @@ the conflict.
 `weakening-gate.mjs`, PreToolUse on `Bash` (before `git commit`) and Stop.
 
 Before a `git commit` Claude runs, the hook reads what it is about to record — the index (a deletion
-staged in an earlier call included), plus what a `git add` or `git rm` in the same command, `commit -a`
-or commit paths bring in, simulated in a copy of the index (the real one is never touched) — and looks
+staged in an earlier call included), plus what a `git add` or `git rm` in the same command or `commit -a`
+brings in, simulated in a copy of the index (the real one is never touched); `git commit <paths>`
+records those paths alone, as git does. Paths are read from the folder Claude runs the command in — and looks
 for the moves that make a check pass by lowering it. A command that **rewrites** an analysed file and
 commits it in the same call (`sed -i … tests/a.test.js && git commit -am wip`) cannot be read before it
 runs: it is stopped with a request to commit apart.
@@ -238,6 +243,12 @@ and asks you first (above).
 - **The phase depends on the commands you type.** Whether UserPromptExpansion fires for a slash command
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
+- **The command reader is not a shell.** It reads quotes, here-documents and here-strings, comments,
+  `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`; a here-document with no
+  closing line is read as commands (closed, not open). It does not see a here-document piped into an
+  interpreter (`cat <<EOF | python3`), Node reached through `$NODE` or `npx node`, nor what a patch
+  (`git apply`) changes. An inline script that writes any file and merely names a contract file is
+  stopped (a false positive: use the Edit tool).
 - **The end-of-turn check sees the files edited with Write/Edit.** A file changed by a Bash command is
   not in the session's list: only the commit check (and CI) sees it.
 - **A parametrized refactor hides a loss.** When a file gains a parametrization, its counts are not

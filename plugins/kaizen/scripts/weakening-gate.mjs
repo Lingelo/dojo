@@ -69,21 +69,22 @@ try {
   }
 
   const { commitPlan } = await import('./secrets.mjs');
-  const { commandWrites, gitCall, shellCommands } = await import('./contract.mjs');
+  const { commandWrites, gitCall, shellCommands } = await import('./shell.mjs');
   const { isAbsolute, relative, resolve } = await import('node:path');
   const plan = commitPlan(command);
   if (!plan.commit) process.exit(0);
   // What the same command does to the repository before the commit: a `git rm` is simulated; any other
   // write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
   const cmds = shellCommands(command);
-  const at = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
+  const found = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
+  const at = found < 0 ? cmds.length : found; // the commit not located: every command may come first
   const relOf = (p) => {
     const rel = relative(root, resolve(cwd, p)).split('\\').join('/');
     return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
   };
   const removed = [];
   const unread = [];
-  for (const c of cmds.slice(0, Math.max(at, 0))) {
+  for (const c of cmds.slice(0, at)) {
     for (const w of commandWrites(c, (p) => Boolean(relOf(p)))) {
       const rel = relOf(w.path);
       if (w.how === 'git rm') removed.push(rel);
@@ -100,7 +101,7 @@ try {
     );
     process.exit(2);
   }
-  const findings = findWeakening(commitChanges(root, { ...plan, removed }), config);
+  const findings = findWeakening(commitChanges(root, { ...plan, removed }, cwd), config);
   if (!findings.length) process.exit(0);
 
   const key = `weakening:${session}:${fingerprint(findings)}`;
