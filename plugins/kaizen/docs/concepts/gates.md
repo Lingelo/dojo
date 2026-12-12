@@ -71,7 +71,8 @@ The verdict comes from the text: a non-empty **Critical** section or a `Critical
 - published no code, let through: a dry run (`-n`, `--dry-run`), a deletion (`--delete`/`-d`, or
   `origin :a :b` when every refspec deletes), the tags alone (`--tags` with no refspec). A branch next
   to them publishes code (`git push origin main --tags`, `git push origin :old main` are stopped), and
-  so does one real push among several (`git push --tags && git push`).
+  so does one real push among several (`git push --tags && git push`). Through `xargs`, which adds
+  refspecs from its input, only a dry run or `--delete` passes.
 
 Not seen (limits below): a push run by a script (`./release.sh`, `npm run deploy`), a shell alias or
 function (`gp`), a git alias (`git p` with `alias.p = push`), a command built at run time

@@ -173,6 +173,7 @@ test('the push is a real git command: messages and text are not pushes, shells a
       'git.exe push',
       'Git.exe push',
       'x="$(bash <<\'EOF\'\ngit push\nEOF\n)"',
+      'echo `bash <<EOF\ngit push\nEOF\n`',
       'env -u FOO git push',
       'nice -n 10 git push',
       'echo origin | xargs -I {} git push {}',
@@ -184,8 +185,9 @@ test('the push is a real git command: messages and text are not pushes, shells a
     for (const c of ['bash -c "git push origin --delete feat/old"', 'git push --tags', 'git push origin :feat/old']) assert.ok(!stopped(prePush(dir, c)), c);
     assert.ok(stopped(prePush(dir, 'git push --tags && git push')), 'one real push among them is enough');
     // A branch pushed with the tags, or next to a deletion, publishes code.
-    for (const c of ['git push origin main --tags', 'git push origin :feat/old feat/x', 'git push --tags origin HEAD']) assert.ok(stopped(prePush(dir, c)), c);
-    for (const c of ['git push origin --delete a b', 'git push origin :a :b', 'git push -o ci.skip origin --tags']) assert.ok(!stopped(prePush(dir, c)), c);
+    // xargs adds refspecs from its input: only a deletion or a dry run is known to publish nothing.
+    for (const c of ['git push origin main --tags', 'git push origin :feat/old feat/x', 'git push --tags origin HEAD', 'echo main | xargs git push origin --tags', 'echo main | xargs git push origin :old']) assert.ok(stopped(prePush(dir, c)), c);
+    for (const c of ['git push origin --delete a b', 'git push origin :a :b', 'git push -o ci.skip origin --tags', 'echo old | xargs git push origin --delete']) assert.ok(!stopped(prePush(dir, c)), c);
   } finally {
     cleanup(dir);
   }

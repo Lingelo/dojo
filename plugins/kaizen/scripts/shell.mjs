@@ -421,17 +421,19 @@ export function gitPushes(command, depth = 0) {
       continue;
     }
     const call = gitCall(c.words);
-    if (call?.sub === 'push') found.push({ args: call.args });
+    // Through xargs, more refspecs come from its input (`open`): the command line does not list them all.
+    if (call?.sub === 'push') found.push({ args: call.args, open: c.words.slice(0, c.words.length - args.length - 1).includes('xargs') });
   }
   return found;
 }
 
 // A push that publishes no code: a dry run, the deletion of remote branches (`--delete`/`-d` delete every
 // ref named; `origin :a :b` when every refspec is a deletion), or the tags alone (`--tags` with no
-// refspec — `git push origin main --tags` pushes main too).
+// refspec — `git push origin main --tags` pushes main too). Through xargs (`open`), only the first two.
 const PUSH_VALUE = /^(-o|--push-option|--receive-pack|--exec|--repo)$/;
-export function publishesNoCode({ args }) {
+export function publishesNoCode({ args, open = false }) {
   if (args.some((a) => /^(--delete|-d|--dry-run|-n)$/.test(a))) return true;
+  if (open) return false;
   const refspecs = args.filter((a, j) => !a.startsWith('-') && !(j > 0 && PUSH_VALUE.test(args[j - 1]))).slice(1);
   if (args.includes('--tags') && !refspecs.length) return true;
   return refspecs.length > 0 && refspecs.every((r) => /^\+?:[^:]/.test(r));

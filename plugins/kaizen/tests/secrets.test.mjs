@@ -47,6 +47,7 @@ test('commitPlan: what the command is about to commit', () => {
   assert.equal(commitPlan('git commit -nm "x"').noVerify, true);
   assert.equal(commitPlan('git commit --no-verify -m x').noVerify, true);
   assert.equal(commitPlan("git commit -m \"$(cat <<'EOF'\nfix: it's refused\n\n`git commit --no-verify` skips hooks.\nEOF\n)\"").noVerify, false, 'a message naming --no-verify');
+  assert.equal(commitPlan("git commit -m \"$(cat <<'EOF'\nfix: don't\n\nRun `git rm tests/a.test.js` later.\nEOF\n)\"").removed, undefined, 'a message naming git rm removes nothing (weakening simulation)');
   const add = commitPlan('git add src/a.js src/b.js && git commit -m "x"');
   assert.deepEqual([add.worktree, add.untrackedFiles, add.paths], [true, true, ['src/a.js', 'src/b.js']]);
   assert.deepEqual(commitPlan('git add -A; git commit -m x').paths, []);
