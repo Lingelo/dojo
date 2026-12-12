@@ -22,8 +22,12 @@ const filePath = String(input.tool_input?.file_path || input.tool_input?.noteboo
 // Cheap filters before any import: this hook sees every Bash command and every write.
 // A push only says "maybe" here: shell.mjs gitPushes reads the command as commands (a commit message or an
 // echo naming `git push` is not a push; `bash -c "git push"`, `eval`, `(git push)`, `env X=1 git push` are).
+// Quotes and backslashes dropped first (linear): `git pu''sh` and `g\it push` are pushes too.
 const PUSH = /\bpush\b/;
-const maybePush = (c) => PUSH.test(c) && c.includes('git');
+const maybePush = (c) => {
+  const flat = c.replace(/['"\\]/g, '');
+  return PUSH.test(flat) && /git/i.test(flat);
+};
 const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.

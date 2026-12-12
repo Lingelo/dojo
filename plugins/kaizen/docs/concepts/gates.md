@@ -58,19 +58,26 @@ The verdict comes from the text: a non-empty **Critical** section or a `Critical
 **What counts as a push** is a `git` command whose subcommand is `push`, read by the shared Bash reader
 (`shell.mjs` `gitPushes`) — never the text of the command:
 
-- read: `git` by path (`/usr/bin/git`, `"C:\Program Files\Git\cmd\git.exe"`), its global options
-  (`-C dir`, `-c k=v`, `--no-pager`), `VAR=… git`, the prefixes `env`, `sudo`, `command`, `exec`,
-  `nohup`, `time`, `timeout`, `xargs`, the shell keywords (`if … then`, `{ …; }`), subshells `( … )`,
-  command substitutions (`$(…)`, backticks, also inside double quotes), `bash -c`/`sh -c` strings,
+- read: `git` by path or name (`/usr/bin/git`, `"C:\Program Files\Git\cmd\git.exe"`, `Git.exe`), its
+  global options (`-C dir`, `-c k=v`, `--no-pager`), `VAR=… git`, the prefixes `env` (`-u VAR`),
+  `sudo` (`-u me`), `command`, `exec`, `nohup`, `nice` (`-n 10`), `time`, `timeout`, `xargs`
+  (`-I {}`), the shell keywords (`if … then`, `{ …; }`), subshells `( … )`, command substitutions
+  (`$(…)`, backticks, also inside double quotes, sixteen levels deep), `bash -c`/`sh -c` strings,
   `eval`, and a here-document fed to a shell (`bash <<EOF`), read again inside, four levels deep;
-- not a push: a commit message (`-m "… git push …"`, a here-document given to `git commit -F -`), an
-  `echo`, a `grep`, `git log --grep "git push"`, `git stash push`, anything in single quotes;
-- published no code, let through: a push whose every `git push` deletes a branch (`--delete`, `-d`,
-  `origin :old`) or sends tags only (`--tags`). One real push among them is enough to stop the command.
+  quotes and backslashes are read as bash reads them (`git pu''sh` is a push);
+- not a push: a commit message (`-m "… git push …"`, a here-document given to `git commit -F -` or
+  inside `-m "$(cat <<'EOF' … EOF)"`, backticks and apostrophes in it included), an `echo`, a `grep`,
+  `git log --grep "git push"`, `git stash push`, anything in single quotes;
+- published no code, let through: a dry run (`-n`, `--dry-run`), a deletion (`--delete`/`-d`, or
+  `origin :a :b` when every refspec deletes), the tags alone (`--tags` with no refspec). A branch next
+  to them publishes code (`git push origin main --tags`, `git push origin :old main` are stopped), and
+  so does one real push among several (`git push --tags && git push`).
 
 Not seen (limits below): a push run by a script (`./release.sh`, `npm run deploy`), a shell alias or
 function (`gp`), a git alias (`git p` with `alias.p = push`), a command built at run time
-(`eval "$(echo git push)"`, `$CMD`), a script piped into a shell (`echo "git push" | sh`).
+(`eval "$(echo git push)"`, `$CMD`, `env -S "git push"`), a script piped into a shell
+(`echo "git push" | sh`), another shell (`pwsh -c`, `cmd //c`), substitutions nested more than sixteen
+deep.
 
 At a push (any spelling above, `HEAD:main`…), the PreToolUse hook decides, first match wins:
 
@@ -263,13 +270,15 @@ and asks you first (above).
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
 - **The push gate reads the command, not what it calls.** A push from a script (`./release.sh`,
-  `npm run deploy`), a shell alias or function, a git alias (`git p`), or a command assembled at run
-  time (`$CMD`, `eval "$(…)"`, `echo "git push" | sh`) is not seen. Same stance as above: it stops the
+  `npm run deploy`), a shell alias or function, a git alias (`git p`), a command assembled at run
+  time (`$CMD`, `eval "$(…)"`, `echo "git push" | sh`), PowerShell or `cmd` (`pwsh -c`, `cmd //c`), or
+  substitutions nested more than sixteen deep is not seen. Same stance as above: it stops the
   agent pushing without a review by habit, not an agent hiding its push; a branch protection rule
   requiring a review on the forge is the hard stop.
 - **The command reader is not a shell.** It reads quotes (inside double quotes a backslash only escapes
   `$`, `` ` ``, `"`, `\`, as in bash), command substitutions (`$(…)`, backticks, also inside double
-  quotes; nothing runs in single quotes), here-documents and here-strings, comments,
+  quotes, sixteen deep; nothing runs in single quotes; one never closed leaves the rest as data),
+  here-documents (also inside `"$(…)"`) and here-strings, comments,
   `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
   runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
   closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the

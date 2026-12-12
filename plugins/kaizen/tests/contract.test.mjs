@@ -157,6 +157,10 @@ test('review findings: here-documents, shells, git -C, >|, r+ and perl -M are re
   assert.deepEqual(writes("cat <<EOF\ndon't\nEOF\nrm SPEC.md"), ['SPEC.md'], 'an apostrophe in a here-document');
   assert.deepEqual(writes("perl -Mstrict -ne 'print if /x/' SPEC.md"), []);
   assert.deepEqual(writes("cat <<'EOF' > /tmp/notes.md\nSPEC.md > x\nEOF"), [], 'a here-document body is data');
+  // Claude Code's commit form: a here-document inside "$(…)" is data too, apostrophes and `1)` included.
+  assert.deepEqual(writes("git commit -m \"$(cat <<'EOF'\nfix: don't\n\nWe no longer `rm SPEC.md` by hand.\nEOF\n)\""), []);
+  assert.deepEqual(writes("git commit -m \"$(cat <<'EOF'\nsteps:\n1) `rm SPEC.md`\nEOF\n)\""), []);
+  assert.deepEqual(writes('x="$(bash <<\'EOF\'\nrm SPEC.md\nEOF\n)"'), ['SPEC.md'], 'a shell fed inside a substitution');
 });
 
 test('second review: here-strings, arithmetic, unterminated here-documents, shell grammar, comments', () => {

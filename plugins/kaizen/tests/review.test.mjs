@@ -136,6 +136,11 @@ test('the push is a real git command: messages and text are not pushes, shells a
       'printf %s git push',
       "git commit -m '$(git push) ships it'", // single quotes: no substitution
       "echo '`git push`'",
+      // Claude Code's commit form: the here-document in "$(…)" is the message, backticks and all.
+      "git commit -m \"$(cat <<'EOF'\nfix: don't push early\n\nRun `git push` only after review.\nEOF\n)\"",
+      "git commit -m \"$(cat <<'EOF'\nsteps:\n1) review\n2) `git push`\nEOF\n)\"",
+      'git push --dry-run',
+      'git push -n origin feat/x',
     ]) assert.ok(!stopped(prePush(dir, c)), c);
     // Real pushes, however they are written.
     for (const c of [
@@ -166,13 +171,35 @@ test('the push is a real git command: messages and text are not pushes, shells a
       'x="$(bash -c "git push")"',
       '"C:\\Program Files\\Git\\cmd\\git.exe" push', // Git Bash on Windows: backslashes kept inside double quotes
       'git.exe push',
+      'Git.exe push',
+      'x="$(bash <<\'EOF\'\ngit push\nEOF\n)"',
+      'env -u FOO git push',
+      'nice -n 10 git push',
+      'echo origin | xargs -I {} git push {}',
+      "git pu''sh",
+      'g\\it push',
+      `x="${'$(true "'.repeat(12)}$(git push)${'")'.repeat(12)}"`, // nested twelve deep
     ]) assert.ok(stopped(prePush(dir, c)), c);
     // Deleting a branch or pushing tags publishes no code — however written, too.
     for (const c of ['bash -c "git push origin --delete feat/old"', 'git push --tags', 'git push origin :feat/old']) assert.ok(!stopped(prePush(dir, c)), c);
     assert.ok(stopped(prePush(dir, 'git push --tags && git push')), 'one real push among them is enough');
+    // A branch pushed with the tags, or next to a deletion, publishes code.
+    for (const c of ['git push origin main --tags', 'git push origin :feat/old feat/x', 'git push --tags origin HEAD']) assert.ok(stopped(prePush(dir, c)), c);
+    for (const c of ['git push origin --delete a b', 'git push origin :a :b', 'git push -o ci.skip origin --tags']) assert.ok(!stopped(prePush(dir, c)), c);
   } finally {
     cleanup(dir);
   }
+});
+
+test('the push reader stays fast and does not throw on pathological commands', async () => {
+  const { gitPushes } = await import('../scripts/shell.mjs');
+  const nested = (n) => `x="${'$(true "'.repeat(n)}$(git push)${'")'.repeat(n)}"`;
+  for (const c of [nested(6000), `git push; echo "${'$( '.repeat(40000)}"`, `echo "${'`'.repeat(40001)}"`, `${'('.repeat(20000)}git push`]) {
+    const t = Date.now();
+    assert.doesNotThrow(() => gitPushes(c));
+    assert.ok(Date.now() - t < 2000, `${c.slice(0, 20)}… read in ${Date.now() - t} ms`);
+  }
+  assert.equal(gitPushes(`git push; echo "${'$( '.repeat(40000)}"`).length, 1, 'an unclosed substitution: the rest is data');
 });
 
 test('the user judges an unreviewed push, Claude Code asks them', () => {

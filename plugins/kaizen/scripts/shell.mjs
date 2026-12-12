@@ -13,21 +13,48 @@ const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 // quote) is lifted out and replaced by a `\0H<n>` word after its `<<`, so the command it feeds can read
 // it. `<<<` (a here-string) and `<<` inside `((…))` are not here-documents. A here-document whose
 // delimiter line never comes is not lifted: its lines stay commands (closed, not open). Comments go.
+// A `$(…)` or backticks inside double quotes are commands again — Claude Code's own commit form,
+// `git commit -m "$(cat <<'EOF' … EOF)"`, has its message lifted out like any here-document.
 function liftHeredocs(cmd) {
   const bodies = [];
   const pending = [];
   let out = '';
-  let q = null;
+  // Where we are: [] the command line; '"' or "'" a quote; { depth } a `$(…)` opened inside double
+  // quotes (its own unquoted parentheses counted); '`' backticks opened inside double quotes.
+  const stack = [];
   let arith = 0;
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    if (q) {
+    const top = stack[stack.length - 1];
+    if (top === "'") {
       out += c;
-      if (c === q) q = null;
-      else if (c === '\\' && q === '"' && i + 1 < cmd.length) out += cmd[++i];
+      if (c === "'") stack.pop();
       continue;
     }
-    if (c === '"' || c === "'") q = c;
+    if (top === '"') {
+      out += c;
+      if (c === '"') stack.pop();
+      else if (c === '\\' && i + 1 < cmd.length) out += cmd[++i];
+      else if (c === '`') stack.push('`');
+      else if (c === '$' && cmd[i + 1] === '(' && cmd[i + 2] !== '(') {
+        out += '(';
+        i++;
+        stack.push({ depth: 0 });
+      }
+      continue;
+    }
+    if (top === '`' && c === '`') {
+      out += c;
+      stack.pop();
+      continue;
+    }
+    if (typeof top === 'object' && c === ')' && !(arith && cmd.startsWith('))', i))) {
+      out += c;
+      if (top.depth-- === 0) stack.pop();
+      continue;
+    }
+    if (typeof top === 'object' && c === '(' && cmd[i + 1] !== '(') top.depth++;
+    if (c === '"' || c === "'") stack.push(c);
     else if (c === '\\') {
       out += c + (cmd[i + 1] ?? '');
       i++;
@@ -136,6 +163,7 @@ function tokenize(cmd) {
   let cur = '';
   let has = false;
   let q = null;
+  let opaque = false;
   const push = () => {
     if (cur || has) out.push(cur);
     cur = '';
@@ -143,8 +171,9 @@ function tokenize(cmd) {
   };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    const sub = (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
+    const sub = !opaque && (q === '"' || !q) && (c === '`' || (q === '"' && cmd.startsWith('$(', i) && !cmd.startsWith('$((', i)));
     const end = sub ? substitutionEnd(cmd, i) : -1;
+    if (sub && end < 0) opaque = true; // never closed: the rest is read as data (and each scan stays one)
     if (end > 0) {
       out.push({ sub: cmd.slice(c === '`' ? i + 1 : i + 2, end) });
       cur += cmd.slice(i, end + 1);
@@ -188,25 +217,29 @@ function tokenize(cmd) {
 // Simple commands: { words, redirects, heredocs, scope } split on ; && || | & ( ) and newlines. A
 // here-document's body is not part of the command line: it is the input of the command it follows.
 // `scope` names the subshell a command runs in ('' outside any, '1', '1.2'…): a `cd` there ends with it.
-export function shellCommands(cmd) {
-  const { line, bodies } = liftHeredocs(String(cmd || ''));
+// A command substitution's commands come first, in a scope of their own, read with the here-documents
+// already lifted (`lifted`), down to SUB_DEPTH nested substitutions — deeper ones are not read.
+const SUB_DEPTH = 16;
+export function shellCommands(cmd, lifted = null, depth = 0) {
+  const { line, bodies } = lifted ? { line: String(cmd), bodies: lifted } : liftHeredocs(String(cmd || ''));
   const toks = tokenize(line);
   const list = [];
-  const stack = [];
+  const stack = ['']; // the scope of each open subshell, built once (not joined again per command)
+  const inner = (id) => (stack[stack.length - 1] ? `${stack[stack.length - 1]}.${id}` : String(id));
   let next = 0;
-  const fresh = () => ({ words: [], redirects: [], heredocs: [], scope: stack.join('.') });
+  const fresh = () => ({ words: [], redirects: [], heredocs: [], scope: stack[stack.length - 1] });
   let cur = fresh();
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     if (typeof t === 'string') cur.words.push(t);
     else if (t.sub !== undefined) {
-      // A substitution runs first, in a subshell of its own: its commands are read like the others.
-      const id = ++next;
-      for (const s of shellCommands(t.sub)) list.push({ ...s, scope: [...stack, id, s.scope].filter((x) => x !== '').join('.') });
+      if (depth >= SUB_DEPTH) continue;
+      const scope = inner(++next);
+      for (const s of shellCommands(t.sub, bodies, depth + 1)) list.push({ ...s, scope: s.scope ? `${scope}.${s.scope}` : scope });
     } else if (t.op === '(' || t.op === ')') {
       list.push(cur);
-      if (t.op === '(') stack.push(++next);
-      else stack.pop();
+      if (t.op === '(') stack.push(inner(++next));
+      else if (stack.length > 1) stack.pop();
       cur = fresh();
     }
     else if (t.op === '>' || t.op === '>>') {
@@ -233,6 +266,18 @@ export function shellCommands(cmd) {
 }
 
 const PREFIX = ['sudo', 'env', 'command', 'builtin', 'xargs', 'time', 'nice', 'nohup', 'exec', 'stdbuf', 'ionice'];
+// The prefixes' options that take the next word as their value (`sudo -u me`, `env -u VAR`, `nice -n 10`,
+// `xargs -I {}`).
+const PREFIX_VALUE = {
+  sudo: /^-[ugCDhpr]$/,
+  env: /^(-[uC]|--unset|--chdir)$/,
+  nice: /^(-n|--adjustment)$/,
+  xargs: /^(-[ILnPsdEa]|--max-args|--max-procs|--delimiter|--arg-file|--replace|--max-lines|--max-chars|--eof)$/,
+  ionice: /^-[cnpPu]$/,
+  stdbuf: /^-[ioe]$/,
+};
+// git by any path or spelling Git Bash runs it under (`/usr/bin/git`, `C:\…\git.exe`, `Git.exe`).
+export const isGit = (name) => /^git(\.exe)?$/i.test(name);
 const KEYWORDS = ['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}'];
 
 // The command a word list runs — VAR=value, prefixes (`sudo -u x`, `env -i`, `timeout 30`) and shell
@@ -244,21 +289,21 @@ export function invocation(words) {
     if (/^\w+=/.test(w) || KEYWORDS.includes(w)) k++;
     else if (PREFIX.includes(w)) {
       k++;
-      while (k < words.length && words[k].startsWith('-')) k += w === 'sudo' && /^-[ugCDhpr]$/.test(words[k]) ? 2 : 1;
+      while (k < words.length && words[k].startsWith('-')) k += PREFIX_VALUE[w]?.test(words[k]) ? 2 : 1;
     } else if (w === 'timeout') {
       k++;
       while (k < words.length && words[k].startsWith('-')) k += /^(-s|-k|--signal|--kill-after)$/.test(words[k]) ? 2 : 1;
       k++; // the duration
     } else break;
   }
-  return { name: (words[k] || '').split('/').pop(), args: words.slice(k + 1) };
+  return { name: (words[k] || '').split(/[\\/]/).pop(), args: words.slice(k + 1) };
 }
 
 // git [-C dir] [-c k=v] [--git-dir …] <sub> args → { sub, args, dirs } or null (`dirs`: the -C values,
 // each relative to the previous one, as git applies them).
 export function gitCall(words) {
   const { name, args } = invocation(words);
-  if (name.split('\\').pop().replace(/\.exe$/i, '') !== 'git') return null;
+  if (!isGit(name)) return null;
   let j = 0;
   const dirs = [];
   while (j < args.length && args[j].startsWith('-')) {
@@ -337,7 +382,7 @@ export function commandWrites({ words, redirects, heredocs = [] }, isProtected, 
     const paths = args.filter((a, j) => !a.startsWith('-') && !(name === 'rsync' && j > 0 && RSYNC_VALUE.test(args[j - 1])));
     if (paths.length) add(paths[paths.length - 1], name);
   } else if (name === 'dd') for (const a of args.filter((x) => x.startsWith('of='))) add(a.slice(3), 'dd');
-  else if (name === 'git') {
+  else if (isGit(name)) {
     const call = gitCall(words);
     const indexOnly = call?.sub === 'restore' && call.args.some((a) => /^(--staged|-S)$/.test(a)) && !call.args.some((a) => /^(--worktree|-W)$/.test(a));
     if (call && ['checkout', 'restore', 'rm', 'mv'].includes(call.sub) && !indexOnly) for (const a of call.args.filter((x) => !x.startsWith('-'))) add(a, `git ${call.sub}`);
@@ -381,8 +426,16 @@ export function gitPushes(command, depth = 0) {
   return found;
 }
 
-// A push that publishes no code: it deletes a remote branch (`--delete`, `-d`, `:branch`) or sends tags only.
-export const publishesNoCode = ({ args }) => args.some((a) => /^(--delete|-d|--tags)$/.test(a)) || args.some((a) => /^\+?:[^:]/.test(a));
+// A push that publishes no code: a dry run, the deletion of remote branches (`--delete`/`-d` delete every
+// ref named; `origin :a :b` when every refspec is a deletion), or the tags alone (`--tags` with no
+// refspec — `git push origin main --tags` pushes main too).
+const PUSH_VALUE = /^(-o|--push-option|--receive-pack|--exec|--repo)$/;
+export function publishesNoCode({ args }) {
+  if (args.some((a) => /^(--delete|-d|--dry-run|-n)$/.test(a))) return true;
+  const refspecs = args.filter((a, j) => !a.startsWith('-') && !(j > 0 && PUSH_VALUE.test(args[j - 1]))).slice(1);
+  if (args.includes('--tags') && !refspecs.length) return true;
+  return refspecs.length > 0 && refspecs.every((r) => /^\+?:[^:]/.test(r));
+}
 
 // Does a Bash command run what only the user or the hooks may (review-gate.mjs refuses it)? A gate hook
 // called by hand, Kaizen's `contract open`, or an inline / here-document script calling the state

@@ -37,7 +37,7 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | You want to push without a review (hotfix, throwaway branch) | choose "Push without a review" when Claude asks, then confirm in Claude Code's prompt |
 | You do not want this rule | `"review": { "require_before_push": false }` |
 | A command that does not push is stopped (it says "push") | only a real `git … push` counts — a commit message, an `echo`, a `grep` or anything in single quotes does not; a `"$(git push)"` or a backticked push inside double quotes does run. If a command with no push is stopped, report it with the command |
-| A push went out without the gate | it was not a `git push` the reader can see: a script (`./release.sh`, `npm run …`), a shell alias or function, a git alias (`git p`), a command built at run time (`$CMD`, `echo "git push" \| sh`). Push with `git push` itself, and protect the branch on the forge for a hard stop ([gates](concepts/gates.md#the-review-before-push)) |
+| A push went out without the gate | it was not a `git push` the reader can see: a script (`./release.sh`, `npm run …`), a shell alias or function, a git alias (`git p`), a command built at run time (`$CMD`, `echo "git push" \| sh`), PowerShell or `cmd` (`pwsh -c`). Push with `git push` itself, and protect the branch on the forge for a hard stop ([gates](concepts/gates.md#the-review-before-push)) |
 
 ## `git commit` is refused: "possible secret(s)"
 

@@ -82,11 +82,16 @@ Two gates against the agent grading its own work
 - The push gate reads pushes as commands (`shell.mjs` `gitPushes`), no longer the command's text: a
   commit message, a `git commit -F -` here-document or an `echo` naming `git push` is no longer stopped,
   and `bash -c "git push"`, `sh -c`, `eval`, `(git push)`, `"$(git push)"`, backticks, `bash <<EOF`,
-  `if … then git push`, `git.exe` / `"C:\…\git.exe"` are now caught. The `--delete`/`--tags`
-  exemption holds only when every push of the command is one. Still not seen: a push from a script, a
-  shell or git alias, a command built at run time (documented in the gates' limits).
-- The shared Bash reader reads command substitutions inside double quotes and backticks (all four gates:
-  `x="$(rm .kaizen/config.json)"` is a removal), and keeps backslashes inside double quotes as bash does.
+  `if … then git push`, `git.exe` / `Git.exe` / `"C:\…\git.exe"`, `env -u X`, `nice -n 10`,
+  `xargs -I {}`, `git pu''sh` are now caught. A push publishes no code — and passes — only when every
+  push of the command is a dry run, a deletion, or the tags alone: `git push origin main --tags` and
+  `git push origin :old main` are now stopped. Still not seen: a push from a script, a shell or git
+  alias, a command built at run time, `pwsh`/`cmd` (documented in the gates' limits).
+- The shared Bash reader (all four gates) reads command substitutions inside double quotes and
+  backticks (`x="$(rm .kaizen/config.json)"` is a removal), lifts the here-document of Claude Code's
+  commit form `-m "$(cat <<'EOF' … EOF)"` as data (an apostrophe, `1)` or backticks in the message are
+  not commands), keeps backslashes inside double quotes as bash does, stops at sixteen nested
+  substitutions and stays linear on pathological input (20 000 `(` took 10 s, now 25 ms).
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,
