@@ -115,9 +115,10 @@ export function loadConfig(root) {
 
 // The phase a /kaizen: command belongs to, for `models`: design decides, build executes, review controls.
 // debug starts on the build model: the quality gate escalates to `escalate_to` when it stays stuck.
+// webperf and a11y only hand the audit to their persona, which carries its own model (aliases.mjs).
 export const PHASES = {
   design: ['ideate', 'spec', 'plan', 'adr', 'doubt', 'migrate', 'constraints'],
-  build: ['build', 'build-fork', 'test', 'code-simplify', 'webperf', 'debug', 'watch', 'learn', 'metrics'],
+  build: ['build', 'build-fork', 'test', 'code-simplify', 'webperf', 'a11y', 'debug', 'watch', 'learn', 'metrics'],
   review: ['review', 'security', 'ship'],
 };
 
@@ -126,7 +127,8 @@ export const PHASES = {
 export function launchFor(command, config) {
   const models = config?.models;
   if (!models?.enabled) return null;
-  const name = /\/kaizen:([a-z][a-z-]*)/.exec(String(command || ''))?.[1];
+  // Digits included: agent-skills names a command `a11y`.
+  const name = /\/kaizen:([a-z][a-z0-9-]*)/.exec(String(command || ''))?.[1];
   const phase = Object.keys(PHASES).find((p) => PHASES[p].includes(name));
   const model = phase && models[phase];
   if (!model) return null;

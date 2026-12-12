@@ -7,8 +7,10 @@ Everything Kaizen reads and writes, where it lives, who writes it, and whether i
 > | Path | Written by | Where it is decided |
 > |---|---|---|
 > | `SPEC.md` at the root (or `docs/SPEC.md`, or a file under `spec/`) | `/kaizen:spec` | agent-skills: `/kaizen:spec` writes `SPEC.md` at the root; `/kaizen:build auto` accepts the three. Kaizen reads `SPEC.md` and `docs/SPEC.md` (`scripts/agentskills.mjs`) |
-> | `tasks/plan.md` | `/kaizen:plan` | agent-skills, fixed |
-> | `tasks/todo.md` | `/kaizen:plan`, checked off by `/kaizen:build` | agent-skills: the default task list, unless `CLAUDE.md`/`AGENTS.md` names an issue tracker — then Kaizen sees no tasks |
+> | `SPEC-<change>.md` at the root (delta spec) | `/kaizen:spec`, when `SPEC.md` exists and the request changes what it describes | agent-skills: one per follow-up change, `Status: implemented` once shipped; `/kaizen:build auto` builds the one not implemented. Kaizen reads its title and `Status:` line: `status` proposes `/kaizen:plan` while no plan comes from it |
+> | `spec/capability-map.md`, `spec/SPEC-<module>.md` | `/kaizen:spec`, for a request bundling several capabilities | agent-skills: the capability map and one spec per module. Planning files for Kaizen (learnings brought back, not code to review), not parsed |
+> | `tasks/plan.md` | `/kaizen:plan` | agent-skills, fixed; its `Source spec:` line names the spec it was generated from |
+> | `tasks/todo.md` | `/kaizen:plan`, checked off by `/kaizen:build` | agent-skills: the default task list, unless `CLAUDE.md`/`AGENTS.md` names an issue tracker — then Kaizen sees no tasks, and `status` does not ask for a plan again |
 > | `CONSTRAINTS.md` | `/kaizen:constraints` | agent-skills, fixed, at the root |
 > | ADRs: the folder the project already uses (`docs/adr/*.md`…), else `docs/decisions/` | `/kaizen:adr` | agent-skills; Kaizen does not read them |
 > | `<docs_root>/learnings/` | `/kaizen:learn` | **configurable**: [`docs_root`](configuration.md#docs_root), `docs` by default |
@@ -32,8 +34,9 @@ Everything Kaizen reads and writes, where it lives, who writes it, and whether i
 | `.claude/settings.json` (two keys) | `install settings`, with approval | the dojo marketplace, `kaizen@dojo` |
 | one line in `CLAUDE.md` or `AGENTS.md` | `/kaizen:setup`, with approval | makes the learnings findable by any agent |
 
-**Read, never written, by Kaizen** — agent-skills' files: `SPEC.md` (or `docs/SPEC.md`), `tasks/plan.md`,
-`tasks/todo.md`, `CONSTRAINTS.md` (`scripts/agentskills.mjs`, tolerant of any shape). `status` reads the
+**Read, never written, by Kaizen** — agent-skills' files: `SPEC.md` (or `docs/SPEC.md`), the delta specs
+`SPEC-<change>.md`, the Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md`, `CONSTRAINTS.md`
+(`scripts/agentskills.mjs`, tolerant of any shape). `status` reads the
 tasks left, `post-edit.mjs` brings learnings back when they are written, `metrics` counts the learnings
 they cite, `doctor` checks `CONSTRAINTS.md`'s floor guard.
 

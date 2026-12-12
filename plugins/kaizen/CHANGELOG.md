@@ -4,6 +4,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
+agent-skills 0.6.15 → 0.6.19 (addyosmani/agent-skills@57d90c8).
+
+### Added
+- **`/kaizen:a11y`** — agent-skills' accessibility audit (0.6.17: `accessibility-engineering` skill,
+  WCAG 2.2 AA), generated like its other commands, and its persona **`kaizen:accessibility-auditor`** on
+  Opus, effort `medium` (`PERSONA_RUNTIME`): unlike Lighthouse for `/kaizen:webperf`, axe-core and pa11y
+  only catch part of WCAG, the rest is judgment; `medium`, not `high`, since a miss is not an exploit.
+  `/kaizen:a11y` itself is in the build phase, next to `/kaizen:webperf` (`models.build`).
+- **Delta specs** (agent-skills 0.6.16, `SPEC-<change>.md` for a change to a shipped feature, `Status:`
+  line): `scripts/agentskills.mjs` reads them (`deltas`) and the plan's `Source spec:` line; `kaizen status`
+  proposes `/kaizen:plan` while a delta is not implemented and no plan comes from it, or asks to choose
+  when several are waiting — the check agent-skills' `/build auto` makes.
+- A contract test holds every generated command to a phase of `PHASES`.
+
+### Changed
+- A delta spec and the Markdown under `spec/` (capability map and module specs, moved there by
+  agent-skills 0.6.17) are planning files, like `SPEC.md`: learnings come back when they are written
+  (`post-edit.mjs`), they are not code to review in `status`, and `metrics` counts the learnings they cite.
+  Only Markdown: `spec/` also holds RSpec tests, which stay code.
+- `kaizen status` no longer asks for `/kaizen:plan` when `tasks/plan.md` exists without `tasks/todo.md`:
+  since agent-skills 0.6.18, `/plan` puts the tasks in the issue tracker the project names.
+
+### Fixed
+- A `/kaizen:` command name with digits (`a11y`) was cut at the first digit when looking up its phase, so
+  `status` named no session for it; the contract tests read such names whole too.
 ## [1.2.0] - 2026-11-24
 
 ### Added

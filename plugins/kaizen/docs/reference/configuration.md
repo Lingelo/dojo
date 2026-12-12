@@ -117,14 +117,14 @@ Which model and effort each phase of the cycle runs on — advice, never imposed
 yours (`claude --model`, `/model`). The split, why one session per phase, `/kaizen:build-fork`, and what
 to measure before turning it on: [Models per phase](../concepts/the-loop.md#models-per-phase). The
 personas' models and efforts (`kaizen:code-reviewer` Opus `medium`, `kaizen:security-auditor` Opus
-`high`, `kaizen:test-engineer` Sonnet `medium`, `kaizen:web-performance-auditor` Sonnet `low`) are in
-their definitions and do not depend on this key.
+`high`, `kaizen:test-engineer` Sonnet `medium`, `kaizen:web-performance-auditor` Sonnet `low`,
+`kaizen:accessibility-auditor` Opus `medium`) are in their definitions and do not depend on this key.
 
 | Key | Default | Role |
 |---|---|---|
 | `models.enabled` | `false` | the switch: `true` turns on the recommendations below, the warning when `/kaizen:build` starts on another model, and the quality gate's escalation; `false` leaves Kaizen silent about models |
 | `models.design` | `"opus"` | model to open `/kaizen:ideate`, `spec`, `plan`, `adr`, `doubt`, `migrate`, `constraints` on |
-| `models.build` | `"sonnet"` | model to open `/kaizen:build`, `build-fork`, `test`, `code-simplify`, `webperf`, `debug`, `watch`, `learn`, `metrics` on; `/kaizen:build` started on another model family is warned about |
+| `models.build` | `"sonnet"` | model to open `/kaizen:build`, `build-fork`, `test`, `code-simplify`, `webperf`, `a11y`, `debug`, `watch`, `learn`, `metrics` on; `/kaizen:build` started on another model family is warned about |
 | `models.review` | `"opus"` | model to open `/kaizen:review`, `security`, `ship` on |
 | `models.effort` | `{ "design": "medium", "plan": "high", "build": "medium", "watch": "low", "learn": "low", "metrics": "low", "review": "medium", "security": "high" }` | effort level by command name (`plan`, `security`…) or by phase (`design`, `build`, `review`), the command first; none → the model's default. Merged key by key: setting one keeps the others |
 | `models.escalate_after` | `2` | from this quality gate block on, the report asks Claude for a subagent on `escalate_to` to find the root cause (or `/advisor`), and the first one is logged as `escalated` in `friction.jsonl` |

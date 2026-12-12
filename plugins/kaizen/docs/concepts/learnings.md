@@ -41,7 +41,8 @@ Templates: [`learning-bug.md`](../../templates/learning-bug.md),
 
 No skill has to remember to search. `post-edit.mjs` (PostToolUse on file edits):
 
-- **`SPEC.md`, `docs/SPEC.md`, `tasks/plan.md` or `tasks/todo.md` written** → the learnings matching its
+- **`SPEC.md`, `docs/SPEC.md`, a delta `SPEC-<change>.md`, Markdown under `spec/` (capability map, module
+  specs), `tasks/plan.md` or `tasks/todo.md` written** → the learnings matching its
   headings (title and tags weigh 4, module and components 3, symptoms and root cause 2, body 1) are added
   to Claude's context, with the instruction to cite the ones that apply in `tasks/plan.md`. Once per
   version of the file.

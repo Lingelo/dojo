@@ -38,6 +38,20 @@ test('tasks/plan.md written: same read-back, cited in the plan itself', () => {
   cleanup(dir);
 });
 
+test('a delta spec (SPEC-<change>.md) and a module spec under spec/: same read-back as SPEC.md, no gate', () => {
+  const dir = repo();
+  writeFiles(dir, {
+    'SPEC-excel-filters.md': '# Spec Delta: CSV export filters for Excel\n\nStatus: proposed\n\n## Objective\nFilter the CSV export.\n',
+    'spec/SPEC-exports.md': '# Spec: Exports module — CSV for Excel\n',
+  });
+  const delta = written(dir, 'SPEC-excel-filters.md');
+  assert.match(context(delta), /match SPEC-excel-filters\.md:\n- docs\/learnings\/runtime-errors\/csv-bom\.md/);
+  assert.match(context(delta), /cite them in tasks\/plan\.md/);
+  assert.match(context(written(dir, 'spec/SPEC-exports.md')), /csv-bom/);
+  assert.equal(written(dir, 'spec/models/order_spec.rb').stdout, '', 'a Ruby spec is code, not a planning file');
+  cleanup(dir);
+});
+
 test('a file a learning is about: its learning comes back once per session, and the gate turns on', () => {
   const dir = repo();
   const r = written(dir, 'src/exports/orders.js');

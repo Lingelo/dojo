@@ -102,6 +102,8 @@ test('models: off by default, merged key by key, effort per command then per pha
   assert.equal(launchFor('/kaizen:watch', on).model, 'sonnet');
   assert.equal(launchFor('/kaizen:review', on).command, 'claude --model opus --effort high');
   assert.equal(launchFor('/kaizen:setup', on), null, 'outside the cycle');
+  assert.equal(launchFor('/kaizen:a11y', on).phase, 'build', 'a name with digits');
+  assert.equal(launchFor('/kaizen:a', on), null);
   assert.equal(launchFor('make the checks green', on), null);
   assert.equal(launchFor('/kaizen:build', { models: { ...on.models, enabled: false } }), null);
   cleanup(dir);
@@ -112,7 +114,7 @@ test('models: the default split — Opus medium to decide, plan and security hig
   const run = (c) => launchFor(`/kaizen:${c}`, on).command;
   for (const c of ['ideate', 'spec', 'adr', 'doubt', 'migrate', 'constraints']) assert.equal(run(c), 'claude --model opus --effort medium', c);
   assert.equal(run('plan'), 'claude --model opus --effort high');
-  for (const c of ['build', 'build-fork', 'test', 'code-simplify', 'webperf', 'debug']) assert.equal(run(c), 'claude --model sonnet --effort medium', c);
+  for (const c of ['build', 'build-fork', 'test', 'code-simplify', 'webperf', 'a11y', 'debug']) assert.equal(run(c), 'claude --model sonnet --effort medium', c);
   for (const c of ['watch', 'learn', 'metrics']) assert.equal(run(c), 'claude --model sonnet --effort low', c);
   for (const c of ['review', 'ship']) assert.equal(run(c), 'claude --model opus --effort medium', c);
   assert.equal(run('security'), 'claude --model opus --effort high');

@@ -46,7 +46,7 @@ At any point, when the work calls for it (agent-skills' skills, through Kaizen's
 | A plan or a claim that must hold | `/kaizen:doubt` | an adversarial review and a verdict |
 | Something to remove or replace | `/kaizen:migrate` | a deprecation or migration plan with rollback |
 
-Around them: `/kaizen:code-simplify` and `/kaizen:webperf` (agent-skills), and `/kaizen:build-fork`
+Around them: `/kaizen:code-simplify`, `/kaizen:webperf` and `/kaizen:a11y` (agent-skills), and `/kaizen:build-fork`
 (one build task forked on Sonnet, [off by default](#models-per-phase)). The `/kaizen:` commands of
 agent-skills are generated from its own (`commands/`, by `scripts/aliases.mjs`, refreshed with each
 agent-skills update), as are its personas (`agents/`: `kaizen:code-reviewer`…); its skills load as
@@ -99,7 +99,7 @@ work. No Haiku anywhere. The split Kaizen recommends (`DEFAULT_CONFIG.models`):
 | `/kaizen:ideate`, `spec`, `adr`, `doubt`, `migrate`, `constraints` | Opus | `medium` | deciding; the interview does the work |
 | `/kaizen:plan` | Opus | `high` | every task inherits a mistake in the plan |
 | `/kaizen:build`, `build-fork` | Sonnet | `medium` (`low` advised for documentation or a mechanical refactor: `/effort low`) | executing a plan Sonnet can follow |
-| `/kaizen:test`, `code-simplify`, `webperf` | Sonnet | `medium` | |
+| `/kaizen:test`, `code-simplify`, `webperf`, `a11y` | Sonnet | `medium` | the two audits hand the work to their persona, which carries its own model |
 | `/kaizen:debug` | Sonnet | `medium`, then Opus `high` when the quality gate stays stuck | most failures are found on Sonnet; the escalation covers the rest |
 | `/kaizen:watch`, `learn`, `metrics` | Sonnet | `low` | follow-up, capture, reporting |
 | `/kaizen:review`, `ship` | Opus | `medium` | controlling |
@@ -107,7 +107,8 @@ work. No Haiku anywhere. The split Kaizen recommends (`DEFAULT_CONFIG.models`):
 | `kaizen:code-reviewer` (persona) | Opus | `medium` | set in its definition (`agents/`), always |
 | `kaizen:security-auditor` (persona) | Opus | `high` | set in its definition, always |
 | `kaizen:test-engineer` (persona) | Sonnet | `medium` | set in its definition, always |
-| `kaizen:web-performance-auditor` (persona) | Sonnet | `low` | set in its definition, always |
+| `kaizen:web-performance-auditor` (persona) | Sonnet | `low` | set in its definition, always; Lighthouse measures, the persona reads numbers |
+| `kaizen:accessibility-auditor` (persona) | Opus | `medium` | set in its definition, always; axe-core and pa11y catch only part of WCAG, the rest (focus, what a screen reader announces, valid but wrong ARIA) is judgment |
 
 The commands' models and efforts are what `node $K status` and `/kaizen:setup` print, with
 [`models.enabled`](../reference/configuration.md#models), as the session to open for the next command:

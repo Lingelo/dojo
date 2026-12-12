@@ -1,14 +1,38 @@
 // Kaizen — reads the files agent-skills (Addy Osmani, embedded in agent-skills/) writes in a repository, so
 // that Kaizen's engine can enforce them without asking the agent to run anything:
 //   SPEC.md or docs/SPEC.md   spec-driven-development: sections, boundaries (Always / Ask first / Never)
-//   tasks/plan.md             planning-and-task-breakdown: the plan (path only)
+//   SPEC-<change>.md          its delta specs (0.6.16), one per follow-up change: title, `Status:` line
+//   tasks/plan.md             planning-and-task-breakdown: the plan, and its `Source spec:` line (0.6.16)
 //   tasks/todo.md             the tasks: number, title, acceptance, verification, dependencies, files, scope
 //   CONSTRAINTS.md            constraint-driven-development: floor, enforced rows, measured, exceptions
-// Read-only and tolerant: a missing file or section is an absent field, never an error — his templates
-// evolve. Used by `doctor` (5.2) and the gates (5.3).
+// The capability map and module specs under spec/ (0.6.17) are planning files too (isSpecFile, specFiles),
+// not read. Read-only and tolerant: a missing file or section is an absent field, never an error — his
+// templates evolve. Used by `doctor` (5.2) and the gates (5.3).
 
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, posix } from 'node:path';
+
+// agent-skills' spec files, repository-relative: SPEC.md (also docs/SPEC.md, or a package's), and at the
+// root — where agent-skills writes and reads them — a delta SPEC-<change>.md and Markdown under spec/. Only
+// Markdown: spec/ also holds RSpec tests, which are code.
+export const isSpecFile = (rel) => /^((.*\/)?SPEC\.md|SPEC-[^/]+\.md|spec\/.+\.md)$/.test(String(rel).split('\\').join('/'));
+
+const entries = (root, dir) => {
+  try {
+    return readdirSync(join(root, dir), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  } catch {
+    return [];
+  }
+};
+// The delta specs: SPEC-<change>.md at the root, one directory read.
+const deltaFiles = (root) => entries(root, '.').filter((e) => e.isFile() && /^SPEC-.+\.md$/.test(e.name)).map((e) => e.name);
+
+// The spec files present in `root`, in reading order: the spec, the delta specs, then spec/ (walked: for
+// metrics, not for the hooks — a Ruby project's spec/ can be large).
+export function specFiles(root) {
+  const under = (dir) => entries(root, dir).flatMap((e) => (e.isDirectory() ? under(`${dir}/${e.name}`) : e.name.endsWith('.md') ? [`${dir}/${e.name}`] : []));
+  return [...['SPEC.md', 'docs/SPEC.md'].filter((f) => existsSync(join(root, f))), ...deltaFiles(root), ...under('spec')];
+}
 
 const read = (root, rel) => {
   const p = join(root, rel);
@@ -61,6 +85,37 @@ function readSpec(root) {
     return { path: rel, title, sections: secs.map((s) => s.title), boundaries };
   }
   return null;
+}
+
+// `Label: value` as a line of agent-skills' templates may carry it — `Label: x`, `**Label:** x`,
+// `**Label**: x`, after a `- ` or `> ` — never a sentence that only starts with the word.
+const labelled = (text, label) => new RegExp(`^[ \\t]*(?:[-*>][ \\t]*)?\\**${label}(?::\\**|\\**:)[ \\t]*(.+?)[ \\t]*$`, 'im').exec(text)?.[1] ?? null;
+
+// Delta specs at the root, as agent-skills' /build auto picks them: one whose `Status:` is not
+// `implemented` is active (no Status line: active, as /build reads it). The Status line is the header's,
+// before the first `## ` section: a "Current Behavior" section may quote another one.
+function readDeltas(root) {
+  return deltaFiles(root).map((path) => {
+    const text = read(root, path) || '';
+    const raw = labelled(text.split(/^## /m)[0], 'Status');
+    const status = raw ? unquote(raw).toLowerCase() || null : null;
+    const title = /^# (?:Spec(?: Delta)?:\s*)?(.+)$/m.exec(text)?.[1].trim() || null;
+    return { path, title, status, active: (status || '').split(/\s+/)[0].replace(/[^\w-]/g, '') !== 'implemented' };
+  });
+}
+
+// The plan, and the spec it was generated from (`Source spec: <path>`, agent-skills 0.6.16; null before),
+// repository-relative: a Markdown link or a `../` path is relative to tasks/, anything after the path is
+// a note.
+function readPlan(root) {
+  const text = read(root, 'tasks/plan.md');
+  if (text === null) return null;
+  const raw = labelled(text, 'Source spec');
+  if (!raw) return { path: 'tasks/plan.md', source: null };
+  const link = /^\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)/.exec(raw.trim());
+  const target = (link ? link[1] : unquote(raw).split(/\s+/)[0]).split('\\').join('/');
+  const source = posix.normalize(link || target.startsWith('../') ? `tasks/${target}` : target);
+  return { path: 'tasks/plan.md', source: source === '.' || source.startsWith('../') ? null : source };
 }
 
 function readTasks(root) {
@@ -117,7 +172,10 @@ export function readAgentSkills(root) {
   const out = {};
   const spec = readSpec(root);
   if (spec) out.spec = spec;
-  if (read(root, 'tasks/plan.md') !== null) out.plan = { path: 'tasks/plan.md' };
+  const deltas = readDeltas(root);
+  if (deltas.length) out.deltas = deltas;
+  const plan = readPlan(root);
+  if (plan) out.plan = plan;
   const { tasks, checkpoints } = readTasks(root);
   if (tasks) Object.assign(out, { tasks, checkpoints });
   const constraints = readConstraints(root);

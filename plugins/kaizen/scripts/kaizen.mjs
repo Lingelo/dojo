@@ -25,7 +25,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import * as prmod from './pr.mjs';
-import { readAgentSkills } from './agentskills.mjs';
+import { isSpecFile, readAgentSkills } from './agentskills.mjs';
 import { computeMetrics, parseSince, workItems } from './metrics.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
@@ -196,9 +196,13 @@ function repoStatus(root) {
   const gate = readState(root, 'gate.json', null);
   const review = initialized && branch ? reviewStatus(root) : null;
 
-  // Code changed on the branch: agent-skills' planning files (the spec, tasks/) are not code to review.
-  const planning = (f) => /^(docs\/)?SPEC\.md$|^tasks\//.test(f);
+  // Code changed on the branch: agent-skills' planning files (the specs, tasks/) are not code to review.
+  const planning = (f) => isSpecFile(f) || /^tasks\//.test(f);
   const code = branch && branch !== def ? changedFiles(root, base).filter((f) => !planning(f)).length : 0;
+  // A follow-up change waiting for its plan: an active delta spec the plan was not generated from — the
+  // check agent-skills' /build auto makes before it builds (`Source spec:`).
+  const active = (as.deltas || []).filter((d) => d.active);
+  const unplanned = active.length && !active.some((d) => d.path === as.plan?.source);
 
   // Next step: the first situation that applies — the cycle's order: spec, plan, build, review, ship.
   const next = [];
@@ -206,7 +210,10 @@ function repoStatus(root) {
   if (!initialized) say('/kaizen:setup', 'Kaizen is not initialized in this repo');
   if (gate?.active && gate.blocks) say('make the checks green', `the quality gate stopped the last turn${gate.blocks > 1 ? ` ${gate.blocks} times` : ''} (\`node $K verify\`; \`gate off\` only if the failure is outside the task)`);
   else if (tasks && tasks.done < tasks.total) say('/kaizen:build', `${tasks.done}/${tasks.total} tasks done in ${tasks.path}, next: ${tasks.next}`);
-  else if (as.spec && !as.tasks) say('/kaizen:plan', `${as.spec.path} has no task list yet`);
+  else if (unplanned && active.length > 1) say('/kaizen:plan', `${active.length} delta specs not implemented (${active.map((d) => d.path).join(', ')}): choose the change to plan first`);
+  else if (unplanned) say('/kaizen:plan', `${active[0].path} (delta spec, ${active[0].status || 'no Status line'}) has no plan yet${as.plan ? `: tasks/plan.md comes from ${as.plan.source || 'a spec it does not name'}` : ''}`);
+  // No tasks/todo.md but a plan: its tasks live in the tracker the project names (agent-skills 0.6.18).
+  else if (as.spec && !as.tasks && !as.plan) say('/kaizen:plan', `${as.spec.path} has no task list yet`);
   else if (code) {
     // Already pushed as reviewed (the upstream is HEAD): what is left is the PR and its follow-up.
     const pushed = !dirty && git(root, ['rev-parse', '@{u}'], { allowFail: true }) === git(root, ['rev-parse', 'HEAD'], { allowFail: true });
@@ -229,7 +236,7 @@ function repoStatus(root) {
     ahead_of_base: ahead,
     uncommitted_files: dirty,
     initialized,
-    agent_skills: { spec: as.spec?.path || null, plan: as.plan?.path || null, tasks, constraints: as.constraints?.path || null },
+    agent_skills: { spec: as.spec?.path || null, deltas: active.map((d) => d.path), plan: as.plan?.path || null, tasks, constraints: as.constraints?.path || null },
     learnings,
     gate: { active: Boolean(gate?.active), blocks: gate?.blocks || 0, since: gate?.since || null },
     review: review ? { verdict: review.review?.verdict || null, depth: review.review?.depth || null, push_allowed: review.push.allowed, reason: review.push.reason } : null,
@@ -244,7 +251,7 @@ function cmdStatus(root) {
   out(`Kaizen — ${st.branch || 'detached HEAD'}${st.ahead_of_base ? ` (+${st.ahead_of_base} commit(s))` : ''}${st.uncommitted_files ? `, ${st.uncommitted_files} modified file(s)` : ''}`);
   out(`  ${yes(st.initialized)} initialized · ${st.learnings} learning(s)`);
   const a = st.agent_skills;
-  out(`  · agent-skills: ${[a.spec, a.plan, a.tasks && `${a.tasks.path} ${a.tasks.done}/${a.tasks.total}`, a.constraints].filter(Boolean).join(' · ') || 'no SPEC.md, tasks/ nor CONSTRAINTS.md yet'}`);
+  out(`  · agent-skills: ${[a.spec, ...a.deltas.map((d) => `${d} (delta)`), a.plan, a.tasks && `${a.tasks.path} ${a.tasks.done}/${a.tasks.total}`, a.constraints].filter(Boolean).join(' · ') || 'no SPEC.md, tasks/ nor CONSTRAINTS.md yet'}`);
   if (st.gate.active) out(`  ⚠ quality gate on since ${st.gate.since}${st.gate.blocks ? ` (${st.gate.blocks} block(s))` : ''}`);
   if (st.review) out(`  ${yes(st.review.push_allowed)} push: ${st.review.reason}`);
   out('\nNext:');

@@ -1,6 +1,7 @@
 # Kaizen — positioning
 
-*As of November 11, 2026, Kaizen 1.0.0 with agent-skills 0.6.15.*
+*Kaizen 1.3.0 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
+November 11, 2026.*
 
 Kaizen is not a method of its own. The method is Addy Osmani's
 [agent-skills](https://github.com/addyosmani/agent-skills) — spec, plan, build, test, review, ship,
