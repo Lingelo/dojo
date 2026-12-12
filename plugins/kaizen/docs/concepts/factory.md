@@ -18,7 +18,7 @@ as run by Kaizen's author: who does what, what each role may see, and how to bui
 | **Lead** | one agent you talk to (a chat bot, a terminal session) | your requests, the generator's summaries, the evaluator's reports | — | the work split into batches, the prompts, the decision to propose a merge |
 | **Generator** | Claude Code with Kaizen (and the agent-skills it embeds) | the project's code | the scenarios, the evaluator's reports | a branch, commits, a pull request with green CI |
 | **Evaluator** | Claude Code in a separate session | the product (a browser), the published data, the scenarios | the project's code | a report: a verdict per scenario and a satisfaction score |
-| **Orchestrator** | a loop script, and the night chains | — | — | the sequence of steps, the logs |
+| **Orchestrator** | a loop script, and scheduled runs | — | — | the sequence of steps, the logs |
 
 The column that matters is **does not see**. The generator is judged on scenarios it never read; the
 evaluator judges a product whose code it never read. Neither can bend the other's work towards its own.
@@ -61,9 +61,8 @@ read, let alone edit ([The agent does not grade its own work](gates.md#the-agent
 observe — not as test code. Keep them in a folder outside the repository, approved by you. They are the
 holdout set: the moment the generator can read them, it can fit them.
 
-**Keep the generator out.** A deny rule on the folder is the first layer. In Claude Code, `//` starts an
-absolute path; a single `/` is relative to the settings file that defines the rule, so it would not
-cover the folder:
+**Keep the generator out.** A deny rule on the folder is the first layer. In Claude Code's permission
+rules, a path that starts with a single `/` is not an absolute path; an absolute path starts with `//`:
 
 ```sh
 claude -p "<the batch prompt and the defect report>" --disallowedTools "Read(//srv/factory/**)"
@@ -72,18 +71,20 @@ claude -p "<the batch prompt and the defect report>" --disallowedTools "Read(//s
 It is not a wall: the deny is applied to Grep and Glob on a best-effort basis, and a Bash command can
 still read a denied file ([Claude Code permissions](https://code.claude.com/docs/en/permissions)). For a
 real separation, put the scenarios where the generator's session cannot reach them at all: another
-machine, another user account, or Claude Code's sandbox.
+machine, another user account, or Claude Code's sandbox with the unsandboxed retry turned off (otherwise
+a command the sandbox stopped can run again outside it).
 
 **An evaluator without the code.** Run it in a separate session, started from a folder that holds no
 copy of the repository, with a browser tool (for example the Playwright MCP server). Give it the
 scenarios, the URL (the live product for the reference, the preview for a PR) and the format of the
 report. Ask for a verdict per scenario — satisfied, not satisfied, undetermined — with the evidence
 (what it did, what it saw, a screenshot), and a satisfaction score: the share of scenarios satisfied.
+An example of the format (the values are illustrative):
 
 ```json
 {
   "url": "http://localhost:4173",
-  "satisfaction": 0.56,
+  "satisfaction": 0.75,
   "scenarios": [
     { "id": "S3", "verdict": "not_satisfied", "evidence": "the list is empty after choosing a city" }
   ]
@@ -99,9 +100,9 @@ expected observations, so fixing the defect does not mean fitting a test.
 every regression, is read by a human.
 
 **What it catches.** On the first pass of this factory, the evaluator found **5 scenarios satisfied out
-of 9** on a pull request whose CI was green: the tests the generator wrote passed, and the product
-still fell short on four of the nine things a user would do. That gap is what the hidden scenarios are
-for.
+of 9** on a pull request whose CI was green. Green CI said the code did what its tests checked; the
+scenarios said the product did not yet do what a user would try. That gap is what the hidden scenarios
+are for.
 
 ## Limits
 
