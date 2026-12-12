@@ -42,7 +42,9 @@ try {
     process.exit(2);
   }
 
-  const findings = scan(root, { ...plan, ignore: config.secrets.ignore });
+  // Repository-relative through real paths (macOS /var → /private/var, Windows short names).
+  const { planInRepo } = await import('./lib.mjs');
+  const findings = scan(root, { ...planInRepo(root, plan), ignore: config.secrets.ignore });
   if (!findings.length) process.exit(0);
   logFriction(root, { gate: 'secrets', kind: 'refused', findings: findings.length, source: 'claude' });
   process.stderr.write(

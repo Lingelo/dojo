@@ -163,6 +163,29 @@ function realPath(p) {
     return parent === p ? p : join(realPath(parent), basename(p));
   }
 }
+// An absolute path as a repository-relative POSIX path, or null outside it (or the root itself). Both
+// sides go through their real path first: git gives the root real (macOS /private/var, Windows long
+// names with `/`), while Claude's folder may be a symlink (/var) or an 8.3 short name (RUNNER~1); the
+// platform's `relative` then deals with separators, case (Windows) and drives. `path` and `real` are
+// injectable to test other platforms.
+export function pathInRepo(root, abs, { path = { relative, isAbsolute, sep }, real = realPath } = {}) {
+  const rel = path.relative(real(root), real(abs));
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || rel.startsWith('../') || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+}
+
+// A commit plan (secrets.mjs commitPlan with a cwd: absolute paths) made repository-relative, so git
+// reads its paths from the root whatever folder the command ran in; paths outside the repository go.
+export function planInRepo(root, plan, opts) {
+  const map = (list) => list.map((p) => pathInRepo(root, p, opts)).filter(Boolean);
+  const out = { ...plan, paths: map(plan.paths || []) };
+  if (plan.commitPaths) {
+    out.commitPaths = map(plan.commitPaths);
+    if (!out.commitPaths.length) out.only = false;
+  }
+  return out;
+}
+
 export function repoRelative(root, file, cwd = root) {
   const abs = isAbsolute(file) ? file : join(cwd, file);
   return relative(realPath(root), realPath(abs)).split(sep).join('/');

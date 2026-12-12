@@ -77,7 +77,8 @@ try {
   }
 
   const { commandFolder, commandWrites, folders, gitCall, shellCommands } = await import('./shell.mjs');
-  const { basename, isAbsolute, relative, resolve } = await import('node:path');
+  const { basename, resolve } = await import('node:path');
+  const { pathInRepo, planInRepo } = await import('./lib.mjs');
   const { statSync } = await import('node:fs');
   // What the same command does to the repository before the commit: `git rm` and `git mv` are simulated;
   // any other write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
@@ -85,10 +86,8 @@ try {
   const dirs = folders(cmds, cwd);
   const found = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
   const at = found < 0 ? cmds.length : found; // the commit not located: every command may come first
-  const relOf = (abs) => {
-    const rel = relative(root, abs).split('\\').join('/');
-    return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
-  };
+  // Compared through real paths: git's root is real, Claude's folder may be a symlink or a short name.
+  const relOf = (abs) => pathInRepo(root, abs);
   const isDir = (abs) => {
     try {
       return statSync(abs).isDirectory();
@@ -129,7 +128,7 @@ try {
     );
     process.exit(2);
   }
-  const findings = findWeakening(commitChanges(root, { ...plan, removed, moved }, root), config);
+  const findings = findWeakening(commitChanges(root, { ...planInRepo(root, plan), removed, moved }, root), config);
   if (!findings.length) process.exit(0);
 
   const key = `weakening:${session}:${fingerprint(findings)}`;
