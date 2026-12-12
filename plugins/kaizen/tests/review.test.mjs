@@ -90,6 +90,9 @@ test('evidence is written neither by hand nor by calling the hooks', () => {
   assert.equal(preTool(dir, 'Edit', { file_path: join(dir, '.kaizen/state/review-pending.json') }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: 'echo null > .kaizen/state/review-pending.json' }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: `echo '{}' | node /p/scripts/review-hooks.mjs --stop` }).status, 2);
+  // The first filters read the command without its quotes, as the reader does.
+  assert.equal(preTool(dir, 'Bash', { command: "echo null > .kaizen/state/rev''iews.json" }).status, 2);
+  assert.equal(preTool(dir, 'Bash', { command: "no''de /p/scripts/weakening-ga''te.mjs --stop" }).status, 2);
   assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src/reviews.json') }).status, 0, 'outside .kaizen/state');
   assert.equal(preTool(dir, 'Bash', { command: 'cat fixtures/reviews.json' }).status, 0);
   cleanup(dir);
@@ -179,6 +182,9 @@ test('the push is a real git command: messages and text are not pushes, shells a
       'echo origin | xargs -I {} git push {}',
       "git pu''sh",
       'g\\it push',
+      'git \\\n  push origin feat/x', // line continuations, inside and between words
+      'git pu\\\nsh',
+      'sudo \\\n  git push',
       `x="${'$(true "'.repeat(12)}$(git push)${'")'.repeat(12)}"`, // nested twelve deep
     ]) assert.ok(stopped(prePush(dir, c)), c);
     // Deleting a branch or pushing tags publishes no code — however written, too.

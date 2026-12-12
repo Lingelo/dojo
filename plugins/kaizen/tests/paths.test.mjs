@@ -47,6 +47,32 @@ test('hooks run from a symlinked folder (macOS tmpdir) still read the commit', (
   }
 });
 
+test('pathInRepo: a file not written yet, however deep, resolves through its nearest existing folder', () => {
+  const dir = tempRepo({ 'sub/a.js': 'a\n' });
+  try {
+    assert.equal(pathInRepo(dir, join(dir, 'sub', 'new', 'deeper', 'x.js')), 'sub/new/deeper/x.js');
+    assert.equal(pathInRepo(dir, join(dir, 'sub', 'a.js')), 'sub/a.js');
+    // Thousands of folders deep (a command written to hide what follows): no recursion, a few calls.
+    const deep = join(dir, ...Array.from({ length: 100000 }, () => 'a'), 'SPEC.md');
+    const t = Date.now();
+    assert.equal(pathInRepo(dir, deep), `${'a/'.repeat(100000)}SPEC.md`);
+    assert.ok(Date.now() - t < 2000, `resolved in ${Date.now() - t} ms`);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the contract gate reads past a path thousands of folders deep', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'SPEC.md': '# Spec\n\n## Success criteria\n\n- [ ] it works\n' });
+  try {
+    const r = hook(join(PLUGIN, 'scripts', 'contract-gate.mjs'), { cwd: dir, session_id: 'S1', tool_name: 'Bash', tool_input: { command: `rm ${'a/'.repeat(100000)}x; rm SPEC.md` } });
+    assert.equal(r.code, 2, r.stderr.slice(0, 200));
+    assert.match(r.stderr, /Frozen contract/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('planInRepo: a commit plan made repository-relative, paths outside dropped', () => {
   const real = (p) => p.replace(/^\/var\//, '/private/var/');
   const plan = { commit: true, paths: ['/var/r/a.js', '/elsewhere/b.js'], commitPaths: ['/var/r/tests'] };

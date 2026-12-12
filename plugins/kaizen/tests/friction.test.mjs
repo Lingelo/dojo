@@ -70,10 +70,14 @@ test('metrics friction: time stopped on push, skip share, checks that block, sti
     { at: t(47), gate: 'state', kind: 'refused', source: 'claude' },
     { at: t(48), gate: 'push', kind: 'asked', reason: 'no_review', branch: 'd', source: 'claude' },
     { at: t(49), gate: 'push', kind: 'skip_confirm', reason: 'no_review', branch: 'd', source: 'claude' },
+    { at: t(50), gate: 'secrets', kind: 'unreadable', source: 'claude' },
+    { at: t(51), gate: 'contract', kind: 'unreadable', source: 'claude' },
+    { at: t(52), gate: 'secrets', kind: 'unreadable', source: 'claude' },
   ];
   writeFiles(dir, { '.kaizen/state/friction.jsonl': `${log.map((e) => JSON.stringify(e)).join('\n')}\nnot json\n` });
   const f = friction(dir, new Date(Date.UTC(2026, 8, 1)));
-  assert.equal(f.events, 14);
+  assert.equal(f.events, 17);
+  assert.deepEqual(f.unreadable, { secrets: 2, contract: 1 }, 'commands blocked as unreadable, by gate');
   assert.equal(f.push.stopped, 5);
   assert.deepEqual(f.push.by_reason, { no_review: 4, stale: 1 });
   assert.equal(f.push.unblocked_median_minutes, 20, 'median of 30 (from the first stop) and 10');

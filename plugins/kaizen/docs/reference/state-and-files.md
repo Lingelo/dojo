@@ -65,7 +65,7 @@ progress, the reviews recorded (the next push asks for one) and the cost history
 | `session-edits.json` | `post-edit.mjs`, `weakening-gate.mjs --stop` | per session: the files edited, and the findings already reported at the end of a turn | the last 20 sessions |
 | `session-model.json` | `model-hooks.mjs --record` (SessionStart, PostModelSwitch) | per session: model, source (`start:…`, `switch:…`), at — read by the `/kaizen:build` warning | the last 20 sessions |
 | `learnings-seen.json` | `post-edit.mjs` | learnings already brought back: per planning file content, per session | kept |
-| `friction.jsonl` | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`), reason, branch, checks, file, contract, kinds, source | kept |
+| `friction.jsonl` | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`, `unreadable`), reason, branch, checks, file, contract, kinds, source | kept |
 | `ledger.jsonl` | Stop hook `ledger-hook.mjs` | at, session, item, kind, title, branch, source, usage per model, subagents | kept |
 | `ledger-cursor.json` | Stop hook `ledger-hook.mjs` | byte offset and last message ids per transcript already charged | kept |
 | `pr/<owner>-<repo>-<n>.json` | `pr snapshot`, `pr mark` | threads, comments, checks handled, started_at, budget, last head | delete to start over |
@@ -85,3 +85,4 @@ the hooks write them.
 |---|---|---|
 | `CLAUDE_PLUGIN_ROOT` | skills, hooks | the plugin's folder (set by Claude Code) |
 | `KAIZEN_GH` | `pr`, `metrics` | replacement for `gh` (tests) |
+| `KAIZEN_READ_BUDGET_MS` | the Bash gates (`shell.mjs`) | lowers the 3 s reading budget past which a command is blocked; a larger value is ignored (tests) |

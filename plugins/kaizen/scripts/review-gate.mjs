@@ -8,7 +8,9 @@
 // the session's edited files), manual calls to the evidence and gate hooks, and `contract open` run by
 // Claude: these states are only written by the CLI the user runs and by the hooks.
 // Only active in a repo initialized by Kaizen (.kaizen/config.json). Exit 2 = block.
-// Any internal error lets the command through: a broken gate must never block the work.
+// Any internal error lets the command through: a broken gate must never block the work — but a command
+// that cannot be read within the budget (shell.mjs armReadBudget) is blocked: a hook killed by its
+// timeout would let it through unseen.
 
 import { readFileSync } from 'node:fs';
 
@@ -22,12 +24,12 @@ const filePath = String(input.tool_input?.file_path || input.tool_input?.noteboo
 // Cheap filters before any import: this hook sees every Bash command and every write.
 // A push only says "maybe" here: shell.mjs gitPushes reads the command as commands (a commit message or an
 // echo naming `git push` is not a push; `bash -c "git push"`, `eval`, `(git push)`, `env X=1 git push` are).
-// Quotes and backslashes dropped first (linear): `git pu''sh` and `g\it push` are pushes too.
+// The filters read the command flattened as the reader reads it (shell.mjs flatCommand: quotes, `$`,
+// backslashes, line continuations dropped — linear): `git pu''sh`, `g\it push`, `git \⏎ push` are pushes too.
+const { armReadBudget, flatCommand } = await import('./shell.mjs');
+const flat = flatCommand(command);
 const PUSH = /\bpush\b/;
-const maybePush = (c) => {
-  const flat = c.replace(/['"\\]/g, '');
-  return PUSH.test(flat) && /git/i.test(flat);
-};
+const maybePush = (f) => PUSH.test(f) && /git/i.test(f);
 const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
@@ -37,10 +39,10 @@ const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers
 // bash -c), so a commit message or a grep naming them is not a call.
 const isBash = !input.tool_name || input.tool_name === 'Bash';
 const stateWrite = input.tool_name === 'Bash'
-  ? TAMPER.test(command) && /\.kaizen|review-hooks\.mjs/.test(command)
+  ? TAMPER.test(flat) && /\.kaizen|review-hooks\.mjs/.test(flat)
   : /\.kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
-const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(command)
-  && (/-gate\.mjs/.test(command) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(command) || (/\bcontract\b/.test(command) && /\bopen\b/.test(command)));
+const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
+  && (/-gate\.mjs/.test(flat) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(flat) || (/\bcontract\b/.test(flat) && /\bopen\b/.test(flat)));
 
 // The user's approval goes through Claude Code's own permission prompt ("ask"). In bypass-permissions
 // mode nothing guarantees that prompt is shown: refuse instead, the safe option stays open.
@@ -54,7 +56,9 @@ function askUser(reason, safe, context = null) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
   process.exit(0);
 }
-if (!stateWrite && !maybeCall && (!isBash || !maybePush(command))) process.exit(0);
+if (!stateWrite && !maybeCall && (!isBash || !maybePush(flat))) process.exit(0);
+// Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
+let reading = 'push';
 
 try {
   const { existsSync } = await import('node:fs');
@@ -63,6 +67,8 @@ try {
   const root = repoRoot(input.cwd || process.cwd());
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const { logFriction } = await import('./lib.mjs');
+  armReadBudget();
+  reading = 'state';
   const tamper = stateWrite || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
   if (tamper) {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
@@ -74,9 +80,14 @@ try {
     );
     process.exit(2);
   }
-  if (!isBash || !maybePush(command)) process.exit(0);
+  if (!isBash || !maybePush(flat)) process.exit(0);
+  // Turned off: the push is not read at all (a command too long to read is not this gate's to block).
+  const { loadConfig } = await import('./lib.mjs');
+  if (loadConfig(root).review.require_before_push === false) process.exit(0);
   // Deleting a remote branch or pushing only tags publishes no new code: every push of the command must be one.
   const { gitPushes, publishesNoCode } = await import('./shell.mjs');
+  armReadBudget();
+  reading = 'push';
   const pushes = gitPushes(command);
   if (!pushes.length || pushes.every(publishesNoCode)) process.exit(0);
 
@@ -102,6 +113,8 @@ try {
       'branch now (Critical fixes), then push again. If they approved, the push went out unreviewed.',
   );
 } catch (err) {
+  const { isUnreadable, refuseUnreadable, repoRoot } = await import('./lib.mjs');
+  if (isUnreadable(err)) refuseUnreadable(repoRoot(input.cwd || process.cwd()), reading, err);
   process.stderr.write(`[kaizen] review-gate: ${err.message} — push let through.\n`);
   process.exit(0);
 }

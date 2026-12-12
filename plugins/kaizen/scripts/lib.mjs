@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ---------------------------------------------------------------------------
@@ -154,14 +154,31 @@ export function launchFor(command, config) {
 // A file a tool names (absolute, or relative to the session's cwd), relative to the repository, POSIX
 // slashes. Both sides are resolved to their real path first: git reports the real one, while the tool may
 // pass a symbolic link (macOS: /var → /private/var) or a Windows short name (RUNNER~1). A file not
-// written yet resolves through its nearest existing folder.
+// written yet resolves through its nearest existing folder — found by halving, since every prefix of an
+// existing path exists: a few calls and no recursion, even for a path thousands of folders deep (a
+// recursive walk overflowed the stack there, and the gate let the command through).
 function realPath(p) {
-  try {
-    return realpathSync.native(p);
-  } catch {
-    const parent = dirname(p);
-    return parent === p ? p : join(realPath(parent), basename(p));
+  const real = (q) => {
+    try {
+      return realpathSync.native(q);
+    } catch {
+      return null;
+    }
+  };
+  const whole = real(p);
+  if (whole !== null) return whole;
+  const top = parse(p).root;
+  const parts = p.slice(top.length).split(/[\\/]+/).filter(Boolean);
+  const prefix = (n) => top + parts.slice(0, n).join(sep);
+  let lo = 0; // prefix(lo) exists (the root is taken as existing), prefix(hi + 1) does not
+  let hi = parts.length - 1;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (real(prefix(mid)) !== null) lo = mid;
+    else hi = mid - 1;
   }
+  const base = lo === 0 ? real(top) ?? top : real(prefix(lo));
+  return join(base, parts.slice(lo).join(sep));
 }
 // An absolute path as a repository-relative POSIX path, or null outside it (or the root itself). Both
 // sides go through their real path first: git gives the root real (macOS /private/var, Windows long
@@ -539,6 +556,25 @@ export function logFriction(root, event) {
     if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
     appendFileSync(join(root, FRICTION), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
   } catch {}
+}
+
+// A Bash gate that could not read the command within its budget (shell.mjs UnreadableCommand) blocks it:
+// fail closed. Before, a hook killed by its timeout let the command through unchecked. `root` may be null
+// (outside a repository): nothing is logged then. Other internal errors still let the command through.
+export function isUnreadable(err) {
+  return err?.code === 'KAIZEN_UNREADABLE';
+}
+export function refuseUnreadable(root, gate, err) {
+  if (root) logFriction(root, { gate, kind: 'unreadable', source: 'claude' });
+  const ms = err?.budget || 0;
+  const within = ms >= 1000 ? `${Math.round(ms / 100) / 10} s` : `${ms} ms`;
+  process.stderr.write(
+    `[kaizen] ${gate} gate: the command could not be read within ${within}, so it is blocked rather than let through unchecked.\n` +
+      'Nothing is wrong with the change itself: run it as simpler commands — one `git commit` or `git push` per call, a long\n' +
+      'message in a file given with `-F`, no deeply nested quotes or here-documents. If it must run as written, ask the user\n' +
+      'to run it in their terminal.\n',
+  );
+  process.exit(2);
 }
 
 // The two-step override of the gates that guard what the agent grades itself on (contract, weakening),

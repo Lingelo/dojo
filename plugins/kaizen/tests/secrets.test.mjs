@@ -88,6 +88,20 @@ test('hook: a here-string, an arithmetic shift or an unfinished here-document ne
   }
 });
 
+test('hook: the first filter reads the command as the reader does — case, quotes, line continuations', () => {
+  const dir = tempRepo({ 'README.md': '# app\n' });
+  try {
+    writeFiles(dir, { 'src/config.js': `export const key = "${AWS}";\n` });
+    gitc(dir, ['add', 'src/config.js']);
+    for (const c of ['Git commit -m wip', "git com''mit -m wip", "git co$'m'mit -m wip", 'git \\\n  commit -m wip', 'git -C . \\\n  commit -m wip']) {
+      assert.equal(hook(dir, c).code, 2, c);
+    }
+    assert.match(hook(dir, 'git commit -m x \\\n  --no-verify').stderr, /--no-verify/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('hook: the folder the commit runs in — cd, git -C; commit -e takes no value', () => {
   const dir = tempRepo({ 'README.md': '# app\n', 'sub/a.js': 'a\n' });
   try {

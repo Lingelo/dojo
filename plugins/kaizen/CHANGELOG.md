@@ -4,6 +4,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-12
+
+Three targeted fixes of the Bash gates found in the 1.4.0 review, and one found while making them. The
+Bash reader (`scripts/shell.mjs`) is not rewritten.
+
+### Fixed
+- **The secret and no-weakening gates' first filter** read the raw text: `Git commit` (macOS, Windows) or
+  `git com''mit` skipped both gates. The filters now read the command flattened as the reader reads it
+  (`shell.mjs` `flatCommand`/`mayCommit`: quotes, `$`, backslashes and line continuations dropped, `git`
+  in any case), and so do the push gate's, the state-protection filters and the contract gate's
+  (`r''m SPEC.md` passed it). Kept rather than removed: it saves ~15–25 ms per Bash command per gate.
+- **Reading a line full of `#` was quadratic** (`a#` × 100 000: ~11 s, past the hook's timeout, so the
+  command went through): now ~60 ms. Regexes run on the command's words that were quadratic too — two in
+  the inline-script check (`open(` repeated, a long path-like word), three on `git commit`'s flags
+  (`-nnn…n1`: 5 s, and 30 s killed the hook) — are linear: the reading budget cannot stop a regex.
+- **Line continuations** (`\` at the end of a line) were kept as a newline inside the word: `git \⏎ push`,
+  `git -C . \⏎ commit` or `sudo \⏎ git push` were not seen by any gate. They are removed as bash does,
+  and an unquoted here-document's delimiter is compared after them (`EO\⏎F` ends `<<EOF`).
+- **`case … in a)` inside `"$(…)"`** closed the substitution at `a)`, and what followed — a command, a
+  here-document — was read as text. `case`/`esac` in command position are now followed in both readers;
+  a word taken for a `case` that no `esac` closes (`a=(case b)`, `[[ x =~ (case) ]]`, `\|case`) makes the
+  reader read the command again as 1.4.0 did. Checked against 1.4.0 on 210 000 random commands built
+  from `case`, `esac`, parentheses, quotes, here-documents and pushes: the reader finds more in 712, less
+  in 183 — all refused by `bash -n` as syntax errors, which run nothing.
+- **A path thousands of folders deep** (`rm a/a/…/x; rm SPEC.md`) overflowed the stack while resolving
+  its real path: an internal error, so the contract and weakening gates let the whole command through.
+  The nearest existing folder is now found by halving, without recursion.
+
+### Changed
+- **Fail-closed reading budget**: the four Bash gates (secrets, no weakening, push, contract) stop
+  reading a command after 3 s and block it with a clear message (`could not be read within 3 s, so it is
+  blocked rather than let through unchecked`), logged as `unreadable` in `friction.jsonl` and counted in
+  `metrics` (`friction.unreadable`). Before, a hook killed by its timeout let the command through. Shapes
+  still slow to read (hundreds of unclosed here-documents, thousands of nested unclosed `"$(`) are
+  blocked in ~3 s. Each reading of a command has its own budget; a gate turned off (`secrets.scan`,
+  `weakening.enabled`, `review.require_before_push`) or out of its scope blocks nothing.
+  `KAIZEN_READ_BUDGET_MS` can only lower the budget (tests). Other internal errors still let the command
+  through.
+- `docs/concepts/gates.md` Known limits updated; troubleshooting entry for the new stop.
+
 ## [1.4.0] - 2026-12-12
 
 Two gates against the agent grading its own work

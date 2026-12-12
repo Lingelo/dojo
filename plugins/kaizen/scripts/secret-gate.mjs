@@ -6,7 +6,8 @@
 // tokens (scripts/secrets.mjs). Also refuses `--no-verify`: the repo's own commit hooks are not
 // Claude's to skip. Active in every git repo (not only Kaizen-initialized ones), unless
 // `secrets.scan: false` in .kaizen/config.json. Exit 2 = block. Any internal error lets the command
-// through: a broken gate must never block the work.
+// through: a broken gate must never block the work — but a command that cannot be read within the
+// budget (shell.mjs armReadBudget) is blocked: a hook killed by its timeout would let it through unseen.
 
 import { readFileSync } from 'node:fs';
 
@@ -16,14 +17,18 @@ try {
 } catch {}
 
 const command = String(input.tool_input?.command || '');
-// Cheap filter before any import: this hook sees every Bash command.
-if ((input.tool_name && input.tool_name !== 'Bash') || !/\bgit\b[\s\S]*\bcommit\b/.test(command)) process.exit(0);
+if (input.tool_name && input.tool_name !== 'Bash') process.exit(0);
+// Cheap filter before the analysis (this hook sees every Bash command; it saves ~15 ms of imports and
+// reading): the command flattened as the reader reads it — `Git commit`, `git com''mit` pass.
+const { armReadBudget, mayCommit } = await import('./shell.mjs');
+if (!mayCommit(command)) process.exit(0);
+const cwd = input.cwd || process.cwd();
 
 try {
   const { commitPlan, formatFindings, scan } = await import('./secrets.mjs');
-  const cwd = input.cwd || process.cwd();
   // Paths made absolute from the folder each command runs in (cd, git -C); the repository is the one
   // the commit runs in.
+  armReadBudget();
   const plan = commitPlan(command, cwd);
   if (!plan.commit) process.exit(0);
   const { loadConfig, repoRoot } = await import('./lib.mjs');
@@ -56,6 +61,13 @@ try {
       'Never print the secret itself.\n',
   );
   process.exit(2);
-} catch {
+} catch (err) {
+  const { isUnreadable, loadConfig, refuseUnreadable, repoRoot } = await import('./lib.mjs');
+  if (isUnreadable(err)) {
+    // Where the gate is on: a git repository (the one Claude runs in: the commit's own could not be read)
+    // whose configuration does not turn the scan off.
+    const root = repoRoot(cwd);
+    if (root && loadConfig(root).secrets.scan !== false) refuseUnreadable(root, 'secrets', err);
+  }
   process.exit(0);
 }

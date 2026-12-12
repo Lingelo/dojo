@@ -18,7 +18,7 @@ kaizen_loop  learnings_total, learnings_new, plans_touched, learnings_cited_by_p
              learnings_applied_in_commits, learning_reuse_rate, learning_reuse_method,
              learnings_never_cited, learnings_never_cited_sample
 friction     events, push, reviews_recorded, quality, secrets, contract, weakening, other_refusals,
-             method                                                                    (null: no event)
+             unreadable, method                                                        (null: no event)
 work_items   items, by_kind, top, unattributed_share, method                           (null: no ledger)
 ```
 
@@ -85,6 +85,7 @@ recorded, push confirmed by you). Logging never changes a decision.
 | `weakening.separate` | commits stopped because the same command rewrote an analysed file first (asked to commit apart) — often: a habit to change, not a weakening |
 | `weakening.confirm_asked`, `weakening.refused` | the same commit retried: Claude Code's prompt reached you; refused in bypass mode |
 | `other_refusals` | direct writes to Kaizen's gate state refused (`state`) |
+| `unreadable` | Bash commands a gate could not read within 3 s, blocked rather than let through ([fail-closed](gates.md#gates-and-hooks)), by gate (`secrets`, `weakening`, `push`, `state`, `contract`) — ordinary commands never reach it |
 | `events` | every event of the window, all gates together |
 
 The question it answers: **are the gates catching real problems, or taxing the work?**

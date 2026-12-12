@@ -206,8 +206,12 @@ export function commitPlan(command, cwd = null) {
           if (COMMIT_VALUE.test(head[k])) k++;
         } else if (dd < 0) bare.push(head[k]);
       }
-      if (opts.some((o) => o === '--no-verify' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(o))) plan.noVerify = true;
-      if (opts.some((o) => o === '--all' || /^-[a-zA-Z]*a[a-zA-Z]*$/.test(o))) {
+      // A bundle of short flags holding `letter` (`-anm`). Not `/^-[a-zA-Z]*n[a-zA-Z]*$/`: two quantifiers
+      // around a letter backtrack quadratically (`-nnn…n1`: seconds), and the reading budget cannot stop a
+      // regex.
+      const flag = (o, letter) => /^-[a-zA-Z]+$/.test(o) && o.includes(letter);
+      if (opts.some((o) => o === '--no-verify' || flag(o, 'n'))) plan.noVerify = true;
+      if (opts.some((o) => o === '--all' || flag(o, 'a'))) {
         plan.worktree = true;
         addAll = true;
       }
@@ -215,7 +219,7 @@ export function commitPlan(command, cwd = null) {
         plan.worktree = true;
         addPaths.push(...bare.map(abs));
         plan.commitPaths = bare.map(abs);
-        plan.only = !opts.some((o) => o === '--include' || /^-[a-zA-Z]*i[a-zA-Z]*$/.test(o));
+        plan.only = !opts.some((o) => o === '--include' || flag(o, 'i'));
       }
     }
   }

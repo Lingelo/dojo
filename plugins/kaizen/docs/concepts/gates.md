@@ -11,6 +11,17 @@ Common rules:
   runs in every git repository: a leaked key costs the same whether Kaizen was initialized or not.
 - **Exit 0 allows, exit 2 blocks** with the message on stderr, sent back to Claude.
 - **A broken hook never blocks the work**: an internal error lets the command through, with a message.
+- **A command too long to read is blocked, not let through** (fail-closed). The four gates that read
+  Bash commands (secrets, no weakening, review before push, frozen contract) stop reading a command after
+  **3 s** and block it with a message — `the command could not be read within 3 s, so it is blocked
+  rather than let through unchecked` — logged as `unreadable` in `friction.jsonl`. Before, a hook killed
+  by Claude Code's timeout let the command through unchecked. An ordinary command reads in a few
+  milliseconds; only shapes no one writes by hand reach the budget (hundreds of here-documents that never
+  close, thousands of nested `"$(` never closed, thousands of nested `(cd …;`). A gate turned off
+  (`secrets.scan`, `weakening.enabled`, `review.require_before_push`) or out of its scope blocks nothing.
+  The budget bounds the reading of the command, not the analysis of the diff that follows (git, the
+  secret and weakening patterns). Split the command, or run it yourself
+  ([troubleshooting](../troubleshooting.md#a-command-could-not-be-read-within-3-s)).
 
 ## The quality gate
 
@@ -64,7 +75,8 @@ The verdict comes from the text: a non-empty **Critical** section or a `Critical
   (`-I {}`), the shell keywords (`if … then`, `{ …; }`), subshells `( … )`, command substitutions
   (`$(…)`, backticks, also inside double quotes, sixteen levels deep), `bash -c`/`sh -c` strings,
   `eval`, and a here-document fed to a shell (`bash <<EOF`), read again inside, four levels deep;
-  quotes and backslashes are read as bash reads them (`git pu''sh` is a push);
+  quotes, backslashes and line continuations are read as bash reads them (`git pu''sh`,
+  `git \⏎ push` are pushes);
 - not a push: a commit message (`-m "… git push …"`, a here-document given to `git commit -F -` or
   inside `-m "$(cat <<'EOF' … EOF)"`, backticks and apostrophes in it included), an `echo`, a `grep`,
   `git log --grep "git push"`, `git stash push`, anything in single quotes;
@@ -281,7 +293,8 @@ and asks you first (above).
   double quotes, sixteen deep; nothing runs in single quotes; after a `$(` — or a backtick — that never
   closes, the later ones of that kind are read as data, the simple commands around them still are),
   here-documents (also inside `"$(…)"`, whose `cat <<'EOF'` body is the value `-c`/`-e` code is read
-  from) and here-strings, comments,
+  from) and here-strings, comments, line continuations (`\` at the end of a line, inside a word too),
+  `case … in a) … esac` (a pattern's `)` closes no substitution),
   `if … then`, `{ …; }`, subshells, `bash -c`, `eval`, `sudo`, `timeout`, and the folder each command
   runs in (`cd`, `pushd`/`popd` until the end of their subshell, `git -C`); a here-document with no
   closing line is read as commands (closed, not open), and so is a commit message whose odd `"` the
@@ -293,12 +306,31 @@ and asks you first (above).
   hide):
   - substitutions nested more than sixteen deep are not read at all — the command passes, it is not
     stopped as unreadable;
-  - a `case … in a)` inside `"$(…)"` closes the substitution at `a)`: a here-document after it can hide
-    the lines that follow;
-  - a comment check is quadratic on a line made of thousands of `#` (`a#` repeated 100 000 times takes
-    about 11 s): past the hook's timeout the command goes through;
-  - the secret and weakening gates' first filter reads the raw text: `Git commit` (macOS, Windows) or
-    `git com''mit` skips them, where the push gate drops quotes and case first.
+  - `case` and `esac` are recognized after `;`, `&`, `|`, `(` (not an array's `=(`) or a newline only:
+    in `"$(if x; then case $a in a) …; esac; fi)"`, the pattern's `)` still closes the substitution, and
+    the commands of that branch are read as text. A word taken for a `case` that no `esac` closes
+    (`[[ x =~ (case) ]]`) makes the reader read the command again without following cases, as 1.4.0
+    did — and for the rest of that command: one such word turns the `case` reading off. The commands it
+    reads less than 1.4.0 found are commands bash refuses as syntax errors (random differential test);
+  - an internal error still lets the command through (a broken gate never blocks the work): only the
+    reading budget fails closed;
+  - a here-document's delimiter is compared as bash does for `<<EOF` (a line continuation joins two
+    lines first: `EO\⏎F` ends it) and `<<'EOF'`, but a delimiter quoted in part (`<<E"O"F`, `<<E\OF`)
+    is read as written;
+  - a command's name is compared as written, git's excepted: on a case-insensitive file system (macOS,
+    Windows) `RM SPEC.md` or `SED -i …` runs `rm` or `sed`, and the contract gate does not see it (`Git`
+    and `GIT.exe` are read as git);
+  - reading is bounded, not linear everywhere: hundreds of here-documents with no closing line,
+    thousands of nested `"$(` never closed, or thousands of nested subshells each with a `cd`, take
+    seconds to read. Past the 3 s budget the command is blocked (fail-closed, see the common rules
+    above); a very long generated command on a slow machine could reach the budget too — a false stop,
+    not a gap. The regexes run on the command's words are linear (a regex cannot be stopped by the
+    budget); those run on the diff afterwards are bounded by the hook's timeout only.
+- **The first filters are text.** Each Bash gate first looks, in linear time, for the words its reader
+  needs (`git` and `commit`, `git` and `push`, a writing command or a redirection), on the command
+  flattened as the reader reads it — quotes, `$`, backslashes and line continuations dropped, `git` in any
+  case — so the filter is never stricter than the reader. What the reader does not see (above), the
+  filter does not either.
 - **The end-of-turn check sees the files edited with Write/Edit.** A file changed by a Bash command is
   not in the session's list: only the commit check (and CI) sees it.
 - **A parametrized refactor hides a loss.** When a file gains a parametrization, its counts are not
