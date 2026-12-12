@@ -4,6 +4,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+Two gates against the agent grading its own work
+([The agent does not grade its own work](docs/concepts/gates.md#the-agent-does-not-grade-its-own-work)).
+15 hook registrations (11 before).
+
+### Added
+- **Frozen contract** (`scripts/contract-gate.mjs`, PreToolUse on Write, Edit, MultiEdit, Bash;
+  `scripts/contract.mjs`): while building, an edit that removes or rewords a success criterion of the
+  spec (`SPEC.md`, `docs/SPEC.md`, `SPEC-<change>.md`, `spec/**/*.md`), an acceptance criterion of
+  `tasks/`, or changes `CONSTRAINTS.md` (but its `Measured` section and `Last reviewed:` line) or a
+  `contract.frozen` path, is stopped once so Claude asks you; the same change retried reaches Claude
+  Code's permission prompt; refused in bypass mode. The file after the edit is rebuilt and both contracts
+  compared; ticking a box and adding a criterion are free. A Bash command that writes an existing contract
+  file is stopped (redirection, `sed -i`, `tee`, `mv`/`cp` onto it, `rm`, `git checkout`/`restore`, inline
+  scripts).
+- **The phase** (`contract-gate.mjs --phase`, UserPromptExpansion on the `/kaizen:` commands you type):
+  `/kaizen:spec`, `/kaizen:plan`, `/kaizen:constraints` open the contract for the session; build, test and
+  review commands — and the first code edit (`post-edit.mjs`) — freeze it again. `node $K contract open`
+  / `close` from a terminal, for headless runs; `contract status` shows what is frozen.
+- **No weakening** (`scripts/weakening-gate.mjs`, PreToolUse on Bash before `git commit`, and Stop;
+  `scripts/weakening.mjs`): tests deleted or disabled (`skip`, `only`, `todo`, `xit`, `@Disabled`,
+  `@pytest.mark.skip`, `t.Skip`, `#[ignore]`…), tests or assertions removed (net per file), coverage
+  thresholds lowered or removed and `max-warnings`-style maximums raised, CI made non-blocking or disabled
+  (`continue-on-error`, `allow_failure`, `if: false`, `when: never`, a workflow deleted, check steps
+  removed), `|| true` on a check. A commit is stopped once, then asks you; the end of a turn whose
+  uncommitted edits weaken verification is blocked once per findings set. Moves, renames and rewrites pass.
+- `node $K weakening scan [--staged | --base <ref>]`: the same analysis by hand or in CI.
+- Configuration `contract` (`enabled`, `frozen`) and `weakening` (`enabled`, `tests`, `ci`, `ignore`).
+- `kaizen doctor`: `contract` and `weakening` checks — registered in `hooks.json`, on in the
+  configuration, and what is frozen.
+- `metrics` friction: `contract` and `weakening` (asked, confirmed, refused, blocked at Stop, by kind).
+
+### Changed
+- The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,
+  `session-edits.json`), manual calls of the two gates' hooks, and `contract open` run by Claude.
+- `post-edit.mjs` keeps the files each session edits (`session-edits.json`), for the Stop check.
+- `lib.mjs`: `gateOffer` and `askUser`, the review gate's two-step override shared by the new gates.
+
 ## [1.3.0] - 2026-12-12
 
 agent-skills 0.6.15 → 0.6.19 (addyosmani/agent-skills@57d90c8).

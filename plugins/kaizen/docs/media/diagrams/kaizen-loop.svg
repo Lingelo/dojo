@@ -109,9 +109,9 @@
 <text class="sub" x="730" y="294" text-anchor="middle">verdict read from</text>
 <text class="sub" x="730" y="308" text-anchor="middle">agent-skills’ review</text>
 <rect class="gate" x="836" y="254" width="200" height="70" rx="8" stroke-width="1.5"/>
-<text class="label" x="936" y="279" text-anchor="middle">push gate · secrets</text>
-<text class="sub" x="936" y="294" text-anchor="middle">no unreviewed push,</text>
-<text class="sub" x="936" y="308" text-anchor="middle">no key committed</text>
+<text class="label" x="936" y="279" text-anchor="middle" style="font-size:10.6px">push · secrets · integrity</text>
+<text class="sub" x="936" y="294" text-anchor="middle">no unreviewed push, no key,</text>
+<text class="sub" x="936" y="308" text-anchor="middle" style="font-size:11.2px">no weakened check or contract</text>
 <path class="line bad dashed" d="M142,254 L142,172" marker-end="url(#h-bad)"/>
 <path class="line bad dashed" d="M374,254 L374,172" marker-end="url(#h-bad)"/>
 <path class="line bad dashed" d="M504,254 L504,172" marker-end="url(#h-bad)"/>

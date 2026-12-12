@@ -1,6 +1,6 @@
 # Kaizen — positioning
 
-*Kaizen 1.3.0 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
+*Kaizen 1.4.0 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
 November 11, 2026.*
 
 Kaizen is not a method of its own. The method is Addy Osmani's
@@ -19,10 +19,11 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
 
 | Concern | agent-skills | Kaizen |
 | --- | --- | --- |
-| Spec, plan, tasks | `/spec`, `/plan`, `SPEC.md`, `tasks/` | reads them; brings the matching learnings back when they are written |
-| Implementation, tests | `/build`, `/test`, TDD, Prove-It | quality gate: no end of turn on red checks |
+| Spec, plan, tasks | `/spec`, `/plan`, `SPEC.md`, `tasks/` | reads them; brings the matching learnings back when they are written; freezes their success and acceptance criteria while building (frozen contract) |
+| Implementation, tests | `/build`, `/test`, TDD, Prove-It | quality gate: no end of turn on red checks; no commit that deletes or skips tests or drops assertions without your say (no weakening) |
 | Review | `/review` (five axes), `code-reviewer` persona | records it by itself; no unreviewed push without your say |
-| Quality bar | `/constraints`, `CONSTRAINTS.md`, floor guard | `doctor` checks the floor guard is wired |
+| Quality bar | `/constraints`, `CONSTRAINTS.md`, floor guard | `CONSTRAINTS.md` frozen while building; lowered coverage thresholds and non-blocking CI jobs stopped at commit; `doctor` checks the floor guard is wired |
+| The agent grading itself | "the only thing standing between it and main is a test suite the agent also wrote" (instructions) | frozen contract and no weakening: hooks that stop and ask you |
 | Secrets | `security-and-hardening` skill | no commit carrying a secret |
 | Launch | `/ship` go/no-go | — |
 | PR after it is opened | — | `/kaizen:watch`: feedback, CI, branch, to "looks ready" |
@@ -33,7 +34,7 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
 
 | Criterion | Spec Kit | Compound Engineering | agent-skills alone | agent-skills + Kaizen |
 | --- | --- | --- | --- | --- |
-| Shape | toolkit, extensions, workflows | plugin, ~36 skills | plugin, skills + commands + personas | the same + 4 skills and 11 hook registrations |
+| Shape | toolkit, extensions, workflows | plugin, ~36 skills | plugin, skills + commands + personas | the same + 4 skills and 15 hook registrations |
 | Discipline | instructions, opt-in quality-gate extensions | instructions | instructions with anti-rationalization | instructions **and** hooks that block |
 | Review | convergence step | multi-agent | five axes, personas | the same, recorded, required before push |
 | Learning loop | no | yes, its core | no | yes, read back automatically |
@@ -47,7 +48,9 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
 - **No deployment, no observability.** Kaizen stops at the merge-ready PR; merging, deploying and
   watching production belong to your tools.
 - **Guard rails against forgetfulness, not against a malicious agent.** An intermediate script is
-  enough to bypass a hook.
+  enough to bypass a hook. The frozen contract and no weakening keep the agent from quietly moving the
+  goalposts it can see; acceptance scenarios it cannot see, run by someone else, belong to the factory
+  around Kaizen. `kaizen weakening scan` in CI closes part of the gap.
 - **Gates in Claude Code only.** Other agents get agent-skills' skills and the learnings as Markdown; the quality gate, the review record and the read-back need Claude Code's hooks.
 - **Two sources.** agent-skills is maintained upstream; dojo syncs it by pull request, reviewed before
   it reaches users.

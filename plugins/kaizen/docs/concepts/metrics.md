@@ -17,7 +17,8 @@ batch_size   lines_median, lines_p90, over_limit_share, max_lines, source
 kaizen_loop  learnings_total, learnings_new, plans_touched, learnings_cited_by_plans,
              learnings_applied_in_commits, learning_reuse_rate, learning_reuse_method,
              learnings_never_cited, learnings_never_cited_sample
-friction     events, push, reviews_recorded, quality, secrets, other_refusals, method   (null: no event)
+friction     events, push, reviews_recorded, quality, secrets, contract, weakening, other_refusals,
+             method                                                                    (null: no event)
 work_items   items, by_kind, top, unattributed_share, method                           (null: no ledger)
 ```
 
@@ -65,8 +66,8 @@ A learning written but never cited means the loop does not close:
 
 ## Friction (`friction`)
 
-Every time a guard rail stops the work — push stopped, quality gate block, secret refused, state write
-refused — the hook appends an event to `.kaizen/state/friction.jsonl`, and so does what lifts it (review
+Every time a guard rail stops the work — push stopped, quality gate block, secret refused, contract
+edit or weakening commit stopped, state write refused — the hook appends an event to `.kaizen/state/friction.jsonl`, and so does what lifts it (review
 recorded, push confirmed by you). Logging never changes a decision.
 
 | Indicator | Meaning |
@@ -78,7 +79,11 @@ recorded, push confirmed by you). Logging never changes a decision.
 | `reviews_recorded` | reviews Kaizen recorded |
 | `quality.blocked`, `quality.released`, `quality.escalated`, `quality.by_check` | turns the quality gate stopped, gates released after `max_blocks`, gates that asked for an Opus subagent ([`models.escalate_after`](../reference/configuration.md#models)), the checks that block most |
 | `secrets.refused`, `secrets.no_verify` | commits refused for a secret, `--no-verify` attempts |
-| `other_refusals` | direct writes to Kaizen's review state refused (`state`) |
+| `contract.asked`, `contract.by_contract` | edits of the [frozen contract](gates.md#the-frozen-contract) stopped while building (Claude asked you), by file kind (`spec`, `tasks`, `constraints`, `frozen`) |
+| `contract.confirm_asked`, `contract.refused` | the same change retried: Claude Code's prompt reached you; refused in bypass mode |
+| `weakening.asked`, `weakening.stop_blocked`, `weakening.by_kind` | commits stopped and turns blocked for [weakening verification](gates.md#no-weakening), by kind (`test_disabled`, `assertions_removed`…) |
+| `weakening.confirm_asked`, `weakening.refused` | the same commit retried: Claude Code's prompt reached you; refused in bypass mode |
+| `other_refusals` | direct writes to Kaizen's gate state refused (`state`) |
 | `events` | every event of the window, all gates together |
 
 The question it answers: **are the gates catching real problems, or taxing the work?**

@@ -48,6 +48,47 @@ The secret scan found a key or token in the lines about to be committed (`file:l
 - **`--no-verify` refused**: run that commit yourself if you mean it.
 - Check without committing: `node $K secrets scan` (or `--staged`).
 
+## An edit of the spec, the tasks or `CONSTRAINTS.md` is stopped: "Frozen contract"
+
+The session is building (no `/kaizen:spec` or `/kaizen:plan` typed, or code was edited since) and the
+edit removes or rewords a success or acceptance criterion, or changes `CONSTRAINTS.md`
+([The frozen contract](concepts/gates.md#the-frozen-contract)).
+
+1. The criterion is right and the code does not meet it: nothing to unblock — that is the gate working.
+2. The criterion is wrong: type `/kaizen:spec` (or `/kaizen:plan`), and Claude makes the change; or let
+   Claude retry it once and confirm in Claude Code's prompt.
+3. A headless run (`claude -p`, a factory): `node $K contract open` from the runner before the spec phase,
+   `node $K contract close` after.
+4. `node $K contract status` shows what is frozen and whether it is open.
+
+## A commit is stopped, or a turn blocked: "weakens verification"
+
+The diff deletes or disables tests, removes assertions, lowers a threshold or makes CI unable to fail
+([No weakening](concepts/gates.md#no-weakening)). Each finding names the file, the line (`(before)`: in
+the old version) and the kind. Run `node $K weakening scan` to see the same list.
+
+1. Unintended (the cheap road to green): restore the check and fix the cause.
+2. Intended (a feature removed with its tests, a threshold the team lowered): let Claude rerun the same
+   commit and confirm in Claude Code's prompt. Bypass-permissions mode cannot ask you: commit it yourself.
+3. A false positive that comes back: `weakening.ignore` in `.kaizen/config.json`.
+
+### False positives of the integrity gates
+
+Known, and what to do:
+
+| Situation | Gate | Why | Way out |
+|---|---|---|---|
+| a test moved **and** renamed in the same commit | weakening | a deletion with no file of the same name | `git mv` first, commit, then rename; or confirm |
+| a new test with a deliberate skip (`skipif(sys.platform == "win32")`, `if testing.Short() { t.Skip() }`) | weakening | any added skip marker counts | confirm once; a recurring pattern → `weakening.ignore` for that path |
+| a placeholder `it.todo(…)` for later | weakening | `todo` disables a test | confirm, or keep it out of the commit |
+| assertions merged (`expect(a).toBe(1); expect(b).toBe(2)` → one `toEqual({a, b})`) | weakening | net count per file goes down | confirm once |
+| a check moved from CI to a reusable workflow or a Makefile target | weakening | fewer check commands in that CI file | commit the target first; confirm |
+| a coverage key renamed (`fail_under` → `minimum`) | weakening | the old key is "removed" | confirm once |
+| a test helper under `tests/` (not a test) loses an `expect` | weakening | path says test file | `weakening.ignore: ["tests/helpers/**"]` |
+| ticking a box with `sed -i` | contract | Bash cannot be simulated | use the Edit tool |
+| updating `CONSTRAINTS.md` outside `Measured` after a ratchet | contract | the whole file is the bar | `/kaizen:constraints`, which opens it |
+| a spec refined after code was edited in the same session | contract | the first code edit freezes it | type `/kaizen:spec` again |
+
 ## `/kaizen:spec` or `/kaizen:build` is unknown
 
 Those commands are generated from the agent-skills Kaizen embeds: the plugin is not loaded, or is an old
