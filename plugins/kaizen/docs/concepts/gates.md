@@ -123,9 +123,12 @@ the first spec is free.
 **How an edit is judged.** For `Write`, `Edit` and `MultiEdit`, the hook rebuilds the file as the tool
 would leave it and compares the two contracts — never a guess from the text replaced. A `Bash` command
 cannot be simulated: one that **writes** an existing contract file is stopped — a redirection (`>`,
-`>>`, here-documents), `sed -i`, `perl -i`, `tee`, `mv`, `cp` onto it, `rm`, `truncate`, `dd of=`,
-`git checkout` / `git restore` of it, or an inline `node -e` / `python -c` script that opens it for
-writing. `cat`, `grep`, `sed -n` and copying it elsewhere are reads. To tick a box, use the Edit tool.
+`>>`, `>|`), `sed -i`, `perl -i`, `tee`, `mv`, `cp` onto it, `rm`, `truncate`, `dd of=`,
+`git checkout` / `git restore` of it (`git -C dir` included), a `node -e` / `python -c` script or one fed
+by a here-document (`python3 - <<'EOF'`) that opens it for writing, and the same inside `bash -c "…"`,
+`sh <<EOF` or `eval`. A here-document's body is data: `cat <<EOF > notes.md` naming `SPEC.md` in its text
+writes `notes.md` only. `cat`, `grep`, `sed -n`, `perl -ne` and copying it elsewhere are reads. To tick a
+box, use the Edit tool.
 
 **When it is open.** The contract is frozen unless the session is in the spec or plan phase:
 
@@ -133,13 +136,24 @@ writing. `cat`, `grep`, `sed -n` and copying it elsewhere are reads. To tick a b
 |---|---|
 | a session starts, or no command was typed | frozen |
 | you type `/kaizen:spec`, `/kaizen:plan` or `/kaizen:constraints` | open for this session |
-| you type `/kaizen:build`, `build-fork`, `test`, `debug`, `review`, `ship`… | frozen |
-| the session edits a code file (the build started in plain words) | frozen |
-| you run `node $K contract open` in a terminal | open for every session, until a session edits code or `contract close` |
+| you type a build, test or review command: `/kaizen:build`, `build-fork`, `test`, `code-simplify`, `webperf`, `a11y`, `debug`, `watch`, `learn`, `metrics`, `review`, `security`, `ship` | frozen (and an opening from a terminal is closed too) |
+| the session edits a code file (the build started in plain words) | frozen — except after `/kaizen:constraints`, which installs the tools that enforce the bar (scripts, CI, configuration) while it writes `CONSTRAINTS.md` |
+| you run `node $K contract open` in a terminal | open for every session, until a session edits code, types a build command, or `contract close` |
 
-Only you can open it: the phase is recorded by a UserPromptExpansion hook, which fires on commands **you
-type**, and Claude running `contract open` or writing `.kaizen/state/phase.json` is refused by the review
-gate's state protection. `node $K contract status` shows what is frozen and whether it is open.
+`/kaizen:ideate`, `adr`, `doubt`, `migrate` and the skills of Kaizen's own (`setup`, `learn`'s capture…)
+leave the phase as it is. Only you can open it: the phase is recorded by a UserPromptExpansion hook,
+which fires on commands **you type**, and Claude running `contract open` (however quoted), calling the
+state functions from a script, or writing `.kaizen/state/phase.json` is refused by the review gate's
+state protection. `node $K contract status` shows what is frozen and whether it is open.
+
+**Kaizen's own configuration is yours too.** Whatever the phase — and even with the contract off — an
+edit of `.kaizen/config.json` or `config.local.json` that **loosens a gate** gets the same stop-then-ask:
+a gate turned off (`gate.enabled`, `review.require_before_push`, `secrets.scan`, `contract.enabled`,
+`weakening.enabled`), `gate.max_blocks` lowered, `review.max_unreviewed_lines` raised, a path added to
+`secrets.ignore` or `weakening.ignore`, a glob removed from `contract.frozen`, `weakening.tests` or
+`weakening.ci`, a `verify` command changed or removed, or a file that would no longer be valid JSON (an
+unreadable configuration turns every gate off). Tightening and every other key are free. A Bash command
+writing either file is stopped: it cannot be checked key by key — use the Edit tool.
 
 **What Claude is told.** The criteria the change removes (`-`) or adds (`+`), and what to do instead:
 make the code meet the criterion as written; if it cannot, keep the criterion and tell you why; if the
@@ -150,9 +164,12 @@ the conflict.
 
 `weakening-gate.mjs`, PreToolUse on `Bash` (before `git commit`) and Stop.
 
-Before a `git commit` Claude runs, the hook reads what it is about to record — the index, plus what a
-`git add` in the same command, `commit -a` or commit paths bring in — and looks for the moves that make a
-check pass by lowering it:
+Before a `git commit` Claude runs, the hook reads what it is about to record — the index (a deletion
+staged in an earlier call included), plus what a `git add` or `git rm` in the same command, `commit -a`
+or commit paths bring in, simulated in a copy of the index (the real one is never touched) — and looks
+for the moves that make a check pass by lowering it. A command that **rewrites** an analysed file and
+commits it in the same call (`sed -i … tests/a.test.js && git commit -am wip`) cannot be read before it
+runs: it is stopped with a request to commit apart.
 
 | Kind | Detected in | Example |
 |---|---|---|
@@ -172,8 +189,13 @@ CircleCI, Azure Pipelines, Jenkins, Bitbucket, Buildkite, Travis and Woodpecker.
 
 **False positives are kept down by design.** Every count is **net, per file**: rewriting, renaming or
 moving tests and assertions keeps the count and passes; only a net loss speaks. A deleted test file and
-an added one with the same name are a move. Raising a threshold, removing a skip marker, making a job
-blocking again are silent: tightening never stops anything. Comments are not code. The rest:
+an added one with the same name are a move; cases folded into one parametrized test (`it.each`,
+`@pytest.mark.parametrize`, `@ParameterizedTest`, `[Theory]`, `t.Run`) are not fewer tests. Check
+commands are counted per command, not per line (`npm run lint && npm test` is two). `threshold`,
+`minimum` and `break` only count in a coverage configuration (JSON Schema and autoscaler minimums are
+product data); `|| true` after a cleanup (`rm -rf coverage || true`) is not a check ignored. Raising a
+threshold, removing a skip marker, making a job blocking again are silent: tightening never stops
+anything. Comments are not code. The rest:
 [False positives of the integrity gates](../troubleshooting.md#false-positives-of-the-integrity-gates).
 
 **At the end of a turn**, the Stop hook runs the same analysis on the **uncommitted** changes of the
@@ -195,6 +217,9 @@ finding, `--json` for the details). It is the answer to the first limit below.
 | freeze more (acceptance tests, golden files) | `contract.frozen` (path globs) |
 | no gate at all | `contract.enabled: false`, `weakening.enabled: false` — `doctor` says so |
 
+Edit `.kaizen/config.json` yourself for these: when Claude makes a change that loosens a gate, it stops
+and asks you first (above).
+
 ### Limits, honestly
 
 - **A hook is bypassed by a script in between.** The Bash check reads the command, not what a script it
@@ -213,6 +238,16 @@ finding, `--json` for the details). It is the answer to the first limit below.
 - **The phase depends on the commands you type.** Whether UserPromptExpansion fires for a slash command
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
+- **The end-of-turn check sees the files edited with Write/Edit.** A file changed by a Bash command is
+  not in the session's list: only the commit check (and CI) sees it.
+- **A parametrized refactor hides a loss.** When a file gains a parametrization, its counts are not
+  compared: dropping another test in the same commit passes. A refactor into a plain loop is not
+  recognized and asks (a false positive, below).
+- **Two sessions at once.** The offers (`gate-offers.json`) are read and written without a lock: two
+  sessions stopped at the same instant can lose one's offer (one more stop) or keep a spent one (one more
+  Claude Code prompt) — never a change let through without you.
+- **Windows.** Paths are compared as the repository's; a Git Bash path such as `/c/repo/SPEC.md` is not
+  recognized as one: a relative path or the Edit tool is.
 
 agent-skills' **floor guard** (from `/kaizen:constraints`) is the complement for the other ways a bar
 gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds edited down in

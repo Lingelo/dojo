@@ -25,9 +25,12 @@ const PUSH = /(^|[\s;&|(])(\S*\/)?git(\s+(-[cC]\s+\S+|--[\w-]+(=\S+)?))*\s+push(
 const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
-const CALLS = /\bnode\b[^;&|]*(contract|weakening)-gate\.mjs|kaizen\.mjs["']?\s+contract\s+open\b|\$K["']?\s+contract\s+open\b/;
+// Read on the command without quotes and with ${VAR} as $VAR: `node "$K" contract "open"` is the same call.
+// A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too.
+const CALLS = /\b(node|deno|bun)\b[^;&|]*((contract|weakening)-gate\.mjs|\bcontract\s+open\b)|\b(node|deno|bun)\b[\s\S]*\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/;
+const bare = command.replace(/["'`]/g, '').replace(/\$\{(\w+)\}/g, '$$$1');
 const tamper = input.tool_name === 'Bash'
-  ? (TAMPER.test(command) && /\.kaizen|review-hooks\.mjs/.test(command)) || CALLS.test(command)
+  ? (TAMPER.test(command) && /\.kaizen|review-hooks\.mjs/.test(command)) || CALLS.test(bare)
   : /\.kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
 const isBash = !input.tool_name || input.tool_name === 'Bash';
 

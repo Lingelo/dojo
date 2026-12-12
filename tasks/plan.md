@@ -20,25 +20,25 @@ CLI, metrics, hooks.json, diagrams and docs. Test first at each step.
 ## Task List
 
 ### Phase 1: Libraries
-- [ ] Task 1: contract.mjs — contract extraction, edit simulation, comparison, Bash writes, phase
-- [ ] Task 2: weakening.mjs — diff parsing and findings
+- [x] Task 1: contract.mjs — contract extraction, edit simulation, comparison, Bash writes, phase
+- [x] Task 2: weakening.mjs — diff parsing and findings
 
 ### Checkpoint: Libraries
-- [ ] Unit tests green
+- [x] Unit tests green
 
 ### Phase 2: Hooks
-- [ ] Task 3: contract-gate.mjs (PreToolUse + --phase) and post-edit phase close / session edits
-- [ ] Task 4: weakening-gate.mjs (PreToolUse commit + --stop), tamper list
+- [x] Task 3: contract-gate.mjs (PreToolUse + --phase) and post-edit phase close / session edits
+- [x] Task 4: weakening-gate.mjs (PreToolUse commit + --stop), tamper list
 
 ### Checkpoint: Hooks
-- [ ] Gate tests green, full suite green
+- [x] Gate tests green, full suite green
 
 ### Phase 3: Surface
-- [ ] Task 5: config keys, doctor checks, CLI (`contract`, `weakening`), metrics friction, hooks.json
-- [ ] Task 6: docs, diagrams, README, CHANGELOG, version 1.4.0, CLAUDE.md
+- [x] Task 5: config keys, doctor checks, CLI (`contract`, `weakening`), metrics friction, hooks.json
+- [x] Task 6: docs, diagrams, README, CHANGELOG, version 1.4.0, CLAUDE.md
 
 ### Checkpoint: Complete
-- [ ] Full suite green, own weakening scan clean on the branch, review recorded
+- [x] Full suite green, own weakening scan clean on the branch, review recorded
 
 ## Risks and Mitigations
 | Risk | Impact | Mitigation |

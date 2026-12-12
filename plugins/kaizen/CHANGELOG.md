@@ -36,6 +36,27 @@ Two gates against the agent grading its own work
 - `kaizen doctor`: `contract` and `weakening` checks — registered in `hooks.json`, on in the
   configuration, and what is frozen.
 - `metrics` friction: `contract` and `weakening` (asked, confirmed, refused, blocked at Stop, by kind).
+- **Kaizen's configuration protected**: an edit Claude makes to `.kaizen/config.json` or
+  `config.local.json` that loosens a gate (turned off, a path ignored, a frozen glob removed, a `verify`
+  command changed, invalid JSON) is stopped once then asks, whatever the phase; a Bash write to either
+  file is stopped. Your own edits are never checked.
+
+### Fixed (code review before release)
+- The commit check reads the commit as git will record it, in a copy of the index: a deletion staged in
+  an earlier call counts, a `git rm` in the same command too; a command that rewrites an analysed file
+  and commits it in the same call is asked to commit apart.
+- Bash writes: here-document bodies are data (an apostrophe no longer hides the next command), scripts
+  fed to an interpreter by a here-document, `bash -c`, `sh <<EOF`, `eval`, `git -C`, `>|`, `open(…, 'r+')`
+  are read; `perl -M… -ne` is a read.
+- No weakening: `threshold`/`minimum`/`break` only in coverage configurations (JSON Schema, autoscalers
+  are product data); parametrized refactors (`it.each`, `parametrize`…) pass; check commands counted per
+  command (`lint && test`); `|| :` is caught, `|| true` after a cleanup is not; a regex's `.test(` and a
+  Python `skip = 0` are not tests nor markers.
+- Task acceptance headers also read as `**Acceptance criteria**:` and `### Acceptance criteria`.
+- `/kaizen:constraints` stays open while it installs its tools (a code edit no longer freezes it); a
+  build command typed also closes an opening made from a terminal.
+- The state protection reads `node "$K" contract "open"` and `${K}` forms, and a script calling the state
+  writers (`setPhase`, `writeState`, `gateOffer`).
 
 ### Changed
 - The review gate's state protection covers the new state files (`phase.json`, `gate-offers.json`,

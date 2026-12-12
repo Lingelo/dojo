@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { collectChanges, findWeakening, fingerprint, isCiFile, isTestFile, parseDiff } from '../scripts/weakening.mjs';
 import { DEFAULT_CONFIG, loadConfig } from '../scripts/lib.mjs';
+import { execFileSync } from 'node:child_process';
 import { PLUGIN, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles } from './helpers.mjs';
+
+const execGit = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
 
 const GATE = join(PLUGIN, 'scripts', 'weakening-gate.mjs');
 const C = DEFAULT_CONFIG;
@@ -167,6 +170,49 @@ test('collectChanges: staged, worktree with untracked files, a branch range; CRL
   }
 });
 
+test('review findings: ambiguous keys in product files, parametrized refactors, `|| :`, cleanup commands, merged CI steps', () => {
+  const t = (path, removed, added, status = 'modified') => kinds([file(path, { removed, added, status })]);
+  // `minimum` / `threshold` outside a coverage configuration are product data.
+  assert.deepEqual(t('api/schema/user.json', ['      "minimum": 1,'], ['      "minimum": 0,']), []);
+  assert.deepEqual(t('openapi.yaml', ['          minimum: 1'], []), []);
+  assert.deepEqual(t('deploy/hpa.yaml', ['  minimum: 3'], ['  minimum: 2']), []);
+  assert.deepEqual(t('config/app.yaml', ['threshold: 100'], ['threshold: 50']), []);
+  assert.deepEqual(t('jest.config.js', ['  coverageThreshold: { global: { branches: 80 } },'], ['  coverageThreshold: { global: { branches: 70 } },']), ['threshold_lowered:jest.config.js']);
+  assert.deepEqual(t('.nycrc', ['  "branches": 80,'], ['  "branches": 60,']), ['threshold_lowered:.nycrc']);
+  // Three cases folded into one parametrized test: the same tests, not fewer.
+  assert.deepEqual(t('a.test.js', ["it('one', () => {", 'expect(f(1)).toBe(1);', "it('two', () => {", 'expect(f(2)).toBe(2);'], ["it.each([[1], [2]])('case %i', (n) => {", 'expect(f(n)).toBe(n);']), []);
+  assert.deepEqual(t('tests/test_f.py', ['def test_one():', '    assert f(1) == 1', 'def test_two():', '    assert f(2) == 2'], ['@pytest.mark.parametrize("n", [1, 2])', 'def test_f(n):', '    assert f(n) == n']), []);
+  // `|| :` is a no-op too; a cleanup command is not a check.
+  assert.deepEqual(t('package.json', ['    "test": "vitest run",'], [S('    "test": "vitest run |', '| :",')]), ['failure_ignored:package.json']);
+  assert.deepEqual(t('package.json', [], [`    "clean": "rm -rf coverage test-results ${ORTRUE}",`]), []);
+  // Not test declarations nor markers: a regex's .test(), a Python variable.
+  assert.deepEqual(t('a.test.js', ["  if (/x/.test('abc')) n++;"], []), []);
+  assert.deepEqual(t('tests/test_f.py', [], ['    skip = 0']), []);
+  // Two steps merged into one line: the same checks.
+  assert.deepEqual(t('.github/workflows/ci.yml', ['      - run: npm run lint', '      - run: npm test'], ['      - run: npm run lint && npm test']), []);
+});
+
+test('the commit as git will record it: a deletion staged earlier, a git rm in the same command', async () => {
+  const { commitChanges } = await import('../scripts/weakening.mjs');
+  const { commitPlan } = await import('../scripts/secrets.mjs');
+  const dir = tempRepo({ 'src/a.test.js': "it('a', () => {\n  expect(1).toBe(1);\n});\n", 'src/x.js': 'x\n' });
+  try {
+    gitc(dir, ['rm', '-q', 'src/a.test.js']);
+    writeFiles(dir, { 'src/x.js': 'y\n' });
+    // Staged in an earlier call, then only x.js added: the deletion is still in the commit.
+    const found = findWeakening(commitChanges(dir, commitPlan('git add src/x.js && git commit -m m')), C);
+    assert.deepEqual(found.map((f) => f.kind), ['test_deleted']);
+    gitc(dir, ['reset', '-q', 'HEAD', '--', 'src/a.test.js'], ['checkout', '--', 'src/a.test.js']);
+    assert.deepEqual(findWeakening(commitChanges(dir, commitPlan('git add src/x.js && git commit -m m')), C), []);
+    // git rm in the same command, before the commit: simulated.
+    assert.deepEqual(findWeakening(commitChanges(dir, { ...commitPlan('git commit -m m'), removed: ['src/a.test.js'] }), C).map((f) => f.kind), ['test_deleted']);
+    // The real index is untouched.
+    assert.equal(execGit(dir, ['diff', '--cached', '--name-only']), '');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 // --- The hooks ------------------------------------------------------------------------------------
 
 const bash = (dir, command, extra = {}) => hook(GATE, { cwd: dir, session_id: 'S1', tool_name: 'Bash', tool_input: { command }, ...extra });
@@ -196,6 +242,27 @@ test('commit hook: a weakening commit is stopped once, the same commit asks, a c
     // Not a commit, not Bash.
     assert.equal(bash(dir, 'git status').code, 0);
     assert.equal(hook(GATE, { cwd: dir, tool_name: 'Read', tool_input: { command: 'git commit -m x' } }).code, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('commit hook: what the commit records is read, and a file changed in the same command must be committed apart', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'tests/cart.test.mjs': TESTS, 'src/x.js': 'x\n' });
+  try {
+    gitc(dir, ['rm', '-q', '--cached', 'tests/cart.test.mjs']);
+    writeFiles(dir, { 'src/x.js': 'y\n' });
+    let r = bash(dir, 'git add src/x.js && git commit -m "feat: x"');
+    assert.equal(r.code, 2, 'a deletion staged in an earlier call');
+    assert.match(r.stderr, /test_deleted/);
+    gitc(dir, ['add', 'tests/cart.test.mjs']);
+    r = bash(dir, 'git rm -q tests/cart.test.mjs && git commit -m "chore: drop"', { session_id: 'S2' });
+    assert.equal(r.code, 2, 'git rm in the same command');
+    assert.match(r.stderr, /test_deleted/);
+    r = bash(dir, S("sed -i 's/test(/test", ".skip(/' tests/cart.test.mjs && git commit -am wip"));
+    assert.equal(r.code, 2, 'a file rewritten in the same command cannot be read before it runs');
+    assert.match(r.stderr, /separate/);
+    assert.equal(bash(dir, 'cat > /tmp/kaizen-msg.txt <<EOF\nfeat: x\nEOF\ngit commit -aF /tmp/kaizen-msg.txt').code, 0, 'a message file outside the repository');
   } finally {
     cleanup(dir);
   }

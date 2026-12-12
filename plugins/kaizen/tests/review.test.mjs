@@ -186,6 +186,10 @@ test('the frozen contract and no-weakening state is protected too: Claude cannot
     'node plugins/kaizen/scripts/kaizen.mjs contract open',
     `echo '{"command_name":"kaizen:spec"}' | node scripts/contract-gate.mjs --phase`,
     `echo '{}' | node "/x/scripts/weakening-gate.mjs" --stop`,
+    'node "$K" contract "open"',
+    'node "${K}" contract open',
+    "node kaizen.mjs contract 'open'",
+    `node -e "import('./scripts/contract.mjs').then((m) => m.setPhase(process.cwd(), '*', 'open', 'x'))"`,
   ]) {
     const r = prePush(dir, c);
     assert.equal(r.status, 2, c);

@@ -6,13 +6,13 @@
 changed, whether a Bash command writes a contract file, and the session phase.
 
 **Acceptance criteria:**
-- [ ] Success criteria bullets of a spec and acceptance blocks of tasks extracted, ticks ignored
-- [ ] Removing or rewording a criterion is a change; adding one or ticking is not
-- [ ] CONSTRAINTS.md: any change but Measured / Last reviewed is a change
-- [ ] Bash writes detected (redirection, sed -i, tee, mv/cp target, rm, git checkout/restore), reads not
+- [x] Success criteria bullets of a spec and acceptance blocks of tasks extracted, ticks ignored
+- [x] Removing or rewording a criterion is a change; adding one or ticking is not
+- [x] CONSTRAINTS.md: any change but Measured / Last reviewed is a change
+- [x] Bash writes detected (redirection, sed -i, tee, mv/cp target, rm, git checkout/restore), reads not
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/contract.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/contract.test.mjs`
 
 **Dependencies:** None
 
@@ -27,11 +27,11 @@ changed, whether a Bash command writes a contract file, and the session phase.
 **Description:** Parse a unified diff and report the moves that weaken verification, net per file.
 
 **Acceptance criteria:**
-- [ ] Each kind of the spec detected on a fixture diff
-- [ ] Moves, renames, swapped assertions and raised thresholds produce no finding
+- [x] Each kind of the spec detected on a fixture diff
+- [x] Moves, renames, swapped assertions and raised thresholds produce no finding
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/weakening.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/weakening.test.mjs`
 
 **Dependencies:** None
 
@@ -47,10 +47,10 @@ changed, whether a Bash command writes a contract file, and the session phase.
 closes the phase on a code edit and records the session's edited files.
 
 **Acceptance criteria:**
-- [ ] Stopped once, then ask, bypass refused; open phase lets it through; code edit closes it
+- [x] Stopped once, then ask, bypass refused; open phase lets it through; code edit closes it
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/contract.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/contract.test.mjs`
 
 **Dependencies:** Task 1
 
@@ -66,10 +66,10 @@ closes the phase on a code edit and records the session's edited files.
 **Description:** PreToolUse on `git commit`, Stop once per findings set; tamper list extended.
 
 **Acceptance criteria:**
-- [ ] Commit weakening stopped once then asks; clean commit passes; Stop blocks once then lets go
+- [x] Commit weakening stopped once then asks; clean commit passes; Stop blocks once then lets go
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/weakening.test.mjs plugins/kaizen/tests/review.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/weakening.test.mjs plugins/kaizen/tests/review.test.mjs`
 
 **Dependencies:** Task 2
 
@@ -84,10 +84,10 @@ closes the phase on a code edit and records the session's edited files.
 **Description:** The gates wired and visible.
 
 **Acceptance criteria:**
-- [ ] `contract` and `weakening` config keys; doctor checks; CLI commands; friction in metrics
+- [x] `contract` and `weakening` config keys; doctor checks; CLI commands; friction in metrics
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 3, 4
 
@@ -105,11 +105,11 @@ closes the phase on a code edit and records the session's edited files.
 **Description:** Every page the request lists, the diagrams, 1.4.0.
 
 **Acceptance criteria:**
-- [ ] gates.md, features.md, configuration.md, troubleshooting.md, README, positioning.md, CHANGELOG, CLAUDE.md
-- [ ] Limits stated honestly
+- [x] gates.md, features.md, configuration.md, troubleshooting.md, README, positioning.md, CHANGELOG, CLAUDE.md
+- [x] Limits stated honestly
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Task 5
 

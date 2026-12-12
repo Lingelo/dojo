@@ -8,6 +8,9 @@
 //              permission prompt, which only the user answers (refused in bypass mode). Write/Edit/
 //              MultiEdit: the file after the edit is rebuilt and both contracts compared. Bash cannot be
 //              simulated: a command that writes an existing contract file is stopped. Reading is free.
+//              Whatever the phase, an edit of .kaizen/config.json or config.local.json that loosens a gate
+//              (one turned off, a path ignored, a verify command changed — contract.mjs configLoosening)
+//              is stopped the same way: the gates' configuration is the user's.
 //   --phase    UserPromptExpansion on a /kaizen: command typed by the user: /kaizen:spec, plan and
 //              constraints open the contract for the session, the build, test and review commands
 //              freeze it (scripts/contract.mjs). Claude cannot type a command: only the user opens it.
@@ -31,45 +34,107 @@ try {
   const { existsSync } = await import('node:fs');
   const { isAbsolute, join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
-  const { askUser, gateOffer, loadConfig, logFriction, repoRelative, repoRoot } = await import('./lib.mjs');
-  const { applyEdit, bashWrites, contractChange, contractKind, contractOf, phaseForCommand, phaseOf, setPhase } = await import('./contract.mjs');
+  const { askUser, gateOffer, loadConfig, logFriction, mergeConfig, repoRelative, repoRoot } = await import('./lib.mjs');
+  const { CONFIG_FILES, applyEdit, bashWrites, configLoosening, contractChange, contractKind, contractOf, phaseForCommand, phaseOf, setPhase } = await import('./contract.mjs');
   const cwd = input.cwd || process.cwd();
   const root = repoRoot(cwd);
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
   const config = loadConfig(root);
-  if (config.contract.enabled === false) process.exit(0);
   const session = input.session_id || null;
 
   if (mode === 'phase') {
-    const phase = phaseForCommand(input.command_name);
+    const phase = config.contract.enabled !== false && phaseForCommand(input.command_name);
     if (phase && session) setPhase(root, session, phase, String(input.command_name).replace(/^\//, ''));
     process.exit(0);
   }
 
-  if (phaseOf(root, session).phase === 'open') process.exit(0);
-
   const relOf = (p) => {
     const rel = repoRelative(root, p, cwd);
-    return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
+    return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel.split('\\').join('/');
   };
   const read = (rel) => (existsSync(join(root, rel)) ? readFileSync(join(root, rel), 'utf8') : null);
   const hash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 12);
   const quote = (list, sign) => list.slice(0, 8).map((i) => `  ${sign} "${i.length > 140 ? `${i.slice(0, 137)}…` : i}"`).join('\n') + (list.length > 8 ? `\n  … and ${list.length - 8} more` : '');
+  const command = tool === 'Bash' ? String(input.tool_input?.command || '') : '';
+  const kaizen = fileURLToPath(new URL('./kaizen.mjs', import.meta.url));
+
+  // Stopped once (Claude asks the user), the same change retried asks the user in Claude Code's prompt.
+  const stop = ({ key, rel, contract, via, first, confirm, safe, context }) => {
+    key = `${session}:${key}`; // the offer belongs to the session that was stopped
+    if (!gateOffer(root, key)) {
+      logFriction(root, { gate: 'contract', kind: 'asked', file: rel, contract, via, source: 'claude' });
+      process.stderr.write(first);
+      process.exit(2);
+    }
+    logFriction(root, { gate: 'contract', kind: input.permission_mode === 'bypassPermissions' ? 'refused' : 'confirm_asked', file: rel, contract, source: 'claude' });
+    askUser(input, confirm, safe, context);
+  };
+
+  // --- Kaizen's configuration: whatever the phase, and with the contract off (it guards every gate). ---
+  const isConfig = (p) => CONFIG_FILES.includes(relOf(p) || '');
+  let loosened = null;
+  let configRel = null;
+  if (tool === 'Bash') {
+    const writes = bashWrites(command, isConfig);
+    if (writes.length) {
+      configRel = relOf(writes[0].path);
+      loosened = [`written by a shell command (${writes[0].how}) — cannot be checked key by key`];
+    }
+  } else {
+    const rel = relOf(String(input.tool_input?.file_path || ''));
+    if (rel && CONFIG_FILES.includes(rel)) {
+      const after = applyEdit(read(rel), tool, input.tool_input);
+      if (after !== null) {
+        configRel = rel;
+        const other = CONFIG_FILES.find((f) => f !== rel);
+        try {
+          const parse = (t) => (t === null || !t.trim() ? {} : JSON.parse(t));
+          const next = { [rel]: parse(after), [other]: parse(read(other)) };
+          loosened = configLoosening(config, mergeConfig(next['.kaizen/config.json'], next['.kaizen/config.local.json']));
+        } catch {
+          loosened = ['the file would not be valid JSON — every Kaizen gate turns off with an unreadable configuration'];
+        }
+        if (!loosened.length) loosened = null;
+      }
+    }
+  }
+  if (loosened) {
+    stop({
+      key: `config:${configRel}:${hash(tool === 'Bash' ? command : JSON.stringify(input.tool_input || {}))}`,
+      rel: configRel,
+      contract: 'config',
+      via: tool === 'Bash' ? 'bash' : tool,
+      first:
+        `[kaizen] ${configRel} configures the gates that check this work, and this ${tool === 'Bash' ? 'command' : 'edit'} loosens them:\n` +
+        `${loosened.map((l) => `  - ${l}`).join('\n')}\n` +
+        'What to do instead:\n' +
+        '  - Leave the gate as it is and fix what it reports (a false positive: say so to the user, with the finding).\n' +
+        `  - Tightening a gate and the other keys are free${tool === 'Bash' ? ' with the Edit tool' : ''}.\n` +
+        '  - Loosening one is the user\'s call. Ask them now with AskUserQuestion (in their language):\n' +
+        '      1. "Keep the gate (Recommended)";\n' +
+        '      2. "Loosen it" — retry the same change: Claude Code will ask them to confirm it.\n' +
+        'Non-interactive or autonomous flow: nobody to ask — keep the configuration and report the conflict.\n',
+      confirm: `[kaizen] Loosen Kaizen's gates in ${configRel} (${loosened.join('; ')})? Claude asked you first; approve only if you chose it.`,
+      safe: 'Keep the configuration; the user edits it themselves if they want the gate off.',
+      context: '[kaizen] If the user declined, the gates stay as they are: fix what they report, or report why it cannot be fixed.',
+    });
+  }
+
+  // --- The contract ------------------------------------------------------------------------------------
+  if (config.contract.enabled === false) process.exit(0);
+  if (phaseOf(root, session).phase === 'open') process.exit(0);
   const WHAT = { spec: 'success criteria', tasks: 'acceptance criteria', constraints: 'quality bar', frozen: 'frozen file' };
 
   let rel = null;
   let detail = '';
   let key = null;
-  let viaBash = false;
   if (tool === 'Bash') {
-    const command = String(input.tool_input?.command || '');
     const writes = bashWrites(command, (p) => {
       const r = relOf(p);
       return Boolean(r && contractKind(r, config) && contractOf(r, read(r), config));
     });
     if (!writes.length) process.exit(0);
     rel = relOf(writes[0].path);
-    viaBash = true;
     detail = writes.map((w) => `  ${relOf(w.path)} (${w.how})`).join('\n');
     key = `contract:bash:${hash(command)}`;
   } else {
@@ -84,34 +149,29 @@ try {
     detail = [change.removed.length && `${quote(change.removed, '-')}`, change.added.length && quote(change.added, '+')].filter(Boolean).join('\n');
     key = `contract:${rel}:${hash(JSON.stringify(contractOf(rel, after, config)?.items || []))}`;
   }
-  // The offer belongs to the session that was stopped: another session's retry is a new question.
-  key = `${session}:${key}`;
+  const viaBash = tool === 'Bash';
   const kind = contractKind(rel, config);
   const what = `${rel} (${WHAT[kind]})`;
-
-  if (!gateOffer(root, key)) {
-    logFriction(root, { gate: 'contract', kind: 'asked', file: rel, contract: kind, via: viaBash ? 'bash' : tool, source: 'claude' });
-    process.stderr.write(
+  stop({
+    key,
+    rel,
+    contract: kind,
+    via: viaBash ? 'bash' : tool,
+    first:
       `[kaizen] Frozen contract: ${what} is what this work is graded on, and it is frozen while building.\n` +
-        `${viaBash ? 'This command writes it:' : 'This edit changes it:'}\n${detail}\n` +
-        'What to do instead:\n' +
-        '  - Make the code meet the criterion as written. If it cannot, leave the criterion and tell the user why.\n' +
-        `  - Ticking a box ([ ] → [x]) and adding a criterion are allowed${viaBash ? ' with the Edit tool (a Bash command cannot be checked line by line)' : ''}.\n` +
-        '  - If the criterion itself is wrong, that is the user\'s call. Ask them now with AskUserQuestion (in their language):\n' +
-        '      1. "Keep the contract (Recommended)" — the work adapts to it;\n' +
-        '      2. "Change it" — retry the same change: Claude Code will ask them to confirm it.\n' +
-        '    Or they reopen the contract by typing /kaizen:spec (or /kaizen:plan, /kaizen:constraints).\n' +
-        'Non-interactive or autonomous flow: nobody to ask — keep the contract and report the conflict.\n',
-    );
-    process.exit(2);
-  }
-  logFriction(root, { gate: 'contract', kind: input.permission_mode === 'bypassPermissions' ? 'refused' : 'confirm_asked', file: rel, contract: kind, source: 'claude' });
-  askUser(
-    input,
-    `[kaizen] Change the frozen contract ${what} while building? Claude asked you first; approve only if the criterion itself was wrong.`,
-    `Keep the contract, or the user types /kaizen:spec (or runs \`node "${fileURLToPath(new URL('./kaizen.mjs', import.meta.url))}" contract open\` in a terminal) and Claude retries.`,
-    '[kaizen] If the user declined, the contract stands: make the code meet it, or report why it cannot.',
-  );
+      `${viaBash ? 'This command writes it:' : 'This edit changes it:'}\n${detail}\n` +
+      'What to do instead:\n' +
+      '  - Make the code meet the criterion as written. If it cannot, leave the criterion and tell the user why.\n' +
+      `  - Ticking a box ([ ] → [x]) and adding a criterion are allowed${viaBash ? ' with the Edit tool (a Bash command cannot be checked line by line)' : ''}.\n` +
+      '  - If the criterion itself is wrong, that is the user\'s call. Ask them now with AskUserQuestion (in their language):\n' +
+      '      1. "Keep the contract (Recommended)" — the work adapts to it;\n' +
+      '      2. "Change it" — retry the same change: Claude Code will ask them to confirm it.\n' +
+      '    Or they reopen the contract by typing /kaizen:spec (or /kaizen:plan, /kaizen:constraints).\n' +
+      'Non-interactive or autonomous flow: nobody to ask — keep the contract and report the conflict.\n',
+    confirm: `[kaizen] Change the frozen contract ${what} while building? Claude asked you first; approve only if the criterion itself was wrong.`,
+    safe: `Keep the contract, or the user types /kaizen:spec (or runs \`node "${kaizen}" contract open\` in a terminal) and Claude retries.`,
+    context: '[kaizen] If the user declined, the contract stands: make the code meet it, or report why it cannot.',
+  });
 } catch (err) {
   process.stderr.write(`[kaizen] contract-gate: ${err.message} — let through.\n`);
   process.exit(0);

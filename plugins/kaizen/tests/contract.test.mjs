@@ -145,6 +145,27 @@ test('bashWrites: a command that writes a contract file, not one that reads it',
   assert.deepEqual(writes(`node -e "console.log(require('fs').readFileSync('SPEC.md','utf8'))"`), []);
 });
 
+test('review findings: here-documents, shells, git -C, >|, r+ and perl -M are read right', () => {
+  const isContract = (p) => /(^|\/)(SPEC\.md|CONSTRAINTS\.md|tasks\/todo\.md)$/.test(p);
+  const writes = (c) => bashWrites(c, isContract).map((w) => w.path);
+  assert.deepEqual(writes("python3 - <<'EOF'\nopen('SPEC.md', 'w').write('')\nEOF"), ['SPEC.md']);
+  assert.deepEqual(writes("node <<EOF\nrequire('fs').writeFileSync('CONSTRAINTS.md', '')\nEOF"), ['CONSTRAINTS.md']);
+  assert.deepEqual(writes('bash -c "echo x > SPEC.md"'), ['SPEC.md']);
+  assert.deepEqual(writes('git -C . checkout -- SPEC.md'), ['SPEC.md']);
+  assert.deepEqual(writes('echo x >| SPEC.md'), ['SPEC.md']);
+  assert.deepEqual(writes(`python3 -c "open('SPEC.md','r+').write('')"`), ['SPEC.md']);
+  assert.deepEqual(writes("cat <<EOF\ndon't\nEOF\nrm SPEC.md"), ['SPEC.md'], 'an apostrophe in a here-document');
+  assert.deepEqual(writes("perl -Mstrict -ne 'print if /x/' SPEC.md"), []);
+  assert.deepEqual(writes("cat <<'EOF' > /tmp/notes.md\nSPEC.md > x\nEOF"), [], 'a here-document body is data');
+});
+
+test('review findings: task acceptance headers in their other spellings', () => {
+  const a = '## Task 1: X\n\n**Acceptance criteria**:\n- [ ] One\n\n**Verification:**\n- [ ] `npm test`\n';
+  const b = '## Task 1: X\n\n### Acceptance criteria\n- [ ] One\n\n### Verification\n- [ ] `npm test`\n';
+  assert.deepEqual(contractOf('tasks/todo.md', a, CONFIG).items, ['One']);
+  assert.deepEqual(contractOf('tasks/todo.md', b, CONFIG).items, ['One']);
+});
+
 test('phase: frozen by default, opened by the spec commands, closed by build commands', () => {
   assert.equal(phaseForCommand('kaizen:spec'), 'open');
   assert.equal(phaseForCommand('/kaizen:plan'), 'open');
@@ -256,6 +277,39 @@ test('hook: the phase — /kaizen:spec opens the contract, a code edit or /kaize
     expand(dir, 'kaizen:spec');
     hook(POST_EDIT, { cwd: dir, session_id: 'S1', tool_name: 'Edit', tool_input: { file_path: join(dir, 'SPEC.md') } });
     assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x').code, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('hook: /kaizen:constraints stays open while it installs its tools; a typed build freezes a contract opened from a terminal', () => {
+  const dir = kaizenRepo({ 'package.json': '{}\n' });
+  try {
+    expand(dir, 'kaizen:constraints');
+    hook(POST_EDIT, { cwd: dir, session_id: 'S1', tool_name: 'Edit', tool_input: { file_path: join(dir, 'package.json') } });
+    assert.equal(edit(dir, 'CONSTRAINTS.md', '≥ 80%', '≥ 70%').code, 0, 'the constraints phase installs scripts and CI');
+    writeFiles(dir, { '.kaizen/state/phase.json': { repo: { phase: 'open', by: 'cli', at: new Date().toISOString() } } });
+    assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x', { session_id: 'S3' }).code, 0);
+    expand(dir, 'kaizen:build', 'S3');
+    assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x', { session_id: 'S3' }).code, 2);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('hook: loosening a gate in .kaizen/config.json or config.local.json is the user\'s call, whatever the phase', () => {
+  const dir = kaizenRepo();
+  const write = (file, content, session = 'S1') => hook(GATE, { cwd: dir, session_id: session, tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', file), content } });
+  try {
+    expand(dir, 'kaizen:spec');
+    let r = write('config.json', JSON.stringify({ weakening: { enabled: false } }));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /weakening\.enabled/);
+    assert.equal(write('config.local.json', JSON.stringify({ contract: { enabled: false } }), 'S2').code, 2);
+    assert.equal(write('config.local.json', JSON.stringify({ weakening: { ignore: ['**'] } }), 'S3').code, 2);
+    assert.equal(write('config.json', '{ "verify": ', 'S4').code, 2, 'unreadable configuration turns every gate off');
+    assert.equal(write('config.json', JSON.stringify({ verify: { test: 'npm test' }, contract: { frozen: ['tests/acceptance/**'] } }), 'S5').code, 0, 'tightening and other keys are free');
+    assert.equal(bash(dir, 'echo {} > .kaizen/config.local.json', { session_id: 'S6' }).code, 2);
   } finally {
     cleanup(dir);
   }

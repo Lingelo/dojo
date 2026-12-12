@@ -13,6 +13,11 @@ decision, only read from `config.json`.
 See the effective configuration: `node $K config`. Create the file: `/kaizen:setup` or `node $K init`.
 agent-skills has no configuration of its own: its quality bar is `CONSTRAINTS.md` (`/kaizen:constraints`).
 
+These files configure the gates that check Claude's work, so a change **Claude** makes that loosens a
+gate — one turned off, a path ignored, a frozen glob removed, a `verify` command changed, invalid JSON —
+stops once and asks you, like the frozen contract ([the list](../concepts/gates.md#the-frozen-contract)).
+Your own edits are never checked.
+
 ## Full example
 
 ```json

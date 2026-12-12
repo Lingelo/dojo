@@ -85,6 +85,9 @@ Known, and what to do:
 | a check moved from CI to a reusable workflow or a Makefile target | weakening | fewer check commands in that CI file | commit the target first; confirm |
 | a coverage key renamed (`fail_under` → `minimum`) | weakening | the old key is "removed" | confirm once |
 | a test helper under `tests/` (not a test) loses an `expect` | weakening | path says test file | `weakening.ignore: ["tests/helpers/**"]` |
+| cases folded into a plain loop (`for (const c of cases) it(…)`) | weakening | only `.each`, `parametrize`, `@ParameterizedTest`, `[Theory]`, `t.Run` are read as parametrization | confirm once |
+| "commit it apart": a command writes a test, CI or configuration file (a report redirected to `results.json` included) and commits in the same call | weakening | the check runs before the command, it cannot read what the command will write | two Bash calls, or write the report outside the repository |
+| Claude fixes a wrong `verify` command in `.kaizen/config.json` | contract (configuration) | a changed `verify` command could loosen the quality gate | confirm once, or edit it yourself |
 | ticking a box with `sed -i` | contract | Bash cannot be simulated | use the Edit tool |
 | updating `CONSTRAINTS.md` outside `Measured` after a ratchet | contract | the whole file is the bar | `/kaizen:constraints`, which opens it |
 | a spec refined after code was edited in the same session | contract | the first code edit freezes it | type `/kaizen:spec` again |

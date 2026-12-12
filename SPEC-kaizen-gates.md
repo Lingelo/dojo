@@ -1,6 +1,6 @@
 # Spec: Kaizen 1.4.0 — two gates against the agent grading its own work
 
-Status: in progress
+Status: done
 
 > Spec and plan gates approved in advance by Angelo (headless run, 2026-12-12): no question asked,
 > decisions below are the author's and flagged with their trade-off.

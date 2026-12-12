@@ -106,6 +106,12 @@ function readJson(file) {
 export function loadConfig(root) {
   const base = root ? readJson(join(root, '.kaizen', 'config.json')) || {} : {};
   const local = root ? readJson(join(root, '.kaizen', 'config.local.json')) || {} : {};
+  return mergeConfig(base, local);
+}
+
+// The configuration config.json and config.local.json make together (contract-gate compares it before
+// and after an edit of either).
+export function mergeConfig(base = {}, local = {}) {
   const { docs_root: _ignored, ...localRest } = local;
   const merged = { ...DEFAULT_CONFIG, ...base, ...localRest };
   merged.gate = { ...DEFAULT_CONFIG.gate, ...(base.gate || {}), ...(local.gate || {}) };
@@ -467,9 +473,9 @@ export function runVerify(root, { only, timeoutSeconds, budgetSeconds, overrides
 // Git: default branch, comparison base, diff size
 // ---------------------------------------------------------------------------
 
-export function git(root, args, { allowFail = false } = {}) {
+export function git(root, args, { allowFail = false, env = null } = {}) {
   try {
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024, ...(env ? { env: { ...process.env, ...env } } : {}) }).trim();
   } catch (err) {
     if (allowFail) return null;
     throw new Error(`git ${args.join(' ')} : ${String(err.stderr || err.message).trim().split('\n')[0]}`);

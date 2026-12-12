@@ -22,8 +22,9 @@
 // kept, a script changed to `echo ok`, suppression comments (agent-skills' floor guard).
 
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { git, globToRegex } from './lib.mjs';
 
 const CODE_EXT = /\.(m?[jt]sx?|c[jt]s|py|go|java|kts?|scala|groovy|cs|fs|vb|rs|rb|php|swift|exs?|erl|clj|dart|c|cc|cpp|h|hpp|m|mm|lua|r|jl|feature)$/i;
@@ -39,6 +40,9 @@ const COVERAGE_FILE = /(jest|vitest|vite|karma|nyc|c8|coverage|codecov|stryker|p
 const matches = (globs, p) => (globs || []).some((g) => globToRegex(g).test(p));
 export const isTestFile = (p, config) => !/\.(md|mdx|txt|rst)$/i.test(p) && (matches(config?.weakening?.tests, p) || (CODE_EXT.test(p) && TEST_PATH.test(p) && !NOT_TEST.test(p)));
 export const isCiFile = (p, config) => CI_PATH.test(p) || matches(config?.weakening?.ci, p);
+// A file the analysis reads at all (the commit hook asks for it to be committed apart from the command
+// that writes it).
+export const isAnalysed = (p, config) => !matches(config?.weakening?.ignore, p) && !/(^|\/)\.kaizen\//.test(p) && (isTestFile(p, config) || isCiFile(p, config) || RUNNER_FILE.test(p) || CONFIG_DATA.test(p) || CONFIG_CODE.test(p));
 
 // --- Patterns -------------------------------------------------------------------------------------
 
@@ -52,11 +56,11 @@ const SKIP = [
   /@(pytest\.mark\.(skip|skipif|xfail)|unittest\.(skip\w*|expectedFailure))\b|\bpytest\.(skip|xfail)\s*\(|\bself\.skipTest\s*\(/,
   /@(Disabled|Ignore|Ignored)\b|\[(Ignore|Explicit)\b|\bSkip\s*=\s*["@$]/,
   /#\[ignore\b/,
-  /^\s*(skip|pending)(\s|\(|$|['"])/,
+  /^\s*(skip|pending)(\s*\(|\s*['"]|\s*$)/,
   /\bmarkTest(Skipped|Incomplete)\s*\(|\bXCTSkip\b/,
 ];
 const DECL = [
-  /\b[xf]?(it|test|specify|scenario)(\.\w+)*\s*\(\s*['"`]/,
+  /(?<![\w.$])[xf]?(it|test|specify|scenario)(\.\w+)*\s*\(\s*['"`]/,
   /^\s*(async\s+)?def\s+test\w*/,
   /\bfunc(tion)?\s+(\(\w+\s+\*?\w+\)\s+)?[Tt]est\w*\s*\(/,
   /@(Test|ParameterizedTest|RepeatedTest|TestFactory|test)\b/,
@@ -68,10 +72,17 @@ const ASSERT = /\b(expect|assert\w*|XCTAssert\w*|verify)\s*[(!]|\b(assert|requir
 const CI_OFF = [/^\s*-?\s*continue-on-error:\s*(true|['"]true['"])\s*$/, /^\s*-?\s*allow_failure:\s*(true|['"]true['"])\s*$/, /^\s*-?\s*if:\s*(false|['"]false['"]|\$\{\{\s*false\s*\}\})\s*$/, /^\s*-?\s*when:\s*never\s*$/];
 const CHECK = /\b(test|tests|lint|typecheck|type-check|tsc|eslint|biome|ruff|flake8|pylint|mypy|pyright|pytest|jest|vitest|mocha|rspec|phpunit|clippy|vet|coverage|audit|verify|check)\b/;
 const RUNNER = /\b(npm|pnpm|yarn|npx|bunx?|node|make|go|cargo|python3?|pytest|mvnw?|gradlew?|bundle|rake|tox|nox|uv|poetry|just|task|dotnet|swift|composer|php|ruff|mypy|eslint|tsc|jest|vitest|biome)\b|vendor\/bin\//;
-const IGNORED = /\|\|\s*(true|:|exit\s+0)\b|;\s*(true|exit\s+0)\s*['"]?,?\s*$/;
+const IGNORED = /\|\|\s*(?:true\b|:(?![\w:])|exit\s+0\b)|;\s*(true|exit\s+0)\s*['"]?,?\s*$/;
+// A command whose failure does not matter: cleaning up, not checking.
+const CLEANUP = /(^|["'\s:])(rm|rmdir|mkdir|cp|mv|ln|touch|chmod|chown|echo|printf|kill|pkill|killall|docker\s+(rm|stop|kill))\s/;
 const LABEL = /^\s*-?\s*(name|description|title):/;
+// One test declaration run on a table: several cases folded into one is not fewer tests.
+const PARAM = /\.each\s*[(`]|@pytest\.mark\.parametrize\b|@parameterized\b|@ParameterizedTest\b|@(CsvSource|ValueSource|MethodSource|EnumSource)\b|\[(Theory|InlineData|TestCase|TestCaseSource|DataRow)\b|\bt\.Run\s*\(|^\s*where:\s*$/;
 
-const MIN_STRONG = /^(fail[_-]?under|cov[_-]?fail[_-]?under|min[_-]?coverage|minimum[_-]?coverage|coverage[_-]?(threshold|min|minimum)|threshold|thresholds|min[_-]?score|minimum[_-]?score|fail[_-]?if[_-]?coverage[_-]?below|mutation[_-]?threshold|break|minimumcoverage|coveredratio|minimum)$/i;
+// Unambiguous coverage keys count anywhere in a quality configuration; `threshold`, `minimum`, `break`
+// also name product data (JSON Schema, autoscalers…) and only count in a coverage configuration.
+const MIN_STRONG = /^(fail[_-]?under|cov[_-]?fail[_-]?under|min[_-]?coverage|minimum[_-]?coverage|coverage[_-]?(threshold|min|minimum)|min[_-]?score|minimum[_-]?score|fail[_-]?if[_-]?coverage[_-]?below|mutation[_-]?threshold|minimumcoverage|coveredratio)$/i;
+const MIN_AMBIGUOUS = /^(threshold|thresholds|minimum|break)$/i;
 const MIN_GENERIC = /^(lines|branches|functions|statements|global|perfile)$/i;
 const MAX = /^(max[_-]?warnings|max[_-]?complexity|max[_-]?issues|max[_-]?violations|max[_-]?failures|allowed[_-]?failures|max[_-]?allowed[_-]?failures)$/i;
 
@@ -86,7 +97,7 @@ function thresholds(text, generic) {
   for (const m of text.matchAll(/["']?([A-Za-z_][\w.-]*)["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/g)) {
     const key = m[1].split('.').pop().replace(/^-+/, '');
     if (MAX.test(key)) out.push({ key: key.toLowerCase(), n: Number(m[2]), dir: 'max' });
-    else if (MIN_STRONG.test(key) || (generic && MIN_GENERIC.test(key))) out.push({ key: key.toLowerCase(), n: Number(m[2]), dir: 'min', strong: MIN_STRONG.test(key) });
+    else if (MIN_STRONG.test(key) || (generic && (MIN_AMBIGUOUS.test(key) || MIN_GENERIC.test(key)))) out.push({ key: key.toLowerCase(), n: Number(m[2]), dir: 'min', strong: !MIN_GENERIC.test(key) });
   }
   for (const m of text.matchAll(/--max-warnings[=\s]+(\d+)/g)) if (!out.some((o) => o.key === 'max-warnings')) out.push({ key: 'max-warnings', n: Number(m[1]), dir: 'max' });
   return out;
@@ -179,6 +190,33 @@ export function collectChanges(root, { staged = false, worktree = false, untrack
   return files;
 }
 
+// The changes `git commit` will record, as parsed files: the index as it is (deletions staged in an
+// earlier call included), plus what the same command adds first (`plan`: secrets.mjs commitPlan) and
+// `plan.removed` (a `git rm` before the commit). Simulated in a copy of the index (GIT_INDEX_FILE): the
+// real one is never touched.
+export function commitChanges(root, plan = {}) {
+  const where = git(root, ['rev-parse', '--git-path', 'index'], { allowFail: true });
+  if (!where) return collectChanges(root, { staged: true });
+  const real = resolve(root, where);
+  const dir = mkdtempSync(join(tmpdir(), 'kaizen-index-'));
+  const index = join(dir, 'index');
+  try {
+    if (existsSync(real)) copyFileSync(real, index);
+    const env = { GIT_INDEX_FILE: index };
+    const paths = plan.paths || [];
+    if (plan.worktree) {
+      const mode = plan.untrackedFiles ? '-A' : '-u';
+      if (paths.length) for (const p of paths) git(root, ['add', mode, '--', p], { allowFail: true, env });
+      else git(root, ['add', mode], { allowFail: true, env });
+    }
+    if (plan.removed?.length) git(root, ['rm', '-q', '-r', '--cached', '--ignore-unmatch', '--', ...plan.removed], { allowFail: true, env });
+    const out = git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', '--cached'], { allowFail: true, env }) || '';
+    return parseDiff(out);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // --- Findings -------------------------------------------------------------------------------------
 
 const base = (p) => p.split('/').pop();
@@ -223,7 +261,10 @@ export function findWeakening(files, config) {
         const marker = SKIP.map((re) => re.exec(l.text)?.[0]).find(Boolean)?.trim();
         add('test_disabled', p, at(l), `${marker} added${skips > 1 ? ` (${skips} tests)` : ''}`);
       }
-      if (f.status !== 'added') {
+      // Cases folded into a parametrized test: the counts drop, the tests do not (a false negative when
+      // the same commit also drops another test — documented).
+      const folded = count(f.added, (t) => PARAM.test(t)) > count(f.removed, (t) => PARAM.test(t));
+      if (f.status !== 'added' && !folded) {
         const isDecl = anyOf(DECL);
         const lostTests = count(f.removed, isDecl) - count(f.added, isDecl);
         if (lostTests > 0) add('tests_removed', p, at(first(f.removed, isDecl), true), `${lostTests} test(s) fewer`);
@@ -259,12 +300,20 @@ export function findWeakening(files, config) {
         const l = first(f.added, isOff);
         add('ci_disabled', p, at(l), `${l.text.trim()} added`);
       }
-      const isStep = (t) => !LABEL.test(t) && RUNNER.test(t) && CHECK.test(t);
-      const lostSteps = count(f.removed, isStep) - count(f.added, isStep);
-      if (lostSteps > 0) add('ci_step_removed', p, at(first(f.removed, isStep), true), `${lostSteps} check command(s) fewer`);
+      // Check commands, not lines: `npm run lint && npm test` is two, as the two steps it replaces.
+      const steps = (t) => (LABEL.test(t) ? 0 : t.split(/&&|\|\||;/).filter((s) => RUNNER.test(s) && CHECK.test(s)).length);
+      const sum = (list) => list.filter((l) => code(l.text)).reduce((n, l) => n + steps(l.text), 0);
+      const lostSteps = sum(f.removed) - sum(f.added);
+      if (lostSteps > 0) add('ci_step_removed', p, at(first(f.removed, (t) => steps(t) > 0), true), `${lostSteps} check command(s) fewer`);
     }
     if (ci || RUNNER_FILE.test(p)) {
-      const isIgnored = (t) => CHECK.test(t) && IGNORED.test(t);
+      // The command right before the `|| true` must be a check, not a cleanup.
+      const isIgnored = (t) => {
+        const m = IGNORED.exec(t);
+        if (!m) return false;
+        const cmd = t.slice(0, m.index).split(/&&|\|\||;/).pop();
+        return CHECK.test(cmd) && !CLEANUP.test(cmd);
+      };
       if (count(f.added, isIgnored) > count(f.removed, isIgnored)) {
         const l = first(f.added, isIgnored);
         add('failure_ignored', p, at(l), `${IGNORED.exec(l.text)[0].trim()} on a check`);

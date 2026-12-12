@@ -67,15 +67,19 @@ function specItems(lines) {
   return found;
 }
 
+// A block label: **Label:**, **Label**:, or a heading. Its text, without the markup.
+const LABEL = /^\s*(?:\*\*([^*]+?):?\*\*:?|#{1,6}\s+(.+?)\s*#*\s*$)/;
+
 function taskItems(lines) {
   const found = [];
   let inBlock = false;
   let seen = false;
   for (const line of lines) {
-    if (/^\s*\*\*[^*]+:\*\*/.test(line) || /^#{1,6}\s/.test(line)) {
-      inBlock = /^\s*\*\*acceptance criteria[^*]*:\*\*/i.test(line);
+    const label = LABEL.exec(line);
+    if (label && (label[2] !== undefined || /^\s*\*\*[^*]+?(:\*\*|\*\*:)/.test(line))) {
+      inBlock = /^acceptance criteria\b/i.test((label[1] ?? label[2]).replace(/[*_`:]/g, '').trim());
       seen ||= inBlock;
-      const inline = inBlock ? line.replace(/^\s*\*\*[^*]+:\*\*/, '').trim() : '';
+      const inline = inBlock && label[1] !== undefined ? line.slice(label[0].length).trim() : '';
       if (inline) found.push(...items([inline]));
       continue;
     }
@@ -165,6 +169,58 @@ export function applyEdit(before, toolName, toolInput = {}) {
 
 // --- Bash: commands that write a file --------------------------------------------------------------
 
+// Here-documents out of the command line: each body (its lines are data — an apostrophe there opens no
+// quote) is lifted out and replaced by a `\0H<n>` word after its `<<`, so the command it feeds can read it.
+function liftHeredocs(cmd) {
+  const bodies = [];
+  const pending = [];
+  let out = '';
+  let q = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) {
+      out += c;
+      if (c === q) q = null;
+      else if (c === '\\' && q === '"' && i + 1 < cmd.length) out += cmd[++i];
+      continue;
+    }
+    if (c === '"' || c === "'") q = c;
+    else if (c === '\\') {
+      out += c + (cmd[i + 1] ?? '');
+      i++;
+      continue;
+    } else if (cmd.startsWith('<<', i) && cmd[i + 2] !== '<') {
+      const m = /^<<(-?)\s*(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|<>()'"]+))/.exec(cmd.slice(i));
+      if (m) {
+        pending.push({ strip: m[1] === '-', delim: m[2] ?? m[3] ?? m[4] });
+        out += `<< \0H${bodies.length + pending.length - 1} `;
+        i += m[0].length - 1;
+        continue;
+      }
+    } else if (c === '\n' && pending.length) {
+      out += c;
+      let j = i + 1;
+      for (const h of pending) {
+        const lines = [];
+        while (j <= cmd.length) {
+          const end = cmd.indexOf('\n', j) === -1 ? cmd.length : cmd.indexOf('\n', j);
+          const line = cmd.slice(j, end);
+          j = end + 1;
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) break;
+          lines.push(line);
+        }
+        bodies.push(lines.join('\n'));
+      }
+      pending.length = 0;
+      i = j - 2; // back on the newline that ends the last delimiter line: a command separator
+      continue;
+    }
+    out += c;
+  }
+  for (const _ of pending) bodies.push(''); // no body before the end: nothing to read
+  return { line: out, bodies };
+}
+
 // Shell words and operators, quotes removed. Enough to find what a command writes, not a shell parser.
 function tokenize(cmd) {
   const out = [];
@@ -191,7 +247,11 @@ function tokenize(cmd) {
       cur += cmd[++i];
       has = true;
     } else if (c === ' ' || c === '\t') push();
-    else if (['&&', '||', '>>', '<<'].includes(cmd.slice(i, i + 2))) {
+    else if (cmd.startsWith('>|', i)) {
+      push();
+      out.push({ op: '>' }); // clobber: a plain redirection
+      i++;
+    } else if (['&&', '||', '>>', '<<'].includes(cmd.slice(i, i + 2))) {
       push();
       out.push({ op: cmd.slice(i, i + 2) });
       i++;
@@ -207,22 +267,16 @@ function tokenize(cmd) {
   return out;
 }
 
-// Simple commands: { words, redirects } split on ; && || | & and newlines. A here-document's body is
-// skipped (its lines are data).
-function commands(cmd) {
-  const toks = tokenize(String(cmd || ''));
+// Simple commands: { words, redirects, heredocs } split on ; && || | & and newlines. A here-document's
+// body is not part of the command line: it is the input of the command it follows (`heredocs`).
+export function shellCommands(cmd) {
+  const { line, bodies } = liftHeredocs(String(cmd || ''));
+  const toks = tokenize(line);
   const list = [];
-  let cur = { words: [], redirects: [] };
-  let heredoc = null;
+  const fresh = () => ({ words: [], redirects: [], heredocs: [] });
+  let cur = fresh();
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (heredoc !== null) {
-      if (typeof t === 'object' && t.op === ';' && toks[i + 1] === heredoc && (toks[i + 2] === undefined || (typeof toks[i + 2] === 'object' && toks[i + 2].op === ';'))) {
-        heredoc = null;
-        i++;
-      }
-      continue;
-    }
     if (typeof t === 'string') cur.words.push(t);
     else if (t.op === '>' || t.op === '>>') {
       const next = toks[i + 1];
@@ -233,53 +287,125 @@ function commands(cmd) {
       }
     } else if (t.op === '<<') {
       const next = toks[i + 1];
-      if (typeof next === 'string') {
-        heredoc = next.replace(/^-/, '');
-        i++;
-      }
+      const m = typeof next === 'string' ? /^\0H(\d+)$/.exec(next) : null;
+      if (m) cur.heredocs.push(bodies[Number(m[1])] ?? '');
+      if (typeof next === 'string') i++;
     } else if (t.op === '<') i++;
     else {
       list.push(cur);
-      cur = { words: [], redirects: [] };
+      cur = fresh();
     }
   }
   list.push(cur);
   return list.filter((c) => c.words.length || c.redirects.length);
 }
 
-const WRITE_CALL = /writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|copyFileSync|open\([^)]*,\s*['"][wax+]|write_text|write_bytes|File\.write|\.unlink\(|os\.remove|shutil\.(move|copy)/;
-const INTERPRETERS = /^(node|deno|bun|python3?|ruby|perl|php)$/;
+const WRITE_CALL = /writeFile|appendFile|createWriteStream|rmSync|unlinkSync|renameSync|copyFileSync|cpSync|truncateSync|open\([^)]*,\s*['"][rwab]*[wax+]|write_text|write_bytes|File\.write|\.unlink\(|os\.remove|os\.rename|os\.replace|shutil\.(move|copy)|file_put_contents|unlink\(|rename\(/;
+const INTERPRETERS = /^(node|deno|bun|python[\d.]*|ruby|perl|php)$/;
+const SHELLS = /^(sh|bash|zsh|dash|ksh|ash)$/;
+const PREFIX = ['sudo', 'env', 'command', 'xargs', 'time', 'nice', 'nohup', 'exec'];
 
-// The files a Bash command writes (or removes) among those `isProtected` accepts: [{ path, how }].
-export function bashWrites(command, isProtected) {
+// The command a word list runs (prefixes and VAR=value skipped): { name, args }.
+function invocation(words) {
+  let k = 0;
+  while (k < words.length && (/^\w+=/.test(words[k]) || PREFIX.includes(words[k]))) k++;
+  return { name: (words[k] || '').split('/').pop(), args: words.slice(k + 1) };
+}
+
+// git [-C dir] [-c k=v] [--git-dir …] <sub> args → { sub, args } or null.
+export function gitCall(words) {
+  const { name, args } = invocation(words);
+  if (name !== 'git') return null;
+  let j = 0;
+  while (j < args.length && args[j].startsWith('-')) j += /^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path)$/.test(args[j]) ? 2 : 1;
+  return j < args.length ? { sub: args[j], args: args.slice(j + 1) } : null;
+}
+
+// What one simple command (shellCommands) writes or removes among the files `isProtected` accepts:
+// [{ path, how }]. Shells (`bash -c`, `bash <<EOF`, eval) are read inside, interpreters' inline and
+// here-document scripts are searched for a write call and the paths they name.
+export function commandWrites({ words, redirects, heredocs = [] }, isProtected, depth = 0) {
   const found = [];
   const add = (path, how) => {
-    if (isProtected(posix(path))) found.push({ path, how });
+    if (path && isProtected(posix(path))) found.push({ path, how });
   };
-  for (const { words, redirects } of commands(command)) {
-    for (const r of redirects) add(r, 'redirection');
-    let k = 0;
-    while (k < words.length && (/^\w+=/.test(words[k]) || ['sudo', 'env', 'command', 'xargs', 'time', 'nice'].includes(words[k]))) k++;
-    const name = (words[k] || '').split('/').pop();
-    const args = words.slice(k + 1);
-    const bare = args.filter((a) => !a.startsWith('-'));
-    if (name === 'tee' || ['rm', 'truncate', 'unlink', 'shred'].includes(name)) for (const a of bare) add(a, name);
-    else if (['sed', 'perl', 'ruby'].includes(name) && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) for (const a of bare) add(a, `${name} -i`);
-    else if (name === 'awk' && args.includes('inplace')) for (const a of bare) add(a, 'awk inplace');
-    else if (name === 'mv') for (const a of bare) add(a, 'mv');
-    else if (['cp', 'install', 'ln', 'rsync'].includes(name) && bare.length) add(bare[bare.length - 1], name);
-    else if (name === 'dd') for (const a of args.filter((x) => x.startsWith('of='))) add(a.slice(3), 'dd');
-    else if (name === 'git') {
-      const sub = args.find((a) => !a.startsWith('-'));
-      if (['checkout', 'restore', 'rm', 'mv'].includes(sub)) for (const a of bare.slice(bare.indexOf(sub) + 1)) add(a, `git ${sub}`);
-    }
-    if (INTERPRETERS.test(name)) {
-      for (const code of args.filter((a) => WRITE_CALL.test(a))) {
-        for (const m of code.matchAll(/[\w./-]+\.\w+/g)) add(m[0], `${name} inline script`);
-      }
+  const inner = (script) => {
+    if (depth < 4) found.push(...bashWrites(script, isProtected, depth + 1));
+  };
+  for (const r of redirects) add(r, 'redirection');
+  const { name, args } = invocation(words);
+  const bare = args.filter((a) => !a.startsWith('-'));
+  if (name === 'tee' || ['rm', 'truncate', 'unlink', 'shred'].includes(name)) for (const a of bare) add(a, name);
+  else if (name === 'sed' && args.some((a) => /^-[a-zA-Z]*i/.test(a) || a.startsWith('--in-place'))) for (const a of bare) add(a, 'sed -i');
+  else if (['perl', 'ruby'].includes(name) && args.some((a) => /^-(?![MmIexXEW])[a-zA-Z]*i/.test(a))) for (const a of bare) add(a, `${name} -i`);
+  else if (name === 'awk' && args.includes('inplace')) for (const a of bare) add(a, 'awk inplace');
+  else if (name === 'mv') for (const a of bare) add(a, 'mv');
+  else if (['cp', 'install', 'ln', 'rsync'].includes(name) && bare.length) add(bare[bare.length - 1], name);
+  else if (name === 'dd') for (const a of args.filter((x) => x.startsWith('of='))) add(a.slice(3), 'dd');
+  else if (name === 'git') {
+    const call = gitCall(words);
+    if (call && ['checkout', 'restore', 'rm', 'mv', 'apply', 'am'].includes(call.sub)) for (const a of call.args.filter((x) => !x.startsWith('-'))) add(a, `git ${call.sub}`);
+  } else if (SHELLS.test(name)) {
+    const c = args.findIndex((a) => /^-[a-zA-Z]*c$/.test(a));
+    if (c >= 0 && args[c + 1] !== undefined) inner(args[c + 1]);
+    else if (!bare.length) for (const h of heredocs) inner(h); // the script comes on stdin
+  } else if (name === 'eval') inner(args.join(' '));
+  if (INTERPRETERS.test(name)) {
+    for (const code of [...args, ...heredocs].filter((a) => WRITE_CALL.test(a))) {
+      for (const m of code.matchAll(/[\w./-]+\.\w+/g)) add(m[0], `${name} script`);
     }
   }
   return found;
+}
+
+// The files a Bash command writes (or removes) among those `isProtected` accepts: [{ path, how }].
+export function bashWrites(command, isProtected, depth = 0) {
+  return shellCommands(command).flatMap((c) => commandWrites(c, isProtected, depth));
+}
+
+// --- Kaizen's own configuration: loosening a gate is the user's call ----------------------------------
+
+export const CONFIG_FILES = ['.kaizen/config.json', '.kaizen/config.local.json'];
+
+// What going from configuration `a` to `b` (both merged: lib.mjs mergeConfig) loosens: ['key: was → now'].
+// Tightening (a gate on, a path frozen, a check added) and keys that are no gate are free.
+export function configLoosening(a, b) {
+  const out = [];
+  const on = (path, x, y) => {
+    if (x !== false && y === false) out.push(`${path}: ${JSON.stringify(x ?? true)} → false`);
+  };
+  const lower = (path, x, y) => {
+    if (typeof x === 'number' && (typeof y !== 'number' || y < x)) out.push(`${path}: ${x} → ${JSON.stringify(y ?? null)}`);
+  };
+  const higher = (path, x, y) => {
+    if (typeof x === 'number' && (typeof y !== 'number' || y > x)) out.push(`${path}: ${x} → ${JSON.stringify(y ?? null)}`);
+  };
+  const list = (v) => (Array.isArray(v) ? v.map(String) : []);
+  const dropped = (path, x, y) => {
+    const gone = list(x).filter((g) => !list(y).includes(g));
+    if (gone.length) out.push(`${path}: ${gone.map((g) => JSON.stringify(g)).join(', ')} removed`);
+  };
+  const added = (path, x, y) => {
+    const more = list(y).filter((g) => !list(x).includes(g));
+    if (more.length) out.push(`${path}: ${more.map((g) => JSON.stringify(g)).join(', ')} added`);
+  };
+  on('gate.enabled', a.gate?.enabled, b.gate?.enabled);
+  lower('gate.max_blocks', a.gate?.max_blocks, b.gate?.max_blocks);
+  on('review.require_before_push', a.review?.require_before_push, b.review?.require_before_push);
+  higher('review.max_unreviewed_lines', a.review?.max_unreviewed_lines, b.review?.max_unreviewed_lines);
+  on('secrets.scan', a.secrets?.scan, b.secrets?.scan);
+  added('secrets.ignore', a.secrets?.ignore, b.secrets?.ignore);
+  on('contract.enabled', a.contract?.enabled, b.contract?.enabled);
+  dropped('contract.frozen', a.contract?.frozen, b.contract?.frozen);
+  on('weakening.enabled', a.weakening?.enabled, b.weakening?.enabled);
+  dropped('weakening.tests', a.weakening?.tests, b.weakening?.tests);
+  dropped('weakening.ci', a.weakening?.ci, b.weakening?.ci);
+  added('weakening.ignore', a.weakening?.ignore, b.weakening?.ignore);
+  for (const [k, v] of Object.entries(a.verify || {})) {
+    const w = (b.verify || {})[k];
+    if (v && JSON.stringify(v) !== JSON.stringify(w)) out.push(`verify.${k}: ${JSON.stringify(v)} → ${JSON.stringify(w ?? null)}`);
+  }
+  return out;
 }
 
 // --- The phase: when the contract may change -------------------------------------------------------
@@ -305,12 +431,14 @@ export function phaseOf(root, session) {
   return s ? { ...s, scope: 'session' } : { phase: 'frozen', by: 'default', scope: 'session' };
 }
 
-// `session` '*' sets it for the repository.
+// `session` '*' sets it for the repository. A session freezing it (a build typed, a code edited) also
+// freezes an opening made for the repository: the build has started.
 export function setPhase(root, session, phase, by) {
   const state = readState(root, 'phase.json', {});
   const entry = { phase, by, at: new Date().toISOString() };
   if (session === '*') state.repo = entry;
   else if (session) {
+    if (phase === 'frozen' && state.repo?.phase === 'open') state.repo = { ...entry, by: `${by} (session ${session})` };
     const sessions = { ...(state.sessions || {}), [session]: entry };
     state.sessions = Object.fromEntries(Object.entries(sessions).sort((a, b) => String(b[1].at).localeCompare(String(a[1].at))).slice(0, KEEP));
   }
@@ -343,10 +471,12 @@ export function contractStatus(root, config) {
 }
 
 // A code file edited: the build has started, the contract freezes again (the session's, and the one
-// opened for the repository). Returns true when it was open.
+// opened for the repository). Not during /kaizen:constraints: it installs the tools that enforce the bar
+// (scripts, CI, configuration) while it writes CONSTRAINTS.md. Returns true when it was open.
 export function freezeOnCodeEdit(root, session) {
   const state = readState(root, 'phase.json', null);
   if (!state) return false;
+  if (session && state.sessions?.[session]?.phase === 'open' && /:constraints$/.test(state.sessions[session].by || '')) return false;
   let changed = false;
   if (state.repo?.phase === 'open') {
     setPhase(root, '*', 'frozen', 'code edited');

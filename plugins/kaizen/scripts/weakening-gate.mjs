@@ -5,9 +5,11 @@
 //              plus what a `git add` in the same command, `commit -a` or commit paths bring in — the secret
 //              gate's commitPlan) and looks for the moves that make a check pass by lowering it
 //              (scripts/weakening.mjs: tests deleted or disabled, assertions removed, thresholds lowered,
-//              CI made non-blocking). Found: stopped once so Claude asks the user; the same commit retried
-//              reaches Claude Code's permission prompt, which only the user answers (refused in bypass
-//              mode).
+//              CI made non-blocking). The commit is simulated in a copy of the index (weakening.mjs
+//              commitChanges): deletions staged earlier count, a `git rm` in the same command too; any
+//              other write to an analysed file in the same command is stopped — commit it apart.
+//              Found: stopped once so Claude asks the user; the same commit retried reaches Claude Code's
+//              permission prompt, which only the user answers (refused in bypass mode).
 //   --stop     Stop: the same analysis on the uncommitted changes of the files this session edited
 //              (post-edit.mjs keeps them). A Stop hook cannot ask the user: it blocks once per distinct set
 //              of findings, then lets the turn end — Claude must report it.
@@ -31,7 +33,7 @@ try {
   const { existsSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { askUser, gateOffer, loadConfig, logFriction, readState, repoRoot, writeState } = await import('./lib.mjs');
-  const { collectChanges, findWeakening, fingerprint, formatWeakening } = await import('./weakening.mjs');
+  const { collectChanges, commitChanges, findWeakening, fingerprint, formatWeakening, isAnalysed } = await import('./weakening.mjs');
   const cwd = input.cwd || process.cwd();
   const root = repoRoot(cwd);
   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
@@ -67,9 +69,38 @@ try {
   }
 
   const { commitPlan } = await import('./secrets.mjs');
+  const { commandWrites, gitCall, shellCommands } = await import('./contract.mjs');
+  const { isAbsolute, relative, resolve } = await import('node:path');
   const plan = commitPlan(command);
   if (!plan.commit) process.exit(0);
-  const findings = findWeakening(collectChanges(root, plan), config);
+  // What the same command does to the repository before the commit: a `git rm` is simulated; any other
+  // write to a file the analysis reads cannot be seen before it runs — committed apart, it can.
+  const cmds = shellCommands(command);
+  const at = cmds.findIndex((c) => gitCall(c.words)?.sub === 'commit');
+  const relOf = (p) => {
+    const rel = relative(root, resolve(cwd, p)).split('\\').join('/');
+    return !rel || rel.startsWith('..') || isAbsolute(rel) ? null : rel;
+  };
+  const removed = [];
+  const unread = [];
+  for (const c of cmds.slice(0, Math.max(at, 0))) {
+    for (const w of commandWrites(c, (p) => Boolean(relOf(p)))) {
+      const rel = relOf(w.path);
+      if (w.how === 'git rm') removed.push(rel);
+      else if (isAnalysed(rel, config) && !unread.some((u) => u.rel === rel)) unread.push({ rel, how: w.how });
+    }
+  }
+  if (unread.length) {
+    logFriction(root, { gate: 'weakening', kind: 'separate', files: unread.map((u) => u.rel), source: 'claude' });
+    process.stderr.write(
+      '[kaizen] Commit stopped: this command changes files the no-weakening check reads, then commits them in the same call:\n' +
+        `${unread.map((u) => `  ${u.rel} (${u.how})`).join('\n')}\n` +
+        'The check runs before the command, so it cannot see those changes. Run the change in a separate Bash call (or with\n' +
+        'the Edit tool), then commit in another one: the commit is checked as it will be recorded.\n',
+    );
+    process.exit(2);
+  }
+  const findings = findWeakening(commitChanges(root, { ...plan, removed }), config);
   if (!findings.length) process.exit(0);
 
   const key = `weakening:${session}:${fingerprint(findings)}`;
