@@ -109,9 +109,14 @@ a:hover { color: var(--shu-text); }
 .gl .hero__still { display: none; }
 @media (max-aspect-ratio: 1/1) {
   .hero__still { background-image: url(ink-portrait.webp); }
-  /* On a tall screen the ink flows under the small print: a slip of washi keeps it AA. */
+}
+/* On a tall or nearly square screen the ink (live or still) can pass under the small print: a slip
+   of washi keeps it AA. On wider screens the ink keeps to the right of the copy. */
+@media (max-aspect-ratio: 13/10) {
+  .hero .eyebrow,
   .hero__gloss,
   .readout { background: rgb(242 237 227 / 0.92); box-shadow: 0 0 0 6px rgb(242 237 227 / 0.92); border-radius: 1px; }
+  .hero .eyebrow { width: fit-content; }
 }
 .hero__body { position: relative; max-width: 37rem; }
 .hero__title {
@@ -250,9 +255,8 @@ a:hover { color: var(--shu-text); }
 .enso__ink { fill: var(--sumi); }
 .enso__ghost { stroke: rgba(28, 26, 24, 0.22); stroke-width: 2; stroke-dasharray: 2 12; }
 .enso__kasure path { stroke: var(--washi); stroke-linecap: round; }
-/* The dry-brush streaks keep sliding along the stroke, like ink still soaking into the paper.
-   Only while the section is near the screen (.is-near), never under reduced motion (no .loop-on). */
-/* The streaks slide to and fro along the stroke (a compositor-only turn, about the ring's centre). */
+/* The dry-brush streaks slide to and fro along the stroke: a compositor-only turn about the ring's
+   centre. Only while the section is near the screen (.is-near), never under reduced motion (no .loop-on). */
 .loop-on .enso__svg--kasure { transform-origin: 50% 50%; will-change: transform; animation: kasure 16s ease-in-out infinite alternate paused; }
 .loop-on .loop.is-near .enso__svg--kasure { animation-play-state: running; }
 @keyframes kasure { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }

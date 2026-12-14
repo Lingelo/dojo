@@ -46,6 +46,17 @@ function setupInk() {
   }).observe(hero);
   document.addEventListener('visibilitychange', update);
 
+  // The ink keeps clear of the copy: tell it where the copy ends, at every layout change.
+  const body = hero.querySelector('.hero__body');
+  if (body) {
+    const edge = () => {
+      const h = hero.getBoundingClientRect();
+      if (h.width > 0) ink.setCopyEdge((body.getBoundingClientRect().right - h.left) / h.width);
+    };
+    new ResizeObserver(edge).observe(hero);
+    edge();
+  }
+
   // Scroll: the hero's progress stretches the bands; the distance scrolled, in screens, carries them downstream.
   onFrame((y, vh) => ink.setScroll(range(y, 0, hero.offsetHeight), y / vh));
 
@@ -58,7 +69,7 @@ function setupInk() {
     ink.wake(x, y, speed);
   };
   hero.addEventListener('pointermove', (e) => {
-    wake(e.clientX, e.clientY);
+    if (e.pointerType !== 'touch') wake(e.clientX, e.clientY); // a finger goes through the touch events below
     if (finePointer) {
       const r = hero.getBoundingClientRect();
       ink.setPointer(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));

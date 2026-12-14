@@ -190,8 +190,6 @@ export function ensoSvg(steps) {
     }
     const d = 'M' + seg.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L');
     const dashes = Array.from({ length: 6 }, (_, j) => Math.round(j % 2 ? 4 + rnd() * 26 : 10 + rnd() * 60));
-    // --dash is the pattern's period: the streaks slide along the stroke by exactly one period per
-    // cycle, so the loop never jumps; each at its own pace, 9 to 17 s.
     streaks.push(`<path d="${d}" stroke-width="${f1(0.7 + rnd() * 1.4)}" stroke-dasharray="${dashes.join(' ')}" opacity="${(0.45 + rnd() * 0.4).toFixed(2)}"/>`);
   }
 

@@ -8,7 +8,7 @@
  * - pointer or finger: a short wake of ripples where it passes;
  * - the vermilion ring breathes.
  *
- * startInk(canvas, opts) → { play, pause, setScroll(p, y), setPointer(x, y), wake(clientX, clientY, speed), renderOnce(t), stop, stats } or null.
+ * startInk(canvas, opts) → { play, pause, setScroll(p, y), setCopyEdge(x), setPointer(x, y), wake(clientX, clientY, speed), renderOnce(t), stop, stats } or null.
  */
 
 const VERT = `
@@ -26,6 +26,7 @@ uniform vec2 uPtr;      // pointer, -1..1, eased (fine pointers only)
 uniform float uScroll;  // 0 at the top of the hero, 1 when it has left
 uniform float uFlow;    // scroll distance in screens, eased: what the water has carried
 uniform float uPortrait;
+uniform float uCopy;    // right edge of the hero's copy, 0..1 of the width
 uniform vec3 uWake[${WAKES}]; // x, y in the shader's p space, strength 0..1
 
 float hash(vec2 p) {
@@ -90,10 +91,10 @@ void main() {
   float d1 = length(e1);
   float d2 = length(e2) * 1.35;
   // The rings undulate: a slow wave round each drop, another along its radius.
-  float a1 = atan(e1.y, e1.x);
+  float a1 = atan(e1.y, e1.x + 1e-6); // atan(0, 0) is undefined in GLSL ES
   // (faded in from the centre, where the angle is undefined and would draw a small star)
   d1 += 0.012 * smoothstep(0.0, 0.06, d1) * sin(a1 * 5.0 + uTime * 0.35) + 0.006 * sin(d1 * 26.0 - uTime * 0.5) + 0.012 * ripple;
-  d2 += 0.012 * smoothstep(0.0, 0.06, d2) * sin(atan(e2.y, e2.x) * 4.0 - uTime * 0.3) + 0.012 * ripple;
+  d2 += 0.012 * smoothstep(0.0, 0.06, d2) * sin(atan(e2.y, e2.x + 1e-6) * 4.0 - uTime * 0.3) + 0.012 * ripple;
 
   // Rings spread outward, one every ~15 s; scrolling pushes them further and opens them up.
   float freq = 92.0 * (1.0 - 0.3 * uScroll);
@@ -117,7 +118,8 @@ void main() {
   ink = max(ink, 0.12 * (1.0 - smoothstep(0.02, 0.5, dd)) * fbm2(s * 3.0 + q));
   // Ink stays near the drops and leaves the copy on washi.
   float reach = 1.0 - smoothstep(0.18, mix(0.95, 0.62, uPortrait), dd);
-  float calm = mix(smoothstep(0.4, 0.68, uv.x), 1.0 - smoothstep(0.28, 0.5, uv.y), uPortrait);
+  // On a wide screen the ink starts where the copy ends (uCopy, measured by the page), whatever the width.
+  float calm = mix(smoothstep(uCopy, uCopy + 0.22, uv.x), 1.0 - smoothstep(0.28, 0.5, uv.y), uPortrait);
   ink *= reach * mix(0.08, 1.0, calm);
   ink *= 1.0 - 0.55 * uScroll;
 
@@ -177,7 +179,7 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
   const loc = gl.getAttribLocation(prog, 'a');
   gl.enableVertexAttribArray(loc);
   gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const u = Object.fromEntries(['uRes', 'uTime', 'uPtr', 'uScroll', 'uFlow', 'uPortrait', 'uWake'].map((n) => [n, gl.getUniformLocation(prog, n)]));
+  const u = Object.fromEntries(['uRes', 'uTime', 'uPtr', 'uScroll', 'uFlow', 'uPortrait', 'uCopy', 'uWake'].map((n) => [n, gl.getUniformLocation(prog, n)]));
 
   // Phones draw fewer pixels: a small screen held close, and a GPU that also has to scroll the page.
   const small = Math.min(window.innerWidth, window.innerHeight) < 600 || matchMedia('(pointer: coarse)').matches;
@@ -186,6 +188,7 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
   let scroll = 0;
   let flow = 0;
   let flowTarget = 0;
+  let copyEdge = 0.42; // the stills' layout; the page sets the real one (setCopyEdge)
   const ptr = { x: 0, y: 0, tx: 0, ty: 0 };
   const wakes = new Float32Array(WAKES * 3);
   let wakeNext = 0;
@@ -197,6 +200,7 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
   let lastNow = 0;
   let slowFrames = 0;
   let frames = 0;
+  let warm = false; // past the first window since play()
   const t0 = performance.now();
 
   function resize() {
@@ -212,40 +216,51 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
     gl.viewport(0, 0, w, h);
   }
 
-  function draw(time) {
+  // Easing per second, not per frame: the same glide on a 30, 60 or 120 Hz screen.
+  const ease = (k, dt) => 1 - Math.pow(1 - k, dt * 60);
+
+  /** dt: seconds since the previous frame (0 for a still redraw, which eases nothing). */
+  function draw(time, dt = 0) {
     if (lost) return;
     lastTime = time;
-    ptr.x += (ptr.tx - ptr.x) * 0.04;
-    ptr.y += (ptr.ty - ptr.y) * 0.04;
+    ptr.x += (ptr.tx - ptr.x) * ease(0.04, dt);
+    ptr.y += (ptr.ty - ptr.y) * ease(0.04, dt);
     // The water keeps moving a little after the scroll stops.
-    flow += (flowTarget - flow) * 0.05;
-    for (let i = 0; i < WAKES; i++) wakes[i * 3 + 2] *= 0.965;
+    flow += (flowTarget - flow) * ease(0.05, dt);
+    const fade = Math.pow(0.965, dt * 60);
+    for (let i = 0; i < WAKES; i++) wakes[i * 3 + 2] *= fade;
     gl.uniform2f(u.uRes, canvas.width, canvas.height);
     gl.uniform1f(u.uTime, time);
     gl.uniform2f(u.uPtr, ptr.x, ptr.y);
     gl.uniform1f(u.uScroll, scroll);
     gl.uniform1f(u.uFlow, flow);
     gl.uniform1f(u.uPortrait, canvas.height > canvas.width ? 1 : 0);
+    gl.uniform1f(u.uCopy, copyEdge);
     gl.uniform3fv(u.uWake, wakes);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
   const loop = (now) => {
-    // Adaptive resolution: a run of late frames (under ~36 fps) costs one step of resolution.
+    // Adaptive resolution: half of 45 frames under 25 fps costs one step of resolution. The bar sits
+    // below 30 fps so a screen or a battery saver that caps frames at 30 Hz is not taken for a slow
+    // GPU, and the first 45 frames after (re)starting are ignored: fonts and images decode then.
+    let dt = 1 / 60;
     if (lastNow) {
+      dt = Math.min(0.1, (now - lastNow) / 1000);
       frames++;
-      if (now - lastNow > 28) slowFrames++;
+      if (now - lastNow > 40) slowFrames++;
       if (frames >= 45) {
-        if (slowFrames > 22 && quality > 0.52) {
+        if (warm && slowFrames > 22 && quality > 0.52) {
           quality *= 0.8;
           resize();
         }
+        warm = true;
         frames = 0;
         slowFrames = 0;
       }
     }
     lastNow = now;
-    draw(40 + (now - t0) / 1000);
+    draw(40 + (now - t0) / 1000, dt);
     raf = requestAnimationFrame(loop);
   };
 
@@ -268,6 +283,9 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
       if (running || !animate || lost) return;
       running = true;
       lastNow = 0;
+      frames = 0;
+      slowFrames = 0;
+      warm = false;
       raf = requestAnimationFrame(loop);
     },
     pause() {
@@ -279,6 +297,12 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
       flowTarget = screens;
       if (p === scroll) return;
       scroll = p;
+      if (!running) draw(lastTime);
+    },
+    /** x: where the copy ends, as a fraction of the canvas width; the ink keeps to the right of it. */
+    setCopyEdge(x) {
+      if (!Number.isFinite(x)) return;
+      copyEdge = Math.min(0.9, Math.max(0, x));
       if (!running) draw(lastTime);
     },
     setPointer(x, y) {
