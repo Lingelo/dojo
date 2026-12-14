@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO, SITE_URL, assertSafeOut, build, ensoProgressAt, ENSO, facts, frontmatterDescription, render, stepAngles } from '../build.mjs';
+import { BUILD_MARKER, REPO, SITE_URL, assertSafeOut, build, ensoProgressAt, ENSO, facts, frontmatterDescription, render, stepAngles } from '../build.mjs';
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dojo-site-'));
 after(() => fs.rmSync(out, { recursive: true, force: true }));
@@ -113,6 +113,9 @@ test('template and frontmatter helpers fail loudly', () => {
   assert.equal(frontmatterDescription('---\ndescription: "Quoted — yes"\nx: 1\n---\nbody', 'f'), 'Quoted — yes');
   assert.throws(() => frontmatterDescription('no frontmatter', 'f.md'), /f\.md/);
   assert.throws(() => frontmatterDescription('---\ndescription: >-\n  folded\n---\n', 'g.md'), /block-style/);
+  assert.throws(() => frontmatterDescription('---\ndescription:\n  First line\n  second\n---\n', 'h.md'), /one-line/);
+  assert.throws(() => frontmatterDescription('---\ndescription: "a long\n  quoted"\n---\n', 'i.md'), /does not close/);
+  assert.throws(() => frontmatterDescription('---\ndescription: plain start\n  and more\n---\n', 'j.md'), /next line/);
 });
 
 test('the output folder is never the repository, a parent of it, or someone else’s files', () => {
@@ -126,6 +129,15 @@ test('the output folder is never the repository, a parent of it, or someone else
     fs.rmSync(busy, { recursive: true, force: true });
   }
   assert.doesNotThrow(() => assertSafeOut(out), 'a previous build may be replaced');
+  // A build that stopped half-way is marked from its first write, so the next one can replace it.
+  const half = fs.mkdtempSync(path.join(os.tmpdir(), 'dojo-half-'));
+  fs.mkdirSync(path.join(half, 'fonts'));
+  fs.writeFileSync(path.join(half, BUILD_MARKER), '');
+  try {
+    assert.doesNotThrow(() => assertSafeOut(half));
+  } finally {
+    fs.rmSync(half, { recursive: true, force: true });
+  }
 });
 
 test('without the script, the loop stays a complete list', () => {

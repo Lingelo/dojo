@@ -31,11 +31,15 @@ const isDir = (d) => d.isDirectory();
 /** The `description:` line of a Markdown file's YAML frontmatter. */
 export function frontmatterDescription(text, file) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-  const line = m && /^description:\s*(.+)$/m.exec(m[1]);
-  if (!line) throw new Error(`no description in the frontmatter of ${file}`);
-  const value = line[1].trim();
-  // A folded or literal block (`>-`, `|`) would put its marker on the page: refuse it rather than guess.
+  const line = m && /^description:[ \t]*(.*)$/m.exec(m[1]);
+  const value = line?.[1].trim();
+  if (!value) throw new Error(`no one-line description in the frontmatter of ${file}`);
+  // Block (`>-`, `|`) or quoted multi-line values would reach the page truncated: refuse them rather than guess.
   if (/^[>|]/.test(value)) throw new Error(`${file}: block-style description is not supported, use one line`);
+  if (/^['"]/.test(value) && !/^(['"]).*\1$/.test(value)) throw new Error(`${file}: the quoted description does not close on its line`);
+  const lines = m[1].split(/\r?\n/);
+  const next = lines[lines.findIndex((l) => l.startsWith('description:')) + 1];
+  if (next !== undefined && /^[ \t]+\S/.test(next)) throw new Error(`${file}: the description continues on the next line, use one line`);
   return value.replace(/^(['"])(.*)\1$/, '$2');
 }
 
@@ -267,14 +271,17 @@ export function render(template, values) {
  * The output folder is wiped before each build: refuse anything that is not empty, missing, or a
  * previous build (it holds facts.json), and never the repository or one of its parents.
  */
+export const BUILD_MARKER = '.dojo-site-build';
+
 export function assertSafeOut(outDir) {
   const out = path.resolve(outDir);
   const rel = path.relative(out, REPO);
-  if (rel === '' || !rel.startsWith('..')) throw new Error(`--out ${out} is the repository or contains it`);
+  const outside = rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+  if (!outside) throw new Error(`--out ${out} is the repository or contains it`);
   if (!fs.existsSync(out)) return;
   if (!fs.statSync(out).isDirectory()) throw new Error(`--out ${out} is a file`);
   const entries = fs.readdirSync(out);
-  if (entries.length && !entries.includes('facts.json')) throw new Error(`--out ${out} is not empty and is not a previous build`);
+  if (entries.length && !entries.includes(BUILD_MARKER)) throw new Error(`--out ${out} is not empty and is not a previous build`);
 }
 
 export async function build(outDir = path.join(HERE, 'dist')) {
@@ -294,18 +301,25 @@ export async function build(outDir = path.join(HERE, 'dist')) {
     html: { steps: stepsHtml, enso: ensoSvg(f.kaizen.steps), seal: sealSvg(), sealLarge: sealSvg({ cls: 'seal seal--stamp' }) },
   };
 
+  // Everything that can fail runs before the old build is removed.
+  const page = render(fs.readFileSync(path.join(SRC, 'index.html'), 'utf8'), values);
+  const poster = path.join(REPO, 'media', 'kaizen', 'kaizen-presentation.jpg');
+  if (!fs.existsSync(poster)) throw new Error(`missing ${path.relative(REPO, poster)}`);
+
   assertSafeOut(outDir);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(outDir, 'fonts'), { recursive: true });
   fs.mkdirSync(path.join(outDir, 'media'), { recursive: true });
+  // Marked first, so a build that stops half-way can still be replaced by the next one.
+  fs.writeFileSync(path.join(outDir, BUILD_MARKER), '');
 
-  fs.writeFileSync(path.join(outDir, 'index.html'), render(fs.readFileSync(path.join(SRC, 'index.html'), 'utf8'), values));
+  fs.writeFileSync(path.join(outDir, 'index.html'), page);
   for (const file of ['style.css', 'main.js', 'ink.js', 'og.png', 'ink-landscape.webp', 'ink-portrait.webp']) {
     fs.copyFileSync(path.join(SRC, file), path.join(outDir, file));
   }
   for (const file of fs.readdirSync(path.join(SRC, 'fonts'))) fs.copyFileSync(path.join(SRC, 'fonts', file), path.join(outDir, 'fonts', file));
   // Real media from the repository, copied rather than duplicated in git.
-  fs.copyFileSync(path.join(REPO, 'media', 'kaizen', 'kaizen-presentation.jpg'), path.join(outDir, 'media', 'kaizen-presentation.jpg'));
+  fs.copyFileSync(poster, path.join(outDir, 'media', 'kaizen-presentation.jpg'));
   fs.writeFileSync(path.join(outDir, 'favicon.svg'), faviconSvg());
   fs.writeFileSync(path.join(outDir, '.nojekyll'), '');
   fs.writeFileSync(path.join(outDir, 'facts.json'), JSON.stringify(f, null, 2) + '\n');
