@@ -92,9 +92,10 @@ void main() {
   float d2 = length(e2) * 1.35;
   // The rings undulate: a slow wave round each drop, another along its radius.
   float a1 = atan(e1.y, e1.x + 1e-6); // atan(0, 0) is undefined in GLSL ES
-  // (faded in from the centre, where the angle is undefined and would draw a small star)
-  d1 += 0.012 * smoothstep(0.0, 0.06, d1) * sin(a1 * 5.0 + uTime * 0.35) + 0.006 * sin(d1 * 26.0 - uTime * 0.5) + 0.012 * ripple;
-  d2 += 0.012 * smoothstep(0.0, 0.06, d2) * sin(atan(e2.y, e2.x + 1e-6) * 4.0 - uTime * 0.3) + 0.012 * ripple;
+  // The wave round the drop grows with the radius: at full strength on the small inner rings it drew
+  // a star (five lobes) and a cross (four), where the ink should stay round.
+  d1 += 0.012 * smoothstep(0.0, 0.22, d1) * sin(a1 * 5.0 + uTime * 0.35) + 0.006 * sin(d1 * 26.0 - uTime * 0.5) + 0.012 * ripple;
+  d2 += 0.012 * smoothstep(0.0, 0.22, d2) * sin(atan(e2.y, e2.x + 1e-6) * 4.0 - uTime * 0.3) + 0.012 * ripple;
 
   // Rings spread outward, one every ~15 s; scrolling pushes them further and opens them up.
   float freq = 92.0 * (1.0 - 0.3 * uScroll);
