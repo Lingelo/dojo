@@ -21,11 +21,15 @@ static server at the root.
   layouts and themes (`slides.mjs`). A missing value fails the build. It also writes the ensō (one
   brush stroke generated from a fixed seed), the seal and the favicon, and copies
   `media/kaizen/kaizen-presentation.jpg`. `dist/facts.json` lists every figure it read.
-- **`src/ink.js`** is the hero's WebGL 1 shader (ink floating on water). It only runs when WebGL is
-  available and motion is allowed; otherwise the page shows `src/ink-*.webp`, rendered from the same
-  shader.
+- **`src/ink.js`** is the hero's WebGL 1 shader (ink floating on water). The rings drift and undulate
+  on their own, scrolling stretches them and carries them downstream, a pointer or a finger leaves a
+  wake, and the one vermilion ring breathes. It pauses off screen, caps the pixel ratio at 1.5, draws
+  at reduced resolution (lower on phones) and steps the resolution down when frames come in late. It
+  only runs when WebGL is available and motion is allowed; otherwise the page shows `src/ink-*.webp`,
+  rendered from the same shader.
 - **`src/main.js`** runs one `requestAnimationFrame` loop: the ensō draws itself as the loop section is
-  scrolled, each step lighting when the ink reaches it. With `prefers-reduced-motion`, the page is
+  scrolled, each step lighting when the ink reaches it; its dry-brush streaks, a layer of their own,
+  slide to and fro along the stroke (a CSS transform, so nothing repaints). With `prefers-reduced-motion`, the page is
   static: the stroke whole, every step listed. Without JavaScript, the same.
 
 ## Assets made by hand (dev only, never in CI)

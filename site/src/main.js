@@ -46,14 +46,33 @@ function setupInk() {
   }).observe(hero);
   document.addEventListener('visibilitychange', update);
 
-  onFrame((y) => ink.setScroll(range(y, 0, hero.offsetHeight)));
-  if (finePointer && !reduced) {
-    hero.addEventListener('pointermove', (e) => {
+  // Scroll: the hero's progress stretches the bands; the distance scrolled, in screens, carries them downstream.
+  onFrame((y, vh) => ink.setScroll(range(y, 0, hero.offsetHeight), y / vh));
+
+  // A wake where the cursor or the finger passes, stronger when it moves fast.
+  let last = null;
+  const wake = (x, y) => {
+    const now = performance.now();
+    const speed = last ? Math.hypot(x - last.x, y - last.y) / Math.max(16, now - last.t) : 0.3;
+    last = { x, y, t: now };
+    ink.wake(x, y, speed);
+  };
+  hero.addEventListener('pointermove', (e) => {
+    wake(e.clientX, e.clientY);
+    if (finePointer) {
       const r = hero.getBoundingClientRect();
       ink.setPointer(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
-    });
-    hero.addEventListener('pointerleave', () => ink.setPointer(0, 0));
-  }
+    }
+  });
+  hero.addEventListener('pointerleave', () => {
+    last = null;
+    ink.setPointer(0, 0);
+  });
+  // On touch screens the page takes the gesture for scrolling; touch events still say where the finger is.
+  const touch = (e) => e.touches[0] && wake(e.touches[0].clientX, e.touches[0].clientY);
+  hero.addEventListener('touchstart', touch, { passive: true });
+  hero.addEventListener('touchmove', touch, { passive: true });
+  hero.addEventListener('touchend', () => (last = null), { passive: true });
 }
 
 /* ------------------------------------------------------------ the loop: the ensō draws itself */
@@ -65,7 +84,7 @@ const BEATS = { draw: [0.03, 0.84], done: 0.86 };
 function setupLoop() {
   const section = document.querySelector('#loop');
   if (!section) return;
-  const reveal = section.querySelector('.enso__reveal');
+  const reveals = [...section.querySelectorAll('.enso__reveal')]; // the brush layer and the streaks layer
   const marks = [...section.querySelectorAll('.enso__step')];
   const gap = section.querySelector('.enso__gap');
   const items = [...section.querySelectorAll('.steps__item')];
@@ -78,7 +97,7 @@ function setupLoop() {
   let current = -2;
   let wasDone = null;
   const paint = (m, done) => {
-    reveal.style.strokeDashoffset = String(1 - m);
+    for (const r of reveals) r.style.strokeDashoffset = String(1 - m);
     let active = 0;
     marks.forEach((mark, i) => {
       const lit = m >= at[i];
@@ -107,8 +126,12 @@ function setupLoop() {
   // Only now does the CSS pin the section and hide the other steps: if anything above failed,
   // the loop stays the plain, complete list it is without JavaScript.
   root.classList.add('loop-on');
+  let near = null;
   onFrame((y, vh) => {
     const rect = section.getBoundingClientRect();
+    // The streaks only slide while the stage is on screen.
+    const isNear = rect.bottom > 0 && rect.top < vh;
+    if (isNear !== near) section.classList.toggle('is-near', (near = isNear));
     if (rect.bottom < -vh || rect.top > vh * 2) return;
     const p = clamp(-rect.top / Math.max(1, rect.height - vh));
     paint(range(p, ...BEATS.draw), p >= BEATS.done);

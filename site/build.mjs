@@ -189,8 +189,10 @@ export function ensoSvg(steps) {
       seg.push(clockPoint(ENSO.from + t * span, radiusAt(t) + o * ENSO.width * pressAt(t)));
     }
     const d = 'M' + seg.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L');
-    const dash = Array.from({ length: 6 }, (_, j) => Math.round(j % 2 ? 4 + rnd() * 26 : 10 + rnd() * 60)).join(' ');
-    streaks.push(`<path d="${d}" stroke-width="${f1(0.7 + rnd() * 1.4)}" stroke-dasharray="${dash}" opacity="${(0.45 + rnd() * 0.4).toFixed(2)}"/>`);
+    const dashes = Array.from({ length: 6 }, (_, j) => Math.round(j % 2 ? 4 + rnd() * 26 : 10 + rnd() * 60));
+    // --dash is the pattern's period: the streaks slide along the stroke by exactly one period per
+    // cycle, so the loop never jumps; each at its own pace, 9 to 17 s.
+    streaks.push(`<path d="${d}" stroke-width="${f1(0.7 + rnd() * 1.4)}" stroke-dasharray="${dashes.join(' ')}" opacity="${(0.45 + rnd() * 0.4).toFixed(2)}"/>`);
   }
 
   // The mask path follows the centreline, from a little before the landing to the end.
@@ -217,13 +219,22 @@ export function ensoSvg(steps) {
     .join('');
 
   const [gx, gy] = clockPoint(0, ENSO.r + 4);
-  return `<svg class="enso__svg" viewBox="-40 40 1080 920" aria-hidden="true" focusable="false">
-<defs><mask id="enso-mask" maskUnits="userSpaceOnUse" x="-40" y="40" width="1080" height="920"><path class="enso__reveal" d="${maskD}" fill="none" stroke="#fff" stroke-width="${ENSO.width * 2.4}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0"/></mask></defs>
+  const mask = (id) =>
+    `<defs><mask id="${id}" maskUnits="userSpaceOnUse" x="-40" y="40" width="1080" height="920"><path class="enso__reveal" d="${maskD}" fill="none" stroke="#fff" stroke-width="${ENSO.width * 2.4}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0"/></mask></defs>`;
+  // Three layers: the brush, the dry-brush streaks, the steps. The brush and the steps only repaint
+  // while the stroke is being drawn. The streaks turn slowly about the centre, so they slide along the
+  // stroke: a transform the compositor moves without repainting anything (animating their dashes
+  // instead repainted the SVG every frame).
+  const svg = (cls, body) => `<svg class="enso__svg${cls}" viewBox="-40 40 1080 920" aria-hidden="true" focusable="false">\n${body}\n</svg>`;
+  return [
+    svg('', `${mask('enso-mask')}
 <circle class="enso__ghost" cx="${ENSO.cx}" cy="${ENSO.cy}" r="${ENSO.r}" fill="none"/>
-<g mask="url(#enso-mask)"><path class="enso__ink" d="${brush}"/><g class="enso__kasure" fill="none">${streaks.join('')}</g></g>
-${marks}
-<g class="enso__gap is-lit" data-at="${ensoProgressAt(ENSO.to + 2).toFixed(4)}"><text x="${f1(gx)}" y="${f1(gy - 26)}" text-anchor="middle">you merge</text><path d="M${f1(gx)} ${f1(gy - 10)}v28" /></g>
-</svg>`;
+<g mask="url(#enso-mask)"><path class="enso__ink" d="${brush}"/></g>`),
+    svg(' enso__svg--kasure', `${mask('enso-mask-kasure')}
+<g mask="url(#enso-mask-kasure)"><g class="enso__kasure" fill="none">${streaks.join('')}</g></g>`),
+    svg(' enso__svg--marks', `${marks}
+<g class="enso__gap is-lit" data-at="${ensoProgressAt(ENSO.to + 2).toFixed(4)}"><text x="${f1(gx)}" y="${f1(gy - 26)}" text-anchor="middle">you merge</text><path d="M${f1(gx)} ${f1(gy - 10)}v28" /></g>`),
+  ].join('\n');
 }
 
 /* ------------------------------------------------------------------ the seal */

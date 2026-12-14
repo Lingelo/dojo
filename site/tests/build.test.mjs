@@ -150,3 +150,14 @@ test('without the script, the loop stays a complete list', () => {
   assert.match(html, /stroke-dashoffset="0"/);
   assert.equal((html.match(/class="steps__role"/g) ?? []).length, 6);
 });
+
+test('the moving streaks never repaint the ensō', () => {
+  // Animating the streaks' dashes repainted the masked SVG every frame (screenshots timed out under a
+  // CPU rasterizer). They move as a layer of their own, by transform only, and both masks follow the stroke.
+  const keyframes = [...css.matchAll(/@keyframes [\w-]+ \{(.*?)\}\s*\}/gs)].map((m) => m[1]).join('\n');
+  assert.doesNotMatch(keyframes, /stroke-|(?<![-\w])(d|r|fill|stroke):/);
+  assert.match(html, /class="enso__svg enso__svg--kasure"[^]*?class="enso__kasure"/);
+  assert.equal((html.match(/class="enso__reveal"/g) ?? []).length, 2);
+  const main = fs.readFileSync(path.join(out, 'main.js'), 'utf8');
+  assert.match(main, /querySelectorAll\('\.enso__reveal'\)/);
+});
