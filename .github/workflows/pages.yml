@@ -1,0 +1,79 @@
+name: pages
+
+# The website (site/): built on every pull request that touches it or the files its figures are
+# counted from, deployed to GitHub Pages from main. One-time setting: Settings → Pages → Source:
+# GitHub Actions.
+
+on:
+  pull_request:
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      - '.claude-plugin/marketplace.json'
+      - 'plugins/*/.claude-plugin/plugin.json'
+      - 'plugins/kaizen/hooks/hooks.json'
+      - 'plugins/kaizen/commands/**'
+      - 'plugins/kaizen/agents/**'
+      - 'plugins/kaizen/skills/**'
+      - 'plugins/kaizen/agent-skills/**'
+      - 'plugins/slide-studio/scripts/slides.mjs'
+      - 'media/kaizen/kaizen-presentation.jpg'
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - '.github/workflows/pages.yml'
+      - '.claude-plugin/marketplace.json'
+      - 'plugins/*/.claude-plugin/plugin.json'
+      - 'plugins/kaizen/hooks/hooks.json'
+      - 'plugins/kaizen/commands/**'
+      - 'plugins/kaizen/agents/**'
+      - 'plugins/kaizen/skills/**'
+      - 'plugins/kaizen/agent-skills/**'
+      - 'plugins/slide-studio/scripts/slides.mjs'
+      - 'media/kaizen/kaizen-presentation.jpg'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  # A newer push to a PR replaces the check; a deployment from main is never cut off mid-way.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build and check the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests (facts counted from the repo, links, no external assets)
+        run: node --test site/tests/*.test.mjs
+      - name: Build
+        run: node site/build.mjs
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: site/dist
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

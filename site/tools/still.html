@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>ink still</title>
+<style>html, body { margin: 0; height: 100%; background: #f2ede3; } canvas { display: block; width: 100vw; height: 100vh; }</style>
+<canvas></canvas>
+<script type="module">
+  import { startInk } from '../src/ink.js';
+  window.renderStill = () => {
+    const canvas = document.querySelector('canvas');
+    const ink = startInk(canvas, { animate: false, preserve: true, scale: 1 });
+    if (!ink) return 'no-webgl';
+    ink.renderOnce(52);
+    return canvas.toDataURL('image/webp', 0.8);
+  };
+</script>
+</html>

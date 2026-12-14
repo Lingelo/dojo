@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>
+  // Before any paint: mark that scripts run, and whether the ink can be drawn (WebGL, motion allowed).
+  (function (d) {
+    d.classList.add('js');
+    try {
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        var gl = document.createElement('canvas').getContext('webgl');
+        if (gl) {
+          d.classList.add('gl');
+          var lose = gl.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+        }
+      }
+    } catch (e) {}
+    // If main.js never runs (blocked, failed to load), nothing stays hidden waiting for it.
+    setTimeout(function () { if (!window.__dojo) d.classList.add('reveal-all'); }, 3000);
+  })(document.documentElement);
+</script>
+<title>dojo — Claude Code plugins: Kaizen, Motion Studio, Slide Studio</title>
+<meta name="description" content="A Claude Code plugin marketplace. Kaizen: the engine around Addy Osmani's agent-skills — quality gate, review before push, frozen contract, learnings, PR follow-up, metrics. Motion Studio: motion design as code. Slide Studio: presentation decks as one HTML file.">
+<link rel="canonical" href="{{site.url}}">
+<meta name="theme-color" content="#f2ede3">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="dojo">
+<meta property="og:title" content="dojo — Claude Code plugins">
+<meta property="og:description" content="Kaizen, the engine around Addy Osmani's agent-skills; Motion Studio, motion design as code; Slide Studio, presentation decks as one HTML file.">
+<meta property="og:url" content="{{site.url}}">
+<meta property="og:image" content="{{site.ogImage}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="dojo: a vermilion seal and an ink ensō on washi paper, Claude Code plugins.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/shippori-mincho-500-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/zen-kaku-gothic-new-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="./">{{{html.seal}}}<span>dojo</span></a>
+  <nav class="top__nav" aria-label="Sections">
+    <ul>
+      <li><a href="#kaizen">Kaizen</a></li>
+      <li><a href="#credit">agent-skills</a></li>
+      <li><a href="#plugins">Plugins</a></li>
+      <li><a href="{{site.gh}}">GitHub</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="hero__still" aria-hidden="true"></div>
+  <canvas class="hero__ink" aria-hidden="true"></canvas>
+  <p class="vkanji vkanji--hero" lang="ja" aria-hidden="true">道場</p>
+  <div class="hero__body">
+    <p class="eyebrow">A Claude Code plugin marketplace</p>
+    <h1 id="hero-title" class="hero__title">dojo</h1>
+    <p class="hero__lede">Claude Code plugins: <strong>Kaizen</strong>, an AI-assisted SDLC built around Addy&nbsp;Osmani's agent-skills; <strong>Motion&nbsp;Studio</strong>, motion design as code; <strong>Slide&nbsp;Studio</strong>, presentation decks.</p>
+    <div class="install">
+      <div class="install__head">
+        <span>In Claude Code</span>
+        <button class="copy" type="button" data-copy="install-cmds" aria-label="Copy the two install commands">Copy</button>
+      </div>
+      <pre id="install-cmds"><code>/plugin marketplace add Lingelo/dojo
+/plugin install kaizen@dojo</code></pre>
+      <p class="copy__status" role="status" aria-live="polite"></p>
+    </div>
+    <ul class="readout" aria-label="Kaizen in figures, counted from the repository">
+      <li>Kaizen <b>{{kaizen.version}}</b></li>
+      <li><b>{{kaizen.ownSkills}}</b> skills + agent-skills' <b>{{kaizen.agentSkills}}</b></li>
+      <li><b>{{kaizen.commands}}</b> commands</li>
+      <li><b>{{kaizen.agents}}</b> agents</li>
+      <li><b>{{kaizen.hookRegistrations}}</b> hook registrations</li>
+    </ul>
+    <p class="hero__gloss"><span lang="ja">道場</span> <i>dojo</i>: a training hall; literally, the place of the way.</p>
+  </div>
+</section>
+
+<section id="kaizen" class="intro" aria-labelledby="intro-title">
+  <p class="vkanji vkanji--intro" lang="ja" aria-hidden="true">改善</p>
+  <div class="intro__body">
+    <p class="eyebrow">Kaizen {{kaizen.version}}</p>
+    <h2 id="intro-title" class="intro__title" data-reveal>Addy Osmani's agent-skills, <em>made to hold</em>.</h2>
+    <p class="intro__lede" data-reveal style="--i:1">Kaizen embeds agent-skills, the engineering workflows for coding agents written by Addy Osmani: one plugin, his whole workflow under the <code>/kaizen:</code> prefix. agent-skills does the work. Kaizen's hooks check it, remember what was learned, follow the pull request and measure.</p>
+    <p class="gloss" data-reveal style="--i:2"><span lang="ja">改善</span> <i>kaizen</i>: improvement, a change for the better. <span lang="ja">継続的改善</span>: continuous improvement.</p>
+  </div>
+</section>
+
+<section class="loop" id="loop" aria-labelledby="loop-title">
+  <div class="loop__pin">
+    <div class="loop__text">
+      <p class="eyebrow">The loop · agent-skills' commands, under <code>/kaizen:</code></p>
+      <h2 id="loop-title" class="loop__title">Six steps, one stroke.</h2>
+      <ol class="steps">
+{{{html.steps}}}
+      </ol>
+      <p class="loop__coda">Then <code>/kaizen:watch</code> follows the pull request to “looks ready”. <strong>You merge</strong>: Kaizen stops at the merge-ready PR. <code>/kaizen:learn</code> keeps the lesson, and the next spec reads it back.</p>
+    </div>
+    <figure class="enso">
+      <div class="enso__frame">
+        {{{html.enso}}}
+        <div class="enso__center" aria-hidden="true"><span class="enso__n">06</span><span class="enso__name">ship</span></div>
+      </div>
+      <figcaption class="enso__caption"><span lang="ja">円相</span> <i>ensō</i>: the Zen circle, drawn in a single brush stroke. This one is left open where you merge.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="adds" aria-labelledby="adds-title">
+  <header class="adds__head">
+    <p class="eyebrow">What Kaizen adds</p>
+    <h2 id="adds-title" data-reveal>What agent-skills asks for, Kaizen's hooks <em>check</em>.</h2>
+    <p data-reveal style="--i:1">{{kaizen.hookRegistrations}} hook registrations run without being asked. Kaizen's {{kaizen.ownSkills}} skills of its own — {{kaizen.ownSkillList}} — do the rest.</p>
+  </header>
+  <ul class="shoji">
+    <li data-reveal><h3>Quality gate</h3><p>After a code edit, Claude cannot end a turn while the checks are red.</p></li>
+    <li data-reveal style="--i:1"><h3>Review before push</h3><p>agent-skills' review records itself. An unreviewed branch is not pushed unless you say so.</p></li>
+    <li data-reveal style="--i:2"><h3>Frozen contract</h3><p>While building, the spec's success criteria, the tasks' acceptance criteria and <code>CONSTRAINTS.md</code> are frozen.</p></li>
+    <li data-reveal style="--i:3"><h3>No weakening</h3><p>A commit that skips or deletes tests, drops assertions, lowers a coverage threshold or makes CI unable to fail stops and asks you.</p></li>
+    <li data-reveal><h3>No secret committed</h3><p>A commit carrying a key or a token is refused.</p></li>
+    <li data-reveal style="--i:1"><h3>Learnings</h3><p><code>/kaizen:learn</code> writes one durable lesson to <code>docs/learnings/</code>. It comes back by itself when the next spec or plan is written, or a file it is about is edited.</p></li>
+    <li data-reveal style="--i:2"><h3>Watch</h3><p><code>/kaizen:watch</code> drives the pull request to “looks ready”: review feedback, CI, the branch. It never merges.</p></li>
+    <li data-reveal style="--i:3"><h3>Metrics</h3><p><code>/kaizen:metrics</code>: DORA approximated from git and GitHub, learnings reuse, friction, and what each feature or fix cost in tokens.</p></li>
+  </ul>
+  <div class="boundary" data-reveal>
+    {{{html.sealLarge}}}
+    <div>
+      <p class="boundary__line">Stops at the merge-ready pull request.</p>
+      <p class="boundary__text">No deployment, no observability: merging, deploying and watching production belong to your tools. The gates are guard rails against forgetfulness, not against a malicious agent, and they run in Claude Code only.</p>
+    </div>
+  </div>
+</section>
+
+<section id="credit" class="credit" aria-labelledby="credit-title">
+  <div class="credit__inner">
+    <p class="eyebrow">Credit</p>
+    <h2 id="credit-title" class="credit__title" data-reveal>Kaizen is not a method of its own. The method is Addy&nbsp;Osmani's <a href="{{agentSkills.repo}}">agent-skills</a>.</h2>
+    <p class="credit__lede" data-reveal style="--i:1">Spec, plan, build, test, review, ship — written as processes with exit criteria, rationalizations to refuse and evidence to show — are agent-skills, by {{agentSkills.author}}. dojo embeds it unmodified inside Kaizen and keeps it in sync by pull request; changes to it go upstream.</p>
+    <dl class="credit__facts" data-reveal style="--i:2">
+      <div><dt>Embedded</dt><dd>agent-skills {{agentSkills.version}}, commit <a href="{{agentSkills.repo}}/commit/{{agentSkills.sha}}"><code>{{agentSkills.sha}}</code></a></dd></div>
+      <div><dt>License</dt><dd><a href="{{site.gh}}/blob/main/plugins/kaizen/agent-skills/LICENSE">{{agentSkills.licenseName}}</a>, {{agentSkills.copyright}}</dd></div>
+      <div><dt>Upstream</dt><dd><a href="{{agentSkills.repo}}">{{agentSkills.repoLabel}}</a></dd></div>
+      <div><dt>In dojo</dt><dd><a href="{{site.gh}}/tree/main/plugins/kaizen/agent-skills"><code>plugins/kaizen/agent-skills/</code></a>, never edited here</dd></div>
+    </dl>
+    <p class="credit__also" data-reveal style="--i:3">Kaizen's learnings schema and pull-request follow-up derive from Every's <a href="https://github.com/EveryInc/compound-engineering-plugin">Compound Engineering</a> (MIT); its delivery practices from <a href="https://dora.dev/research/">DORA</a>.</p>
+  </div>
+</section>
+
+<section id="plugins" class="plugins" aria-labelledby="plugins-title">
+  <header class="plugins__head">
+    <p class="eyebrow">Also in the dojo</p>
+    <h2 id="plugins-title" data-reveal>Two studios: video and slides, <em>as code</em>.</h2>
+  </header>
+  <div class="cards">
+    <article class="card" data-reveal aria-labelledby="motion-title">
+      <a class="card__media" href="{{site.gh}}/blob/main/media/kaizen/kaizen-presentation.mp4">
+        <img src="media/kaizen-presentation.jpg" width="1280" height="720" loading="lazy" decoding="async" alt="A still from the Kaizen presentation video: an origami crane on a small replica of Mount Fuji, one switchback per step of the cycle.">
+        <span class="card__play">Watch the presentation video</span>
+      </a>
+      <div class="card__body">
+        <p class="eyebrow">motion-studio {{motion.version}}</p>
+        <h3 id="motion-title">Motion Studio</h3>
+        <p>{{motion.description}}.</p>
+        <p class="card__note">The Kaizen presentation video was made with it: a Three.js scene, a narration and a music bed, rendered frame by frame.</p>
+        <pre><code>/plugin install motion-studio@dojo</code></pre>
+        <a class="card__link" href="{{site.gh}}/blob/main/plugins/motion-studio/README.md">Motion Studio documentation</a>
+      </div>
+    </article>
+    <article class="card card--type" data-reveal style="--i:1" aria-labelledby="slides-title">
+      <div class="card__media card__media--type" aria-hidden="true">
+        <span class="card__big">{{slides.layouts}}</span>
+        <span class="card__bigcap">layouts</span>
+        <span class="card__themes">{{slides.themeList}}</span>
+      </div>
+      <div class="card__body">
+        <p class="eyebrow">slide-studio {{slides.version}}</p>
+        <h3 id="slides-title">Slide Studio</h3>
+        <p>{{slides.description}}.</p>
+        <p class="card__note">The deck presents itself in any browser: arrows, overview, notes, fullscreen. Writing one needs nothing; Playwright and Chromium install themselves for the check and the export.</p>
+        <pre><code>/plugin install slide-studio@dojo</code></pre>
+        <a class="card__link" href="{{site.gh}}/blob/main/plugins/slide-studio/README.md">Slide Studio documentation</a>
+      </div>
+    </article>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot__mark">{{{html.seal}}}<span>dojo</span></div>
+  <nav class="foot__nav" aria-label="Links">
+    <ul>
+      <li><a href="{{site.gh}}">Repository · Lingelo/dojo</a></li>
+      <li><a href="{{site.gh}}#installation">Installation</a></li>
+      <li><a href="{{site.gh}}/blob/main/plugins/kaizen/docs/getting-started.md">Kaizen: getting started</a></li>
+      <li><a href="{{site.gh}}/blob/main/plugins/kaizen/docs/README.md">Kaizen documentation</a></li>
+      <li><a href="https://angelo-lima.fr/en/kaizen-ai-sdlc-claude-code-en/">Kaizen, on the blog</a> · <a href="https://angelo-lima.fr/fr/kaizen-sdlc-ia-claude-code/" hreflang="fr" lang="fr">en français</a></li>
+      <li><a href="https://angelo-lima.fr/">angelo-lima.fr</a></li>
+    </ul>
+  </nav>
+  <p class="foot__small">dojo is MIT-licensed, by Angelo Lima. The figures on this page are counted from the repository each time it is built.</p>
+</footer>
+</body>
+</html>

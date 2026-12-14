@@ -1,5 +1,7 @@
 # Dojo
 
+**Website: [lingelo.github.io/dojo](https://lingelo.github.io/dojo/)**
+
 A Claude Code plugin marketplace, providing an AI-assisted SDLC (Kaizen, converging on Addy Osmani's Agent Skills, also shipped here), motion design as code (Motion Studio) and presentation decks as HTML (Slide Studio).
 
 > **Kioku** (the guarded knowledge vault) is no longer distributed here: it is a self-contained application, installed
@@ -136,8 +138,9 @@ Writing a deck needs nothing; Playwright and Chromium are installed automaticall
 dojo/
 ├── .claude-plugin/
 │   └── marketplace.json      # Marketplace registry
-├── .github/workflows/        # CI (kaizen.yml: Kaizen tests on Linux, macOS, Windows; slide-studio.yml: same for Slide Studio; sync-agent-skills.yml: proposes agent-skills updates as pull requests)
+├── .github/workflows/        # CI (kaizen.yml: Kaizen tests on Linux, macOS, Windows; slide-studio.yml: same for Slide Studio; sync-agent-skills.yml: proposes agent-skills updates as pull requests; pages.yml: builds and deploys the website)
 ├── docs/learnings/           # This repo's own learnings (Kaizen format)
+├── site/                     # The website (GitHub Pages): plain HTML/CSS/JS, figures counted from the repo at build time
 ├── plugins/
 │   ├── kaizen/               # The engine around agent-skills: 4 skills, generated commands and agents, hooks, zero-dependency CLI
 │   │   └── agent-skills/     # Addy Osmani's agent-skills, embedded: a copy of addyosmani/agent-skills, proposed by pull request by .github/workflows/sync-agent-skills.yml
