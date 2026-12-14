@@ -110,14 +110,23 @@ a:hover { color: var(--shu-text); }
 @media (max-aspect-ratio: 1/1) {
   .hero__still { background-image: url(ink-portrait.webp); }
 }
-/* On a tall or nearly square screen the ink (live or still) can pass under the small print: a slip
-   of washi keeps it AA. On wider screens the ink keeps to the right of the copy. */
+/* On a tall or nearly square screen the ink can pass under the small print: a slip of washi keeps it
+   AA. On wider screens the live ink keeps to the right of the copy; the still, drawn for 16:10 and
+   cropped narrower, needs it up to 3:2 (no .gl: no WebGL, reduced motion or no script). Measured:
+   4:3 falls to 4.1:1 without it; 1180x820 and wider stay above 5.6:1. */
 @media (max-aspect-ratio: 13/10) {
   .hero .eyebrow,
   .hero__gloss,
   .readout { background: rgb(242 237 227 / 0.92); box-shadow: 0 0 0 6px rgb(242 237 227 / 0.92); border-radius: 1px; }
-  .hero .eyebrow { width: fit-content; }
 }
+@media (max-aspect-ratio: 3/2) {
+  :root:not(.gl) .hero .eyebrow,
+  :root:not(.gl) .hero__gloss,
+  :root:not(.gl) .readout { background: rgb(242 237 227 / 0.92); box-shadow: 0 0 0 6px rgb(242 237 227 / 0.92); border-radius: 1px; }
+}
+.hero .eyebrow,
+.hero__gloss,
+.readout { width: fit-content; }
 .hero__body { position: relative; max-width: 37rem; }
 .hero__title {
   font-size: clamp(104px, 17vw, 236px);

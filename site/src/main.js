@@ -53,7 +53,9 @@ function setupInk() {
       const h = hero.getBoundingClientRect();
       if (h.width > 0) ink.setCopyEdge((body.getBoundingClientRect().right - h.left) / h.width);
     };
-    new ResizeObserver(edge).observe(hero);
+    const ro = new ResizeObserver(edge);
+    ro.observe(hero);
+    ro.observe(body); // the copy can change width without the hero doing so (font size, content)
     edge();
   }
 
