@@ -169,11 +169,10 @@ export function startInk(canvas, { scale = 0.55, animate = true, preserve = fals
   ro.observe(canvas);
   resize();
 
-  canvas.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
+  // A lost context is not restored: the page falls back to the still for the rest of the visit.
+  canvas.addEventListener('webglcontextlost', () => {
     lost = true;
-    cancelAnimationFrame(raf);
-    running = false;
+    api.stop();
     onLost?.();
   });
 
@@ -188,6 +187,8 @@ export function startInk(canvas, { scale = 0.55, animate = true, preserve = fals
       cancelAnimationFrame(raf);
     },
     setScroll(p) {
+      // Below the hero p stays at 1: no redraw, so scrolling the rest of the page costs nothing.
+      if (p === scroll) return;
       scroll = p;
       if (!running) draw(40);
     },

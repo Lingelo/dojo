@@ -33,7 +33,10 @@ export function frontmatterDescription(text, file) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   const line = m && /^description:\s*(.+)$/m.exec(m[1]);
   if (!line) throw new Error(`no description in the frontmatter of ${file}`);
-  return line[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+  const value = line[1].trim();
+  // A folded or literal block (`>-`, `|`) would put its marker on the page: refuse it rather than guess.
+  if (/^[>|]/.test(value)) throw new Error(`${file}: block-style description is not supported, use one line`);
+  return value.replace(/^(['"])(.*)\1$/, '$2');
 }
 
 export async function facts() {
@@ -248,13 +251,30 @@ const faviconSvg = () => sealSvg({ standalone: true });
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function render(template, values) {
-  const out = template.replace(/\{\{(\{?)\s*([\w.]+)\s*\}?\}\}/g, (_, raw, key) => {
+  // {{key}} is escaped, {{{key}}} is raw HTML; braces must balance.
+  const out = template.replace(/\{\{\{\s*([\w.]+)\s*\}\}\}|\{\{\s*([\w.]+)\s*\}\}/g, (_, rawKey, escKey) => {
+    const raw = rawKey !== undefined;
+    const key = raw ? rawKey : escKey;
     const v = key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), values);
     if (v === undefined || v === null) throw new Error(`template: no value for {{${key}}}`);
     return raw ? String(v) : esc(v);
   });
   if (/\{\{|\}\}/.test(out)) throw new Error('template: an unresolved {{…}} is left');
   return out;
+}
+
+/**
+ * The output folder is wiped before each build: refuse anything that is not empty, missing, or a
+ * previous build (it holds facts.json), and never the repository or one of its parents.
+ */
+export function assertSafeOut(outDir) {
+  const out = path.resolve(outDir);
+  const rel = path.relative(out, REPO);
+  if (rel === '' || !rel.startsWith('..')) throw new Error(`--out ${out} is the repository or contains it`);
+  if (!fs.existsSync(out)) return;
+  if (!fs.statSync(out).isDirectory()) throw new Error(`--out ${out} is a file`);
+  const entries = fs.readdirSync(out);
+  if (entries.length && !entries.includes('facts.json')) throw new Error(`--out ${out} is not empty and is not a previous build`);
 }
 
 export async function build(outDir = path.join(HERE, 'dist')) {
@@ -267,12 +287,14 @@ export async function build(outDir = path.join(HERE, 'dist')) {
     .join('\n');
   const values = {
     ...f,
-    site: { url: SITE_URL, gh: GH, ogImage: `${SITE_URL}og.png`, year: new Date().getUTCFullYear() },
+    site: { url: SITE_URL, gh: GH, ogImage: `${SITE_URL}og.png` },
+    kaizen: { ...f.kaizen, ownSkillList: f.kaizen.ownSkillNames.join(', ') },
     slides: { ...f.slides, themeList: f.slides.themes.join(' · ') },
     agentSkills: { ...f.agentSkills, repoLabel: f.agentSkills.repo.replace(/^https:\/\//, '') },
     html: { steps: stepsHtml, enso: ensoSvg(f.kaizen.steps), seal: sealSvg(), sealLarge: sealSvg({ cls: 'seal seal--stamp' }) },
   };
 
+  assertSafeOut(outDir);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(outDir, 'fonts'), { recursive: true });
   fs.mkdirSync(path.join(outDir, 'media'), { recursive: true });
@@ -293,6 +315,10 @@ export async function build(outDir = path.join(HERE, 'dist')) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const i = process.argv.indexOf('--out');
+  if (i !== -1 && !process.argv[i + 1]) {
+    console.error('usage: node site/build.mjs [--out <dir>]');
+    process.exit(2);
+  }
   const out = i === -1 ? undefined : path.resolve(process.argv[i + 1]);
   try {
     const { outDir, facts: f } = await build(out);

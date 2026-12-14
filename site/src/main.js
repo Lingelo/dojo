@@ -37,9 +37,14 @@ function setupInk() {
   if (!ink) return fallback();
   root.classList.add('gl-on');
 
-  // Draw only while the hero is on screen.
-  new IntersectionObserver(([e]) => (e.isIntersecting ? ink.play() : ink.pause())).observe(hero);
-  document.addEventListener('visibilitychange', () => (document.hidden ? ink.pause() : ink.play()));
+  // Draw only while the hero is on screen and the tab is visible.
+  let inView = true;
+  const update = () => (inView && !document.hidden ? ink.play() : ink.pause());
+  new IntersectionObserver(([e]) => {
+    inView = e.isIntersecting;
+    update();
+  }).observe(hero);
+  document.addEventListener('visibilitychange', update);
 
   onFrame((y) => ink.setScroll(range(y, 0, hero.offsetHeight)));
   if (finePointer && !reduced) {
@@ -96,14 +101,12 @@ function setupLoop() {
     }
   };
 
-  if (reduced) {
-    // A still page: the whole stroke, every step lit, everything readable at once.
-    reveal.style.strokeDashoffset = '0';
-    marks.forEach((mark) => mark.classList.add('is-lit'));
-    gap?.classList.add('is-lit');
-    return;
-  }
+  // Reduced motion: the markup's own state is the still page (whole stroke, every step lit and listed).
+  if (reduced) return;
 
+  // Only now does the CSS pin the section and hide the other steps: if anything above failed,
+  // the loop stays the plain, complete list it is without JavaScript.
+  root.classList.add('loop-on');
   onFrame((y, vh) => {
     const rect = section.getBoundingClientRect();
     if (rect.bottom < -vh || rect.top > vh * 2) return;

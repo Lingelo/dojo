@@ -209,8 +209,8 @@ a:hover { color: var(--shu-text); }
   gap: clamp(24px, 5vw, 88px);
   padding: clamp(64px, 8vw, 120px) var(--pad);
 }
-.js .loop { height: 460svh; }
-.js .loop__pin { position: sticky; top: 0; height: 100svh; padding-block: 48px; overflow: hidden; }
+.loop-on .loop { height: 460svh; }
+.loop-on .loop__pin { position: sticky; top: 0; height: 100svh; padding-block: 48px; overflow: hidden; }
 
 .loop__title { margin-bottom: 26px; }
 .steps { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
@@ -224,18 +224,19 @@ a:hover { color: var(--shu-text); }
 
 /* Pinned: the stroke lights the steps one at a time. */
 /* Steps to come are quieter, never below 4.5:1 (#6d665e on washi: 4.85:1). */
-.js .loop .steps__item { color: #6d665e; transition: color 0.4s var(--ease); }
-.js .loop .steps__item .steps__n,
-.js .loop .steps__item .steps__cmd { color: #6d665e; }
-.js .loop .steps__item.is-past { color: var(--sumi-2); }
-.js .loop .steps__item.is-past .steps__n,
-.js .loop .steps__item.is-active .steps__n { color: var(--shu-text); }
-.js .loop .steps__item.is-active { color: var(--sumi); }
-.js .loop .steps__item.is-active .steps__cmd { color: var(--sumi-2); }
-.js .loop .steps__role { display: none; }
-.js .loop .is-active .steps__role { display: block; animation: rise 0.6s var(--ease); }
-.js .loop .loop__coda { opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease); }
-.js .loop.is-done .loop__coda { opacity: 1; transform: none; }
+.loop-on .loop .steps__item { color: #6d665e; transition: color 0.4s var(--ease); }
+.loop-on .loop .steps__item .steps__n,
+.loop-on .loop .steps__item .steps__cmd { color: #6d665e; }
+.loop-on .loop .steps__item.is-past { color: var(--sumi-2); }
+.loop-on .loop .steps__item.is-past .steps__n,
+.loop-on .loop .steps__item.is-active .steps__n { color: var(--shu-text); }
+.loop-on .loop .steps__item.is-active { color: var(--sumi); }
+.loop-on .loop .steps__item.is-active .steps__cmd { color: var(--sumi-2); }
+/* Roles of the other steps are hidden from sight only: screen readers still read the whole list. */
+.loop-on .loop .steps__role { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.loop-on .loop .is-active .steps__role { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; animation: rise 0.6s var(--ease); }
+.loop-on .loop .loop__coda { opacity: 0; transform: translateY(10px); transition: opacity 0.6s var(--ease), transform 0.6s var(--ease); }
+.loop-on .loop.is-done .loop__coda { opacity: 1; transform: none; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -251,8 +252,8 @@ a:hover { color: var(--shu-text); }
 .enso__step.is-lit .enso__label { fill: var(--sumi); }
 .enso__gap text { font-family: var(--mono); font-size: 30px; letter-spacing: 0.1em; fill: var(--shu-text); }
 .enso__gap path { stroke: var(--shu); stroke-width: 3; }
-.js .enso__gap { opacity: 0; transition: opacity 0.6s var(--ease); }
-.js .enso__gap.is-lit { opacity: 1; }
+.loop-on .enso__gap { opacity: 0; transition: opacity 0.6s var(--ease); }
+.loop-on .enso__gap.is-lit { opacity: 1; }
 .enso__center {
   position: absolute;
   inset: 0;
@@ -262,7 +263,7 @@ a:hover { color: var(--shu-text); }
   justify-content: center;
   pointer-events: none;
 }
-.js .enso__center { display: flex; }
+.loop-on .enso__center { display: flex; }
 .enso__n { font-family: var(--mono); font-size: 13px; letter-spacing: 0.16em; color: var(--shu-text); font-variant-numeric: tabular-nums; }
 .enso__name { font-family: var(--serif); font-size: clamp(34px, 4.6vw, 64px); letter-spacing: -0.03em; line-height: 1.1; }
 .enso__caption { margin-top: 14px; font-size: 13.5px; color: var(--sumi-2); text-align: center; }
@@ -418,21 +419,22 @@ a:hover { color: var(--shu-text); }
   .hero__title { font-size: clamp(96px, 30vw, 132px); margin-bottom: 22px; }
 
   /* Pinned on a phone: the ensō on top, the active step under it. */
-  .js .loop__pin { align-content: center; gap: 14px; padding-block: 18px; }
-  .js .loop .eyebrow { margin-bottom: 8px; }
-  .js .loop__text { display: grid; }
-  .js .loop__title { font-size: 28px; margin-bottom: 10px; }
-  .js .enso { width: min(100%, 50svh); }
-  .js .enso__caption { display: none; }
-  .js .loop .steps { border-top: 0; display: grid; }
-  .js .loop .steps__item { grid-area: 1 / 1; opacity: 0; visibility: hidden; border-bottom: 0; padding: 0; }
-  .js .loop .steps__item.is-active { opacity: 1; visibility: visible; }
-  .js .loop .loop__coda { grid-area: 3 / 1; margin-top: 0; }
-  .js .loop .steps { grid-area: 3 / 1; }
-  .js .loop.is-done .steps,
-  .js .loop.is-done .steps__item.is-active { visibility: hidden; opacity: 0; }
-  .js .loop__text > .eyebrow { grid-area: 1 / 1; }
-  .js .loop__title { grid-area: 2 / 1; }
+  .loop-on .loop__pin { align-content: center; gap: 14px; padding-block: 18px; }
+  .loop-on .loop .eyebrow { margin-bottom: 8px; }
+  .loop-on .loop__text { display: grid; }
+  .loop-on .loop__title { font-size: 28px; margin-bottom: 10px; }
+  .loop-on .enso { width: min(100%, 50svh); }
+  .loop-on .enso__caption { display: none; }
+  .loop-on .loop .steps { border-top: 0; display: grid; }
+  /* Stacked; only the active one shows. Opacity, not visibility: the others stay readable to assistive tech. */
+  .loop-on .loop .steps__item { grid-area: 1 / 1; opacity: 0; border-bottom: 0; padding: 0; }
+  .loop-on .loop .steps__item.is-active { opacity: 1; }
+  .loop-on .loop .loop__coda { grid-area: 3 / 1; margin-top: 0; }
+  .loop-on .loop .steps { grid-area: 3 / 1; }
+  .loop-on .loop.is-done .steps,
+  .loop-on .loop.is-done .steps__item.is-active { opacity: 0; }
+  .loop-on .loop__text > .eyebrow { grid-area: 1 / 1; }
+  .loop-on .loop__title { grid-area: 2 / 1; }
 
   .shoji { grid-template-columns: 1fr; }
   .shoji li { padding: 22px 20px 26px; }
@@ -444,20 +446,20 @@ a:hover { color: var(--shu-text); }
 /* ------------------------------------------------------------ reduced motion: a still page */
 
 @media (prefers-reduced-motion: reduce) {
-  .js .loop { height: auto; }
-  .js .loop__pin { position: static; height: auto; overflow: visible; padding-block: clamp(64px, 8vw, 120px); }
-  .js .loop .steps__item,
-  .js .loop .steps__item.is-active { opacity: 1; visibility: visible; grid-area: auto; padding: 11px 0; border-bottom: 1px solid var(--line); }
-  .js .loop .steps__item { color: var(--sumi); transition: none; }
-  .js .loop .steps__item .steps__n,
-  .js .loop .steps__item .steps__cmd { color: var(--sumi-2); }
-  .js .loop .steps__role { display: block; animation: none; }
-  .js .loop .steps { border-top: 1px solid var(--line); }
-  .js .loop .loop__coda { opacity: 1; transform: none; transition: none; grid-area: auto; margin-top: 22px; }
-  .js .loop .steps { grid-area: auto; visibility: visible !important; }
-  .js .enso__center { display: none; }
-  .js .enso__caption { display: block; }
-  .js .enso__gap { opacity: 1; }
+  .loop-on .loop { height: auto; }
+  .loop-on .loop__pin { position: static; height: auto; overflow: visible; padding-block: clamp(64px, 8vw, 120px); }
+  .loop-on .loop .steps__item,
+  .loop-on .loop .steps__item.is-active { opacity: 1; grid-area: auto; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .loop-on .loop .steps__item { color: var(--sumi); transition: none; }
+  .loop-on .loop .steps__item .steps__n,
+  .loop-on .loop .steps__item .steps__cmd { color: var(--sumi-2); }
+  .loop-on .loop .steps__role { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; animation: none; }
+  .loop-on .loop .steps { border-top: 1px solid var(--line); }
+  .loop-on .loop .loop__coda { opacity: 1; transform: none; transition: none; grid-area: auto; margin-top: 22px; }
+  .loop-on .loop .steps { grid-area: auto; opacity: 1 !important; }
+  .loop-on .enso__center { display: none; }
+  .loop-on .enso__caption { display: block; }
+  .loop-on .enso__gap { opacity: 1; }
   .js [data-reveal] { opacity: 1; transform: none; transition: none; }
   .js .boundary .seal--stamp { opacity: 1; animation: none; }
   .enso__dot, .enso__label, a, .copy { transition: none; }

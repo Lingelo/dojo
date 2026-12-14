@@ -1,12 +1,13 @@
 // node --test site/tests/*.test.mjs — the site build: facts read from the repository, a self-contained output.
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { REPO, SITE_URL, build, ensoProgressAt, ENSO, facts, frontmatterDescription, render, stepAngles } from '../build.mjs';
+import { REPO, SITE_URL, assertSafeOut, build, ensoProgressAt, ENSO, facts, frontmatterDescription, render, stepAngles } from '../build.mjs';
 
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'dojo-site-'));
+after(() => fs.rmSync(out, { recursive: true, force: true }));
 const built = await build(out);
 const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(out, 'style.css'), 'utf8');
@@ -27,6 +28,9 @@ test('the figures are the repository’s, counted independently', async () => {
   const source = fs.readFileSync(path.join(REPO, 'plugins/kaizen/agent-skills/.agent-skills-source'), 'utf8');
   assert.ok(source.includes(`sha: ${f.agentSkills.sha}`), 'the short sha is a prefix of the synced commit');
   assert.equal(f.agentSkills.author, 'Addy Osmani');
+  const skillDirs = (dir) => fs.readdirSync(path.join(REPO, dir)).filter((d) => fs.existsSync(path.join(REPO, dir, d, 'SKILL.md'))).length;
+  assert.equal(f.kaizen.ownSkills, skillDirs('plugins/kaizen/skills'));
+  assert.equal(f.kaizen.agentSkills, skillDirs('plugins/kaizen/agent-skills/skills'));
   assert.deepEqual(f.kaizen.steps.map((s) => s.name), ['spec', 'plan', 'build', 'test', 'review', 'ship']);
 });
 
@@ -37,6 +41,8 @@ test('the page shows those figures', () => {
   assert.ok(html.includes(`<b>${f.kaizen.commands}</b> commands`));
   assert.ok(html.includes(`agent-skills ${f.agentSkills.version}, commit`));
   assert.ok(html.includes(`<span class="card__big">${f.slides.layouts}</span>`));
+  assert.ok(html.includes(`<b>${f.kaizen.ownSkills}</b> skills + agent-skills' <b>${f.kaizen.agentSkills}</b>`));
+  assert.ok(html.includes(`skills of its own — ${f.kaizen.ownSkillNames.join(', ')} —`), 'the named skills are the counted ones');
   for (const s of f.kaizen.steps) assert.ok(html.includes(`<code class="steps__cmd">${s.command}</code>`), s.command);
 });
 
@@ -103,6 +109,32 @@ test('the ensō: each step lights in order, before the opening', () => {
 test('template and frontmatter helpers fail loudly', () => {
   assert.throws(() => render('{{missing.key}}', {}), /no value for \{\{missing.key\}\}/);
   assert.equal(render('<b>{{a}}</b>{{{b}}}', { a: '<x>', b: '<i>' }), '<b>&lt;x&gt;</b><i>');
+  assert.equal(render('{{{a}}} {{ a }}', { a: '<i>' }), '<i> &lt;i&gt;', 'triple braces raw, double escaped');
   assert.equal(frontmatterDescription('---\ndescription: "Quoted — yes"\nx: 1\n---\nbody', 'f'), 'Quoted — yes');
   assert.throws(() => frontmatterDescription('no frontmatter', 'f.md'), /f\.md/);
+  assert.throws(() => frontmatterDescription('---\ndescription: >-\n  folded\n---\n', 'g.md'), /block-style/);
+});
+
+test('the output folder is never the repository, a parent of it, or someone else’s files', () => {
+  assert.throws(() => assertSafeOut(REPO), /repository/);
+  assert.throws(() => assertSafeOut(path.dirname(REPO)), /repository/);
+  const busy = fs.mkdtempSync(path.join(os.tmpdir(), 'dojo-busy-'));
+  fs.writeFileSync(path.join(busy, 'keep.txt'), 'x');
+  try {
+    assert.throws(() => assertSafeOut(busy), /not empty/);
+  } finally {
+    fs.rmSync(busy, { recursive: true, force: true });
+  }
+  assert.doesNotThrow(() => assertSafeOut(out), 'a previous build may be replaced');
+});
+
+test('without the script, the loop stays a complete list', () => {
+  // The pinned stage and the one-step-at-a-time states only apply once main.js adds .loop-on.
+  assert.doesNotMatch(css, /\.js \.(loop|enso|steps)/);
+  assert.match(css, /\.loop-on \.loop \{ height: 460svh; \}/);
+  const main = fs.readFileSync(path.join(out, 'main.js'), 'utf8');
+  assert.match(main, /root\.classList\.add\('loop-on'\)/);
+  // Every step is lit and the stroke whole in the markup itself.
+  assert.match(html, /stroke-dashoffset="0"/);
+  assert.equal((html.match(/class="steps__role"/g) ?? []).length, 6);
 });
