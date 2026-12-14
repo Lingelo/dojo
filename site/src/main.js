@@ -1,0 +1,181 @@
+import { startInk } from './ink.js';
+
+const root = document.documentElement;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const range = (v, a, b) => clamp((v - a) / (b - a));
+
+/* ------------------------------------------------------------ one loop for the page */
+
+const subscribers = new Set();
+function onFrame(fn) {
+  subscribers.add(fn);
+}
+let lastY = -1;
+let lastH = -1;
+function frame() {
+  const y = window.scrollY;
+  const h = window.innerHeight;
+  if (y !== lastY || h !== lastH) {
+    lastY = y;
+    lastH = h;
+    subscribers.forEach((fn) => fn(y, h));
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------------------------------------ hero ink */
+
+function setupInk() {
+  const hero = document.querySelector('.hero');
+  const canvas = hero?.querySelector('.hero__ink');
+  if (!canvas || !root.classList.contains('gl')) return;
+  const fallback = () => root.classList.remove('gl');
+  const ink = startInk(canvas, { animate: !reduced, onLost: fallback });
+  if (!ink) return fallback();
+  root.classList.add('gl-on');
+
+  // Draw only while the hero is on screen.
+  new IntersectionObserver(([e]) => (e.isIntersecting ? ink.play() : ink.pause())).observe(hero);
+  document.addEventListener('visibilitychange', () => (document.hidden ? ink.pause() : ink.play()));
+
+  onFrame((y) => ink.setScroll(range(y, 0, hero.offsetHeight)));
+  if (finePointer && !reduced) {
+    hero.addEventListener('pointermove', (e) => {
+      const r = hero.getBoundingClientRect();
+      ink.setPointer(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+    });
+    hero.addEventListener('pointerleave', () => ink.setPointer(0, 0));
+  }
+}
+
+/* ------------------------------------------------------------ the loop: the ensō draws itself */
+
+// 0.03–0.84  the brush travels round; each step lights when the ink reaches it
+// 0.86–1.00  the stroke is done: the opening (you merge) and the coda show
+const BEATS = { draw: [0.03, 0.84], done: 0.86 };
+
+function setupLoop() {
+  const section = document.querySelector('#loop');
+  if (!section) return;
+  const reveal = section.querySelector('.enso__reveal');
+  const marks = [...section.querySelectorAll('.enso__step')];
+  const gap = section.querySelector('.enso__gap');
+  const items = [...section.querySelectorAll('.steps__item')];
+  const n = section.querySelector('.enso__n');
+  const name = section.querySelector('.enso__name');
+  const names = items.map((li) => li.querySelector('.steps__name')?.textContent ?? '');
+  const at = marks.map((m) => Number(m.dataset.at));
+  const gapAt = Number(gap?.dataset.at ?? 1);
+
+  let current = -2;
+  let wasDone = null;
+  const paint = (m, done) => {
+    reveal.style.strokeDashoffset = String(1 - m);
+    let active = 0;
+    marks.forEach((mark, i) => {
+      const lit = m >= at[i];
+      mark.classList.toggle('is-lit', lit);
+      if (lit) active = i;
+    });
+    if (active !== current) {
+      current = active;
+      items.forEach((li, i) => {
+        li.classList.toggle('is-active', i === active);
+        li.classList.toggle('is-past', i < active);
+      });
+      n.textContent = `${String(active + 1).padStart(2, '0')} / ${String(items.length).padStart(2, '0')}`;
+      name.textContent = names[active];
+    }
+    if (done !== wasDone) {
+      wasDone = done;
+      section.classList.toggle('is-done', done);
+      gap?.classList.toggle('is-lit', done || m >= gapAt);
+    }
+  };
+
+  if (reduced) {
+    // A still page: the whole stroke, every step lit, everything readable at once.
+    reveal.style.strokeDashoffset = '0';
+    marks.forEach((mark) => mark.classList.add('is-lit'));
+    gap?.classList.add('is-lit');
+    return;
+  }
+
+  onFrame((y, vh) => {
+    const rect = section.getBoundingClientRect();
+    if (rect.bottom < -vh || rect.top > vh * 2) return;
+    const p = clamp(-rect.top / Math.max(1, rect.height - vh));
+    paint(range(p, ...BEATS.draw), p >= BEATS.done);
+  });
+}
+
+/* ------------------------------------------------------------ reveals */
+
+function setupReveals() {
+  const targets = document.querySelectorAll('[data-reveal]');
+  if (reduced || !('IntersectionObserver' in window)) {
+    targets.forEach((el) => el.classList.add('is-in'));
+    return;
+  }
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        e.target.classList.add('is-in');
+        io.unobserve(e.target);
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  targets.forEach((el) => io.observe(el));
+}
+
+/* ------------------------------------------------------------ copy */
+
+function setupCopy() {
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    const source = document.getElementById(button.dataset.copy);
+    const status = button.closest('.install')?.querySelector('.copy__status');
+    if (!source) continue;
+    let timer = 0;
+    button.addEventListener('click', async () => {
+      const text = source.textContent.trim();
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch {
+        // No clipboard API (insecure context, permissions): select the text so ⌘C / Ctrl+C works.
+        const sel = window.getSelection();
+        const r = document.createRange();
+        r.selectNodeContents(source);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      button.textContent = ok ? 'Copied' : 'Selected';
+      if (status) status.textContent = ok ? 'The two commands are in your clipboard.' : 'Selected: press Ctrl+C or ⌘C to copy.';
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        button.textContent = 'Copy';
+        if (status) status.textContent = '';
+      }, 2600);
+    });
+  }
+}
+
+/* ------------------------------------------------------------ start */
+
+// The head script releases every reveal if this module never gets here (see index.html).
+window.__dojo = true;
+for (const step of [setupReveals, setupCopy, setupLoop, setupInk]) {
+  try {
+    step();
+  } catch (e) {
+    console.warn(`dojo: ${step.name} failed`, e);
+    if (step === setupReveals) root.classList.add('reveal-all');
+  }
+}
+requestAnimationFrame(frame);
