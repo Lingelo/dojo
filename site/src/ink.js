@@ -29,10 +29,15 @@ uniform float uPortrait;
 uniform float uCopy;    // right edge of the hero's copy, 0..1 of the width
 uniform vec3 uWake[${WAKES}]; // x, y in the shader's p space, strength 0..1
 
+// Called with whole cell coordinates. Phone GPUs fuse (i + 1.0) * k into one operation and round it
+// differently from floor(p) * k on the next cell, and the hash below turns that last-bit difference
+// into a different value: the noise broke into squares along cell edges on a real phone. Snapping
+// the input to the integer grid and keeping it small makes both sides hash the same number.
 float hash(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
+  p = mod(floor(p + 0.5), 289.0);
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
 }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
