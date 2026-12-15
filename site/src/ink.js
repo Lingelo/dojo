@@ -107,14 +107,13 @@ void main() {
   // The nearer drop wins; where they meet the rings press against each other.
   float k = smoothstep(-0.05, 0.05, d2 - d1);
   float band = mix(band2, band1, k);
-  float idx = mix(floor(phase2 / 6.2832), floor(phase1 / 6.2832), step(0.5, k));
   float dd = mix(d2, d1, k);
 
   // Thin, broken ink lines; each ring its own strength, as each touch of the brush on the water.
   float edge = 0.74 + 0.2 * fbm2(s * 6.0 + q * 3.0);
   float line = smoothstep(edge, 0.99, band);
   float ink = line * (0.5 + 0.5 * fbm2(s * 4.0 - q * 2.0 + t));
-  ink *= 0.35 + 0.65 * hash(vec2(idx, step(0.5, k)));
+  ink *= 0.35 + 0.65 * mix(hash(vec2(floor(phase2 / 6.2832), 0.0)), hash(vec2(floor(phase1 / 6.2832), 1.0)), k);
   // A faint cloud where the ink first spread.
   ink = max(ink, 0.12 * (1.0 - smoothstep(0.02, 0.5, dd)) * fbm2(s * 3.0 + q));
   // Ink stays near the drops and leaves the copy on washi.
@@ -184,7 +183,7 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
 
   // Phones draw fewer pixels: a small screen held close, and a GPU that also has to scroll the page.
   const small = Math.min(window.innerWidth, window.innerHeight) < 600 || matchMedia('(pointer: coarse)').matches;
-  const base = scale ?? (small ? 0.32 : 0.45);
+  const base = scale ?? (small ? 0.62 : 0.5); // phones: the canvas is stretched ~6x on a dpr-3 screen, low values show square steps on the ring edges
   let quality = 1; // steps down to 0.8, 0.64, 0.51 when frames are slow
   let scroll = 0;
   let flow = 0;
@@ -251,7 +250,7 @@ export function startInk(canvas, { scale, animate = true, preserve = false, onLo
       frames++;
       if (now - lastNow > 40) slowFrames++;
       if (frames >= 45) {
-        if (warm && slowFrames > 22 && quality > 0.52) {
+        if (warm && slowFrames > 22 && quality > (small ? 0.7 : 0.52)) {
           quality *= 0.8;
           resize();
         }
