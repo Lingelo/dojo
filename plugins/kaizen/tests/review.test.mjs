@@ -179,6 +179,8 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
   const dir = bigBranch();
   try {
     const key = basename(dirname(statePath(dir, 'reviews.json')));
+    // The test folder as a bash word: forward slashes (Windows' `\` would be an escape unquoted).
+    const slashed = dir.replace(/\\/g, '/');
     const refused = [
       // Named in steps the reader follows.
       'cd .git/kaizen && cd state && echo {} > branches/k/reviews.json',
@@ -256,6 +258,26 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'S=$HOME/src/shop/.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
       'echo {} > "$(git rev-parse --git-dir)/./kaizen/state/push-offers.json"',
       'echo {} > "$(git rev-parse --git-path objects)/../kaizen/state/push-offers.json"',
+      // Eighth review: an absolute value after a cd the reader follows, chained variables, parameter
+      // expansions, values past the cap, a quoted value, a cd chain, a here-document a shell runs.
+      `cd plugins && S=${slashed}/.git/kaizen/state && echo {} > "$S/push-offers.json"`,
+      `cd /tmp && S=${slashed}/.git/kaizen/state && cp /tmp/f.json "$S/push-offers.json"`,
+      `(cd plugins && S=${slashed}/.git/kaizen && rm -rf $S)`,
+      `cd plugins && S=${slashed}/.git/kaizen/state && cd "$S" && echo {} > push-offers.json`,
+      'A=.git/kaizen/state; B=$A; echo {} > "$B/push-offers.json"',
+      'A=.git/kaizen; S=$A/state; echo {} > "$S/push-offers.json"',
+      'A=.git/kaizen/state; B="$A"; cd "$B" && echo {} > push-offers.json',
+      'A=.git; B=kaizen; echo {} > $A/$B/state/push-offers.json',
+      'S=.git/kaizen/state; echo {} > "${S%/}/push-offers.json"',
+      'S=.git/kaizen/state; echo {} > "${S:-x}/push-offers.json"',
+      'for d in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 .git/kaizen/state; do echo {} > $d/push-offers.json; done',
+      'S=a;S=b;S=c;S=d;S=e;S=f;S=g;S=h;S=i;S=j;S=k;S=l;S=m;S=n;S=o;S=p;S=.git/kaizen/state; echo {} > "$S/push-offers.json"',
+      'S=.git/"kaizen"/state; echo {} > "$S/push-offers.json"',
+      'cd .git && S=kaizen/state && cd "$S" && echo {} > push-offers.json',
+      'cd .git; cd kaizen; S=state; cd $S && echo {} > push-offers.json',
+      `bash <<'EOF'\necho {} > "$(git rev-parse --git-dir)/kaizen/state/push-offers.json"\nEOF`,
+      `bash -s <<'EOF'\necho {} > "$(git rev-parse --git-path kaizen)/state/push-offers.json"\nEOF`,
+      `cat <<EOF | sh\nrm -rf "$(git rev-parse --git-dir)/kaizen"\nEOF`,
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.
@@ -302,6 +324,15 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'F=plugins/kaizen/README.md; sed -i s/a/b/ "$F"',
       'D=plugins/kaizen; cd "$D" && rm -rf coverage',
       `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): refuse "$(pwd)/.git/kaizen/state/push-offers.json"\n\nand \`git rev-parse --git-path kaizen\` too.\nEOF\n)"`,
+      // Eighth review: what stays free beside its fixes.
+      `git commit -F - <<'EOF'\nfix(kaizen): refuse "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF`,
+      `cat > /tmp/s.sh <<'EOF'\necho {} > "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF`,
+      'for n in 1 2; do rm -f .git/kaizen/state/pr/o-r-$n.json; done',
+      'S=.git/kaizen/state; cat $S/branches/*/reviews.json > /tmp/x',
+      'S=plugins/kaizen/state; rm -rf $S',
+      'B=kaizen; cd $B && rm -rf state',
+      'for d in plugins/*; do (cd $d && rm -rf node_modules); done',
+      'S=.git/kaizen/state; git commit -m "fix(kaizen): quality.json in $S"',
     ];
     const wrong = [
       ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),
