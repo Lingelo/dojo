@@ -206,8 +206,10 @@ on **cases whose answer is known**:
 | `false_positive_rate` | clean runs with at least one |
 | `cost_usd` | from each run's `total_cost_usd` |
 
-The score is deterministic (it reads the review's sections and `Critical:`/`Required:` lines); `--judge
-<model>` adds a second model's verdict beside it, never instead. `--repeat n` runs each case n times — a
+The score is deterministic (it reads the review's sections and `Critical:`/`Required:` lines). With `--judge
+<model>`, a second model also reads each bug case's review and its answer **prevails** when it is readable
+(`judge`: `FOUND n`, `MISSED`); the deterministic score stays in `found_by_terms`, and stands alone when the
+answer is `unreadable`. A judged run and a plain one do not measure the same thing: compare like with like. `--repeat n` runs each case n times — a
 reviewer is not deterministic, one run proves little. The results (`kaizen.reviewer-eval/1`) carry the
 model, the effort, the Claude Code version and a hash of the persona, so two runs say what changed between
 them; `evals reviewer compare before.json after.json` lists the regressions (exit 1 on one).

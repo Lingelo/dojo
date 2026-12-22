@@ -243,10 +243,11 @@ function repoStatus(root) {
   }
   // Learning candidates (1.7.0): after the cycle's command (next[0] stays the cycle's), before the next spec
   // when the cycle is done; not while the quality gate is red. A failure to read them never breaks status.
-  let candidates = 0;
+  let candidates = initialized ? null : 0;
   try {
     if (initialized) candidates = suggestions(root, { withCommits: false }).candidates.length;
-  } catch {}
+  } catch {} // null: they could not be read
+
   if (candidates && !gateRed) say('/kaizen:learn', `${candidates} learning candidate(s) from the gates' friction, the reviews and the inbox (\`kaizen learn suggest\`): keep what passes the durability test`);
   if (initialized && !next.some((n) => n.command !== '/kaizen:learn')) say('/kaizen:spec <what to build>', 'the next feature: spec, plan, build, review, ship (a bug → /kaizen:test with its reproduction)');
   // models.enabled: the session to open for it — advice, the user keeps the choice of model.
@@ -367,7 +368,7 @@ try {
         break;
       }
       if (sub === 'decide') {
-        const unknown = Object.keys(flags).filter((f) => !['outcome', 'learning', 'reason', 'since'].includes(f));
+        const unknown = Object.keys(flags).filter((f) => !['outcome', 'learning', 'reason'].includes(f));
         if (unknown.length) die(`learn decide: unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')}`);
         try {
           out(decide(root, positional.slice(2), { outcome: flags.outcome, learning: typeof flags.learning === 'string' ? flags.learning : null, reason: typeof flags.reason === 'string' ? flags.reason : null }));

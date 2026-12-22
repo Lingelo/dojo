@@ -178,7 +178,7 @@ version. `/plugin marketplace update dojo`, then check `/plugin` shows `kaizen@d
 | Situation | What to do |
 |---|---|
 | `evals reviewer run` fails at once: `claude` not found | it runs the real `claude` CLI (`KAIZEN_CLAUDE` to point at another); it needs Claude Code logged in |
-| A bug case is `missed` while the review mentions the bug | the score needs a Critical/Required finding naming an expected file **and** a term of every `expect.terms` group: read the run's `items`, widen the terms if they were too narrow (`--judge <model>` gives a second opinion beside the score) |
+| A bug case is `missed` while the review mentions the bug | the score needs a Critical/Required finding naming an expected file **and** a term of every `expect.terms` group: read the run's `items`, widen the terms if they were too narrow (`--judge <model>`: a second model's answer, which prevails; the terms' score stays in `found_by_terms`) |
 | High noise on clean cases | read the findings first: a clean case can hold a real problem nobody fixed (then it is no clean case — drop it), or the reviewer is noisy for that model or effort. Compare runs before changing the persona |
 | `build-from-repo` wrote nothing | no `fix:`/`revert` commit in the window (`--since 730d`), the fixes only touch tests and docs, or they exceed `--max-lines`: the `skipped` list says which |
 | Results differ from one run to the next | the reviewer is a model: `--repeat 3` and compare the rates, not one run |

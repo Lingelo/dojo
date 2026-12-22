@@ -64,6 +64,11 @@ they hold: on the forge. `kaizen.evidence/1` fills the last two fields 1.5.0 lef
 - **A French review was read as blocking.** `Critical: Aucun.` (or a Critical section saying `Aucun`,
   `Rien`, `Néant`, `Sans objet`, `Pas de problème`) counted as a Critical finding: the review was recorded
   `blocked` and the push stopped. Found by the reviewer evaluation's first run.
+- **A numbered Critical list did not block.** `### Critical Issues` followed by `1. …` was read as no
+  Critical finding (only `-`/`*` bullets counted): the branch was recorded `ready`. The verdict now also
+  follows the findings' reader — one reader for both.
+- **"None — nothing blocks the merge." blocked the push.** A none-word followed by an explanation is no
+  finding, unless the explanation takes it back (`but`, `however`, `except`, `mais`, `sauf`…).
 
 ### Upgrade
 - Nothing to do. Friction logged before 1.7.0 has no failure signature: its quality candidates are grouped

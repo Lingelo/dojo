@@ -8,9 +8,9 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { SCHEMA } from './learnings.mjs';
-import { git, parseFrontmatter, readState, stateFile, writeState } from './lib.mjs';
+import { docsRoot, git, parseFrontmatter, readState, stateFile, writeState } from './lib.mjs';
 import { parseSince, readFriction } from './metrics.mjs';
 
 export const SUGGEST_SCHEMA = 'kaizen.learn-suggest/1';
@@ -153,8 +153,10 @@ function qualityCandidates(root, events, withCommits) {
     const escalated = g.events.some((e) => e.kind === 'escalated');
     if (blocks.length < 2 && !escalated) continue;
     const last = Date.parse(g.events[g.events.length - 1].at);
-    const after = (byBranch.get(g.branch || '') || []).filter((e) => Date.parse(e.at) >= last);
-    const resolved = after.some((e) => e.kind === 'cleared') ? true : after.some((e) => e.kind === 'released') ? false : null;
+    // The episode's end: the first green (cleared) or give-up (released) after its last event — a later
+    // green on another failure proves nothing about this one.
+    const end = (byBranch.get(g.branch || '') || []).find((e) => Date.parse(e.at) >= last && (e.kind === 'cleared' || e.kind === 'released'));
+    const resolved = end?.kind === 'cleared' ? (!g.signature || !end.signature || end.signature === g.signature ? true : null) : end?.kind === 'released' ? false : null;
     const checks = union(g.events.map((e) => e.checks || []));
     const line = [...g.events].reverse().find((e) => e.line)?.line || null;
     out.push({
@@ -289,8 +291,9 @@ export function suggestions(root, { since = '90d', withCommits = true, includeDe
 }
 
 // The candidates that concern a branch: its own, and the inbox reports that name it (`kaizen evidence`).
+// null without a branch (a detached HEAD): nothing to attribute them to.
 export function candidatesOf(root, branch) {
-  if (!branch) return 0;
+  if (!branch) return null;
   return suggestions(root, { withCommits: false }).candidates.filter((c) => c.branch === branch).length;
 }
 
@@ -299,7 +302,16 @@ export function candidatesOf(root, branch) {
 export function decide(root, ids, { outcome, learning = null, reason = null, since = '3650d' } = {}) {
   if (!ids.length) throw new Error('learn decide: at least one candidate id');
   if (!OUTCOMES.includes(outcome)) throw new Error(`learn decide: --outcome ${OUTCOMES.join(' | ')}`);
-  if (outcome === 'written' && (!learning || !existsSync(isAbsolute(learning) ? learning : resolve(root, learning)))) throw new Error(`learn decide: --outcome written needs --learning <path> of the learning written${learning ? ` (${learning} not found)` : ''}`);
+  if (outcome === 'written') {
+    // A learning of this repository: a Markdown file under <docs_root>/learnings/, relative to the root.
+    const dir = join(docsRoot(root), 'learnings');
+    const abs = learning ? (isAbsolute(learning) ? resolve(learning) : resolve(root, learning)) : null;
+    const rel = abs ? relative(dir, abs) : '';
+    if (!abs || !rel || rel.startsWith('..') || isAbsolute(rel) || !/\.md$/i.test(abs) || !existsSync(abs)) {
+      throw new Error(`learn decide: --outcome written needs --learning <path> of the learning written, a .md under ${relative(root, dir).split('\\').join('/') || '.'}/${learning ? ` (${learning}: ${existsSync(abs) ? 'not a learning' : 'not found'})` : ''}`);
+    }
+    learning = relative(root, abs).split('\\').join('/');
+  }
   if (outcome === 'dropped' && !(typeof reason === 'string' && reason.trim())) throw new Error('learn decide: --outcome dropped needs --reason "<why it is not durable>"');
   const known = new Map(suggestions(root, { since, withCommits: false, includeDecided: true }).candidates.map((c) => [c.id, c]));
   const unknown = ids.filter((id) => !known.has(id));

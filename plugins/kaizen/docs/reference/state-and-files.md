@@ -143,7 +143,9 @@ the command line has a shell run one (`bash <<'EOF'`, `cat <<EOF | sh`: the text
 written out in a body piped to a shell is not seen) — and with them a read such as `ls "$(git rev-parse
 --git-dir)/kaizen"`, or a grep or a one-line commit message quoting that very pattern (a here-document
 message, or `git commit -F`, is free); `node $K status --json` names the folders. A command naming a state
-file with the old `.kaizen/state` path is refused, read or write, as in 1.4. Not seen: a command that never
+file with the old `.kaizen/state` path is refused, read or write, as in 1.4 — and since 1.7.0 so is one
+naming both `.kaizen/state` and any `inbox/` path (`echo .kaizen/state >> .gitignore && touch src/inbox/a.ts`):
+split it in two. Not seen: a command that never
 names the folder (`find .git -name reviews.json -exec …`, `find … -delete`, a glob, `git clean -x`), a
 target given as an option (`tar -C`, `cp -t`, `--target-directory=`), a variable reassigned between two
 `cd`s (`S=.git; cd $S; S=kaizen/state; cd $S`), a script fed to a shell (`echo '…' | bash`, `bash <

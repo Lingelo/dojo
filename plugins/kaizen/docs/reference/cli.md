@@ -206,7 +206,8 @@ scenarios stay hidden from the agent that writes the code.
 ### `learn decide <id…> --outcome written --learning <path>` · `--outcome dropped --reason "…"`
 
 What was done with candidates, recorded in `learn-candidates.json` (shared state): `written` needs the path of
-the learning written (it must exist), `dropped` the reason it failed the durability test. Run by
+the learning written — an existing `.md` under `<docs_root>/learnings/`, relative to the repository's root
+— and `dropped` the reason it failed the durability test. Run by
 [`/kaizen:learn`](../guides/learn.md) at the end of a harvest; an unknown id is an error (exit 2).
 
 ## Metrics and cost
@@ -238,7 +239,7 @@ Measures `kaizen:code-reviewer` on cases whose answer is known (1.7.0,
 | Action | Does |
 |---|---|
 | `list [--cases <dir>] [--json]` | the cases and whether each is well-formed (exit 1 when one is not) — free |
-| `run [--cases <dir>] [--only a,b] [--model m] [--effort e] [--repeat n] [--judge <model>] [--repo <path>] [--out <file>] [--json]` | runs the persona on each case's diff (read-only tools: Read, Grep, Glob), scores each review, prints recall, noise and cost; the results (`kaizen.reviewer-eval/1`) go to `--out`, else `<shared state>/evals/reviewer-<time>.json`. `--repo`: the persona reads that repository at the case's base commit with the diff applied (a temporary worktree) instead of the diff alone — a case without `source.base` (comments stripped, the shipped ones) stays diff-only; `--judge`: a second model also says whether the bug was found (reported beside the deterministic score, never instead) |
+| `run [--cases <dir>] [--only a,b] [--model m] [--effort e] [--repeat n] [--judge <model>] [--repo <path>] [--out <file>] [--json]` | runs the persona on each case's diff (read-only tools: Read, Grep, Glob), scores each review, prints recall, noise and cost; the results (`kaizen.reviewer-eval/1`) go to `--out`, else `<shared state>/evals/reviewer-<time>.json`. `--repo`: the persona reads that repository at the case's base commit with the diff applied (a temporary worktree) instead of the diff alone — a case without `source.base` (comments stripped, the shipped ones) stays diff-only; `--judge`: a second model also says whether the bug was found — its answer prevails when readable, the deterministic score kept in `found_by_terms` |
 | `compare <before.json> <after.json> [--json]` | case by case: regressions (found → missed), improvements, noisier clean cases; exit 1 on a regression |
 | `build-from-repo [--since 365d] [--limit 20] [--clean 5] [--max-lines 300] [--strip-comments] [--out <dir>]` | drafts cases from this repository's history: each `fix:`/`revert` commit reversed (its non-test, non-doc files: the diff that brings the bug back), each bug-track learning (the commit that cites it, else the one that added it, reversed the same way), and clean changes (not followed by a fix of their files within 7 days); written to `--out`, else `.kaizen/evals/reviewer/`, as drafts to curate; never overwrites a case. Git only, no model call |
 
@@ -288,7 +289,7 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
 | `friction` | the events logged on this branch, by `<gate>.<kind>` |
 | `cost` | the branch's work item in the ledger (`kaizen cost`); `usd` `null` in the deprecated relative units; all `null` on the default branch (unattributed) |
-| `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates` (1.7.0): the learning candidates of this branch not yet decided ([`learn suggest`](#learn-suggest---json---since-90d); an inbox report counts when it names the branch), `null` when they cannot be read |
+| `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates` (1.7.0): the learning candidates of this branch not yet decided ([`learn suggest`](#learn-suggest---json---since-90d); an inbox report counts when it names the branch), `null` when they cannot be read or HEAD is detached |
 
 `ready` is true only when a review is recorded for the branch, covers HEAD, its verdict is not blocked (a
 Critical finding), the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at

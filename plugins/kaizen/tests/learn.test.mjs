@@ -110,6 +110,19 @@ test('a review written in French: "Aucun." is no finding, and no blocked verdict
   assert.equal(verdictOf('### Critical Issues\n- Aucun test ne couvre le remboursement\n'), 'blocked', 'a finding that starts with "Aucun" is still one');
 });
 
+test('one reader for the verdict and the findings: a numbered Critical list blocks; "None — why" is none, "None, but…" is not (review of 1.7.0)', () => {
+  const numbered = '### Critical Issues\n1. `a.js:3` SQL injection in the search\n### Required Changes\nNone\n**Verdict:** APPROVE\n';
+  assert.equal(findingsOf(numbered).critical, 1);
+  assert.equal(verdictOf(numbered), 'blocked', 'never ready beside findings.critical = 1');
+  assert.equal(verdictOf('### Critical Issues\n1) the refund double-credits\n'), 'blocked');
+  assert.equal(verdictOf('**[Critical]** — the token is logged\n'), 'blocked');
+  const explained = '### Critical Issues\n- None — nothing blocks the merge.\n- No issues found: the diff is docs only.\n- Aucun (la PR ne touche que la doc)\n';
+  assert.deepEqual([findingsOf(explained).critical, verdictOf(explained)], [0, 'ready']);
+  for (const back of ['- None — but the token is logged', '- Nothing, except that the refund double-credits', '- Aucun, mais le jeton est journalisé']) {
+    assert.equal(verdictOf(`### Critical Issues\n${back}\n`), 'blocked', back);
+  }
+});
+
 test('the review hook records the findings and the reviewed head; evidence reports the Critical and Required count', () => {
   const dir = repo();
   try {
@@ -186,6 +199,24 @@ test('learn suggest: escalation, contract and weakening stops, older events with
   }
 });
 
+test('learn suggest: an episode ends at its own green or give-up — a later green on another failure proves nothing (review of 1.7.0)', () => {
+  const dir = repo();
+  try {
+    seed(dir, [
+      { gate: 'quality', kind: 'blocked', checks: ['test'], signature: 'aaaaaaaaaa', line: 'A fails' },
+      { gate: 'quality', kind: 'blocked', checks: ['test'], signature: 'aaaaaaaaaa', line: 'A fails' },
+      { gate: 'quality', kind: 'released', checks: ['test'], signature: 'aaaaaaaaaa', line: 'A fails' },
+      { gate: 'quality', kind: 'blocked', checks: ['test'], signature: 'bbbbbbbbbb', line: 'B fails' },
+      { gate: 'quality', kind: 'blocked', checks: ['test'], signature: 'bbbbbbbbbb', line: 'B fails' },
+      { gate: 'quality', kind: 'cleared', checks: ['test'], blocks: 2, signature: 'bbbbbbbbbb' },
+    ]);
+    const by = Object.fromEntries(suggest(dir).candidates.map((c) => [c.symptom.match(/[AB] fails/)[0], c.resolved]));
+    assert.deepEqual(by, { 'A fails': false, 'B fails': true });
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('learn suggest: a review whose findings a later review cleared, with the commits between', () => {
   const dir = repo();
   try {
@@ -248,7 +279,9 @@ test('learn decide: a decided candidate is no longer suggested; outcome, learnin
     const unknown = cli(dir, ['learn', 'decide', 'q00000000', '--outcome', 'dropped', '--reason', 'x']);
     assert.equal(unknown.code, 2);
     assert.match(unknown.stderr, /unknown candidate\(s\) q00000000/);
-    writeFiles(dir, { 'docs/learnings/workflow/spec-gap.md': '---\ntitle: x\n---\n' });
+    writeFiles(dir, { 'docs/learnings/workflow/spec-gap.md': '---\ntitle: x\n---\n', 'README.md': '# x\n' });
+    assert.equal(cli(dir, ['learn', 'decide', a.id, '--outcome', 'written', '--learning', 'README.md']).code, 2, 'a file outside the learnings is no learning');
+    assert.equal(cli(dir, ['learn', 'decide', a.id, '--outcome', 'written', '--learning', 'docs/learnings/../../README.md']).code, 2);
     assert.equal(cli(dir, ['learn', 'decide', a.id, '--outcome', 'written', '--learning', 'docs/learnings/workflow/spec-gap.md']).code, 0);
     assert.equal(cli(dir, ['learn', 'decide', b.id, '--outcome', 'dropped', '--reason', 'flaky test, fixed upstream']).code, 0);
     const r = suggest(dir);

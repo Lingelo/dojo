@@ -64,7 +64,10 @@ export function reviewSourceOf(toolName, toolInput = {}) {
 
 // French too (1.7.0): a review written in the user's language says "Aucun." — read as a Critical finding, it
 // blocked the push (found by the reviewer evaluation, evals/reviewer/).
-const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
+const NONE_WORDS = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
+// "None — nothing blocks the merge.": a none-word, then an explanation — unless the explanation takes it back.
+const NONE_EXPLAINED = /^(none|nothing|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?))?\s*[—–:,;(-]\s*(?!.*\b(but|however|except|although|though|yet|mais|sauf|cependant|toutefois|hormis|sinon)\b)/i;
+const NONE = { test: (s) => NONE_WORDS.test(s) || NONE_EXPLAINED.test(s) };
 // The verdict of an agent-skills review, from its text: a Critical finding blocks (same as a ⛔ review),
 // "REQUEST CHANGES" asks for changes, anything else approves.
 export function verdictOf(text) {
@@ -80,10 +83,13 @@ export function verdictOf(text) {
     const label = /^(?:[-*]\s+)?\**critical\**\s*[:—–]\s*\**\s*(.*)$/i.exec(line);
     if (label && label[1] && !NONE.test(label[1].replace(/\*/g, '').trim())) return 'blocked';
     if (inCritical) {
-      const item = /^[-*]\s+(.*)$/.exec(line);
+      const item = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(line);
       if (item && !NONE.test(item[1].replace(/[*_`]/g, '').trim())) return 'blocked';
     }
   }
+  // The findings' reader decides too (1.7.0): a Critical finding it counts — a numbered list, a `[Critical]`
+  // label — never leaves the branch `ready` beside `findings.critical > 0`.
+  if (findingsOf(text).critical > 0) return 'blocked';
   const t = lines.join('\n');
   if (/verdict\**\s*:?\**\s*(request changes|changes requested)/i.test(t) || /\[x\]\s*\**request changes/i.test(t)) return 'concerns';
   return 'ready';

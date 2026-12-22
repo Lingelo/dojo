@@ -188,6 +188,7 @@ test('runEval: the persona through claude -p (faked), parsed and scored; a judge
   calls.length = 0;
   const judged = await runEval([{ ...BUG, id: 'b2', diff }], { invoke: async (dir, args) => (args.includes('--agent') ? { code: 0, stdout: JSON.stringify(answers.other) } : invoke(dir, args)), judge: 'sonnet' });
   assert.deepEqual([judged[0].found, judged[0].judge, judged[0].cost_usd], [true, 'FOUND 1', 0.31], 'the judge saw the bug the terms missed');
+  assert.equal(judged[0].found_by_terms, false, 'the deterministic score is kept beside the judge’s');
 });
 
 test('parseClaudeJson and reviewerArgs: the answer’s text, cost and models; plain text when not JSON', () => {

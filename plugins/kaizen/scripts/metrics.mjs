@@ -71,8 +71,12 @@ function ghJson(args, cwd) {
 
 // 1.7.0: the head branch and the merge commit (cost per change, squash merges), the author and the reviews
 // (waiting times). Fields of `gh pr list --json`; a field gh does not return is read as no data.
+// The heavier query fails (an older gh, a GraphQL cost limit, the timeout): the 1.6.0 fields once more, so
+// lead time and batch size keep their GitHub source; only the 1.7.0 figures go without.
 function prsFromGitHub(from, cwd) {
-  const prs = ghJson(['pr', 'list', '--state', 'merged', '--limit', '300', '--search', `merged:>=${from.toISOString().slice(0, 10)}`, '--json', 'number,createdAt,mergedAt,additions,deletions,title,headRefName,mergeCommit,author,reviews'], cwd);
+  const list = (fields) => ghJson(['pr', 'list', '--state', 'merged', '--limit', '300', '--search', `merged:>=${from.toISOString().slice(0, 10)}`, '--json', fields], cwd);
+  const base = 'number,createdAt,mergedAt,additions,deletions,title';
+  const prs = list(`${base},headRefName,mergeCommit,author,reviews`) ?? list(base);
   return Array.isArray(prs) ? prs : null;
 }
 
@@ -346,6 +350,7 @@ export function waits(root, prs, from, useGitHub = true) {
   }
   const reasons = [];
   if (!prs.length) reasons.push('no PR merged in the window');
+  else if (!prs.some((p) => Array.isArray(p.reviews))) reasons.push('GitHub returned no reviews field (gh pr list --json reviews failed: an older gh, or the query was too heavy)');
   else if (!reviewed) reasons.push('no merged PR was reviewed on GitHub by another account');
   // CI queue: the Actions API (`{owner}/{repo}` is filled in by gh from the current repository).
   const runs = ghJson(['api', `repos/{owner}/{repo}/actions/runs?status=completed&per_page=10&created=>=${from.toISOString().slice(0, 10)}`], root);

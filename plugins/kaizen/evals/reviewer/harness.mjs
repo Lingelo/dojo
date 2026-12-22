@@ -243,9 +243,18 @@ function prepare(c, repo) {
   if (repo && c.source?.base) {
     rmSync(dir, { recursive: true, force: true });
     execFileSync('git', ['worktree', 'add', '-q', '--detach', dir, c.source.base], { cwd: repo, stdio: 'ignore' });
-    writeFileSync(join(dir, 'change.diff'), c.diff);
-    execFileSync('git', ['apply', '--whitespace=nowarn', 'change.diff'], { cwd: dir, stdio: 'ignore' });
-    return { dir, done: () => execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: repo, stdio: 'ignore' }) };
+    const done = () => execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: repo, stdio: 'ignore' });
+    try {
+      writeFileSync(join(dir, 'change.diff'), c.diff);
+      execFileSync('git', ['apply', '--whitespace=nowarn', 'change.diff'], { cwd: dir, stdio: 'ignore' });
+    } catch (err) {
+      // A diff that does not apply leaves no worktree registered in the user's repository.
+      try {
+        done();
+      } catch {}
+      throw new Error(`${c.id}: the diff does not apply to ${String(c.source.base).slice(0, 7)} (${String(err.message || err).split('\n')[0]})`);
+    }
+    return { dir, done };
   }
   writeFileSync(join(dir, 'change.diff'), c.diff);
   return { dir, done: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) };
@@ -272,6 +281,8 @@ export async function runEval(cases, { model = null, effort = null, repeat = 1, 
           const verdict = parseJudge(ja.text);
           r.cost_usd += ja.cost_usd;
           r.judge = verdict ? (verdict.found ? `FOUND ${verdict.finding}` : 'MISSED') : 'unreadable';
+          // The judge's answer prevails when readable (the spec); the deterministic score stays beside it.
+          r.found_by_terms = r.found;
           if (verdict) r.found = verdict.found;
         }
       } catch (err) {

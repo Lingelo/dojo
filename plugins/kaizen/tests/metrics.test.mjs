@@ -96,6 +96,18 @@ test('with GitHub: the squash merge matched through its PR; waits from the revie
     writeFileSync(state, JSON.stringify(st));
     const w2 = cli(dir, ['metrics', '--since', '30d'], { env }).json.waits;
     assert.deepEqual([w2.pr_to_first_review_hours_median, w2.ci_queue_minutes_median, w2.reason], [2, null, 'ci: GitHub Actions API unavailable']);
+
+    // A gh that refuses the 1.7.0 fields: the 1.6.0 query once more — lead time and batch size keep GitHub
+    // as their source; the squash merge and the review waits go without, and say why (review of 1.7.0).
+    const before = cli(dir, ['metrics', '--since', '30d'], { env }).json;
+    writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), rejectFields: ['reviews'] }));
+    const m3 = cli(dir, ['metrics', '--since', '30d'], { env }).json;
+    assert.equal(m3.throughput.lead_time_method, 'PR opened → merged (GitHub)');
+    assert.equal(m3.throughput.lead_time_hours_median, before.throughput.lead_time_hours_median);
+    assert.equal(m3.batch_size.source, before.batch_size.source);
+    assert.equal(m3.cost_per_change.matched, 2, 'no head branch: the squash merge unmatched');
+    assert.equal(m3.waits.pr_to_first_review_hours_median, null);
+    assert.match(m3.waits.reason, /GitHub returned no reviews field/);
   } finally {
     cleanup(dir);
   }

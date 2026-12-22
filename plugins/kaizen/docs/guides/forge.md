@@ -50,10 +50,18 @@ rules: Kaizen's `review-gate.mjs` asks before a push, the forge refuses it.
 `kaizen weakening scan --base <base>` runs the analysis of the commit gate on the whole branch — tests
 deleted or disabled, assertions removed, coverage thresholds lowered, CI made non-blocking, `|| true`,
 a spec's tier lowered — whatever wrote the commits. `kaizen secrets scan --base <base>` does the same for
-secrets. Both exit 1 on a finding, read `.kaizen/config.json` (`weakening.*`, `secrets.ignore`), need Node
-18 or later and **the full history** (a shallow clone has no merge base). Kaizen has no npm package: the
-job fetches the dojo repository **at a commit you choose** — pin it, and move the pin after reading the
-[changelog](../../CHANGELOG.md), as you would for any code that runs in your CI.
+secrets. Both exit 1 on a finding, need Node 18 or later and **the full history** (a shallow clone has no
+merge base). Kaizen has no npm package: the job fetches the dojo repository **at a commit you choose** —
+pin it, and move the pin after reading the [changelog](../../CHANGELOG.md), as you would for any code that
+runs in your CI.
+
+**The configuration comes from the base branch.** The scans read `.kaizen/config.json` and
+`config.local.json` (`weakening.ignore`, `weakening.tests`, `secrets.ignore`…), and `weakening scan` does
+not analyse `.kaizen/` itself. Read from the pull request's checkout, a PR that deletes a test and adds its
+path to `weakening.ignore` would pass its own check. The jobs below put the base branch's configuration in
+place first; a change to `.kaizen/` is then a change for its code owners
+([below](#critical-work-needs-people)) — Kaizen's in-session gate stops Claude loosening it, nothing in CI
+does.
 
 ### GitHub Actions
 
@@ -81,6 +89,12 @@ jobs:
         run: |
           git clone --quiet --filter=blob:none https://github.com/Lingelo/dojo "$RUNNER_TEMP/dojo"
           git -C "$RUNNER_TEMP/dojo" checkout --quiet --detach "$KAIZEN_SHA"
+      - name: The base branch's Kaizen configuration (a PR cannot whitelist its own change)
+        run: |
+          rm -rf .kaizen
+          if git cat-file -e "origin/$GITHUB_BASE_REF:.kaizen/config.json" 2>/dev/null; then
+            git checkout "origin/$GITHUB_BASE_REF" -- .kaizen/config.json
+          fi
       - name: No weakened verification
         run: node "$RUNNER_TEMP/dojo/plugins/kaizen/scripts/kaizen.mjs" weakening scan --base "origin/$GITHUB_BASE_REF"
       - name: No secret
@@ -108,6 +122,9 @@ kaizen-forge:
     - git fetch --quiet origin "+refs/heads/$T:refs/remotes/origin/$T"
     - git clone --quiet --filter=blob:none https://github.com/Lingelo/dojo /tmp/dojo
     - git -C /tmp/dojo checkout --quiet --detach "$KAIZEN_SHA"
+    # The base branch's Kaizen configuration: a merge request cannot whitelist its own change.
+    - rm -rf .kaizen
+    - if git cat-file -e "origin/$T:.kaizen/config.json" 2>/dev/null; then git checkout "origin/$T" -- .kaizen/config.json; fi
     - node /tmp/dojo/plugins/kaizen/scripts/kaizen.mjs weakening scan --base "origin/$T"
     - node /tmp/dojo/plugins/kaizen/scripts/kaizen.mjs secrets scan --base "origin/$T"
 ```
@@ -134,7 +151,10 @@ commit, with a token the session never sees:
 
 ```bash
 SHA=$(git rev-parse HEAD)
-if node "$K" evidence --json --base origin/main >"$JOB/evidence.json"; then STATE=success; else STATE=failure; fi
+# The branch's own configuration decides where evidence reads the review (state.dir wins over
+# KAIZEN_STATE_DIR): a branch that changes it gets no automatic status — a person reads it.
+if ! git diff --quiet origin/main...HEAD -- .kaizen/config.json .kaizen/config.local.json; then STATE=failure
+elif node "$K" evidence --json --base origin/main >"$JOB/evidence.json"; then STATE=success; else STATE=failure; fi
 gh api "repos/$OWNER/$REPO/statuses/$SHA" -f state="$STATE" -f context=kaizen/evidence \
   -f description="kaizen evidence (exit 0 = ready)"
 ```
@@ -162,8 +182,13 @@ commit is another HEAD, and a detached HEAD has no branch state:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - run: git switch --quiet -C "$GITHUB_HEAD_REF"
+      - name: The PR does not move Kaizen's state or configuration
+        run: git diff --quiet "origin/$GITHUB_BASE_REF"...HEAD -- .kaizen/config.json .kaizen/config.local.json || { echo "this PR changes Kaizen's configuration: a person reviews it"; exit 1; }
       - run: node "$KAIZEN/plugins/kaizen/scripts/kaizen.mjs" evidence --base "origin/$GITHUB_BASE_REF"
 ```
+
+The `.kaizen/` check matters: `state.dir` in the branch's configuration wins over `KAIZEN_STATE_DIR`, so a
+branch that changed it would choose the folder `evidence` reads the review from.
 
 Both are **optional**: a team whose people review every PR on the forge has its stop already — the
 required review. The evidence check is for a factory that wants Kaizen's records to gate the merge too.
@@ -197,6 +222,6 @@ must not be a code owner.
 - [ ] The default branch refuses direct and force pushes, for every account an agent uses
 - [ ] A review is required before a merge, stale approvals dismissed
 - [ ] `weakening scan` and `secrets scan` run on every PR, with the full history, Kaizen pinned to a
-      commit — and are required checks
+      commit, with the base branch's `.kaizen/` configuration — and are required checks
 - [ ] (factory) `kaizen/evidence` posted by the factory with its own token, and required
 - [ ] `CODEOWNERS` covers the hinted paths, `.kaizen/`, the CI and the specs; code owner review required
