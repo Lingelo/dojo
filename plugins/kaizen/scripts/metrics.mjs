@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { specFiles } from './agentskills.mjs';
+import { TIERS, isSpecFile, readRisk, specFiles, tierRank } from './agentskills.mjs';
 import { costByKind, itemCosts, pricingOf, readLedger } from './ledger.mjs';
 import { FRICTION, stateFile, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
 
@@ -144,6 +144,7 @@ export function computeMetrics(root, { since = '90d', useGitHub = true } = {}) {
     const t = Date.parse(c.date);
     const files = new Set(c.files);
     const followed = chrono.slice(i + 1).some((d) => d.fix && Date.parse(d.date) - t <= 7 * DAY && d.files.some((f) => files.has(f)));
+    c.failed = followed;
     if (followed) failed++;
   });
   const nonFix = changes.filter((c) => !c.fix).length;
@@ -171,6 +172,7 @@ export function computeMetrics(root, { since = '90d', useGitHub = true } = {}) {
       time_to_restore_hours_median: null,
       time_to_restore_method: 'unavailable: Kaizen records no deployment nor incident',
     },
+    by_risk: byRisk(root, changes, weeks, from),
     batch_size: {
       lines_median: round(median(sizes), 0),
       lines_p90: sizes.length ? [...sizes].sort((a, b) => a - b)[Math.floor(sizes.length * 0.9)] ?? null : null,
@@ -182,6 +184,84 @@ export function computeMetrics(root, { since = '90d', useGitHub = true } = {}) {
     friction: friction(root, from),
     work_items: workItems(root, from, config),
   };
+}
+
+// --- Per risk tier (1.6.0) --------------------------------------------------------------------------
+
+// Blobs `<rev>:<path>` read in one `git cat-file --batch` (one process for every change): text, or null
+// when the path is not in that commit.
+function readBlobs(root, specs) {
+  if (!specs.length) return [];
+  let buf;
+  try {
+    buf = execFileSync('git', ['cat-file', '--batch'], { cwd: root, input: `${specs.join('\n')}\n`, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'] });
+  } catch {
+    return specs.map(() => null);
+  }
+  const out = [];
+  let i = 0;
+  for (let n = 0; n < specs.length; n++) {
+    const nl = buf.indexOf(10, i);
+    if (nl < 0) {
+      out.push(null);
+      continue;
+    }
+    const header = buf.subarray(i, nl).toString('utf8');
+    i = nl + 1;
+    const m = / blob (\d+)$/.exec(header);
+    if (!m) {
+      out.push(null); // missing, ambiguous, or not a blob
+      continue;
+    }
+    const size = Number(m[1]);
+    out.push(buf.subarray(i, i + size).toString('utf8'));
+    i += size + 1;
+  }
+  return out;
+}
+
+// The tier of each change: the highest `Risk:` line of the spec files it touches (as they are in that
+// commit; an invalid value counts as critical, as the gates apply it), else SPEC.md's (or docs/SPEC.md's)
+// at that commit; none declared → `unknown`.
+function tiersOf(root, changes) {
+  const specs = [];
+  const index = changes.map((c) => {
+    const touched = c.files.filter((f) => isSpecFile(f) && f !== 'SPEC.md' && f !== 'docs/SPEC.md');
+    const at = (p) => specs.push(`${c.sha}:${p}`) - 1;
+    return { touched: touched.map(at), main: ['SPEC.md', 'docs/SPEC.md'].map(at) };
+  });
+  const blobs = readBlobs(root, specs);
+  const tierOf = (i) => {
+    const r = readRisk(blobs[i]);
+    return r.declared || (r.invalid !== null ? 'critical' : null);
+  };
+  return index.map(({ touched, main }) => {
+    const declared = touched.map(tierOf).filter(Boolean);
+    if (declared.length) return declared.sort((a, b) => tierRank(b) - tierRank(a))[0];
+    for (const i of main) if (tierOf(i)) return tierOf(i);
+    return 'unknown';
+  });
+}
+
+function byRisk(root, changes, weeks, from) {
+  const tiers = tiersOf(root, changes);
+  const events = readFriction(root).filter((e) => Date.parse(e.at) >= from.getTime());
+  const out = {};
+  for (const t of [...TIERS, 'unknown']) {
+    const mine = changes.filter((_, i) => tiers[i] === t);
+    const nonFix = mine.filter((c) => !c.fix);
+    out[t] = {
+      changes: mine.length,
+      deployment_frequency_per_week: round(mine.length / weeks),
+      rework_rate: mine.length ? round(mine.filter((c) => c.fix).length / mine.length, 2) : null,
+      change_failure_rate: nonFix.length ? round(nonFix.filter((c) => c.failed).length / nonFix.length, 2) : null,
+      friction_events: events.filter((e) => (TIERS.includes(e.risk) ? e.risk : 'unknown') === t).length,
+    };
+  }
+  out.method =
+    "a change's tier: the highest Risk: line of the spec files it touches, else SPEC.md's at that commit, else unknown; " +
+    "a friction event's: the tier logged with it (1.6.0), else unknown; rates as above, within each tier (a fix counts in the tier in effect when it landed)";
+  return out;
 }
 
 // Cost per feature, fix… end to end (ledger.mjs): the most expensive items and the median per kind.
@@ -264,6 +344,12 @@ export function friction(root, from) {
       // Share of pushes that went out without a review (a declined prompt included) rather than after
       // one: a rising share means the review is felt as a tax.
       skip_share: recorded + skipped ? round(skipped / (recorded + skipped), 2) : null,
+      // Risk tiers (1.6.0): reviewed pushes of critical work the person was asked to confirm (refused when
+      // nobody could be asked: bypass mode), and exploration pushes let out without a review under the
+      // larger ceiling.
+      critical_confirm: count((e) => e.gate === 'push' && e.kind === 'critical_confirm'),
+      critical_refused: count((e) => e.gate === 'push' && e.kind === 'critical_refused'),
+      exploration_unreviewed: count((e) => e.gate === 'push' && e.kind === 'exploration_unreviewed'),
     },
     reviews_recorded: recorded,
     quality: { blocked: count((e) => e.gate === 'quality' && e.kind === 'blocked'), released: count((e) => e.gate === 'quality' && e.kind === 'released'), escalated: count((e) => e.gate === 'quality' && e.kind === 'escalated'), by_check: checks },

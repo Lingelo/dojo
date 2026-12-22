@@ -1,7 +1,7 @@
 # Kaizen — positioning
 
-*Kaizen 1.5.0 with agent-skills 0.6.19 (December 22, 2026); the comparison with other tools dates from
-November 11, 2026.*
+*Kaizen 1.6.0 with agent-skills 0.6.19 (December 22, 2026); the comparison with other tools dates from
+November 11, 2026 — the risk tiers row was added after it and is not assessed for the other tools.*
 
 Kaizen is not a method of its own. The method is Addy Osmani's
 [agent-skills](https://github.com/addyosmani/agent-skills) — spec, plan, build, test, review, ship,
@@ -24,6 +24,8 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
 | Review | `/review` (five axes), `code-reviewer` persona | records it by itself; no unreviewed push without your say |
 | Quality bar | `/constraints`, `CONSTRAINTS.md`, floor guard | `CONSTRAINTS.md` frozen while building; lowered coverage thresholds and non-blocking CI jobs stopped at commit; `doctor` checks the floor guard is wired |
 | The agent grading itself | "the only thing standing between it and main is a test suite the agent also wrote" (instructions) | frozen contract and no weakening: hooks that stop and ask you |
+| Risk tiers | — (the same process for every change) | `Risk: exploration\|routine\|critical` in the spec sets the push gate's ceiling, the person's confirmation and what `evidence.ready` requires; lowering it is a weakening ([Risk tiers](concepts/gates.md#risk-tiers)) |
+| Executable criteria | success and acceptance criteria as text | a `verify:` command under a criterion, run by `kaizen criteria --run`, frozen with the criterion, reported by `evidence` ([Executable criteria](concepts/gates.md#executable-criteria)) |
 | Secrets | `security-and-hardening` skill | no commit carrying a secret |
 | Launch | `/ship` go/no-go | — |
 | PR after it is opened | — | `/kaizen:watch`: feedback, CI, branch, to "looks ready" |
@@ -39,7 +41,8 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
 | Review | convergence step | multi-agent | five axes, personas | the same, recorded, required before push |
 | Learning loop | no | yes, its core | no | yes, read back automatically |
 | PR follow-up | no | `ce-babysit-pr` | no | `/kaizen:watch` |
-| Measurement | no | no | no | DORA approximated, friction, cost |
+| Measurement | no | no | no | DORA approximated, friction, cost, per risk tier |
+| Risk tiers | not assessed | not assessed | no | three tiers in the spec, applied by the gates |
 | Agents | many | 14 environments | many | agent-skills everywhere; Kaizen's gates in Claude Code |
 
 ## Limits
@@ -73,3 +76,4 @@ Windows. End-to-end evaluations drive the skills through a real `claude -p` sess
 - [Compound Engineering — Every](https://github.com/EveryInc/compound-engineering-plugin) (MIT; Kaizen's learnings schema and PR follow-up derive from it)
 - [GitHub Spec Kit](https://github.com/github/spec-kit)
 - [DORA — State of AI-assisted Software Development 2025](https://dora.dev/research/2025/dora-report/)
+- Anthropic, *The path to an AI-native SDLC*, December 2026 (the risk tiers: how much a person reads follows the risk)

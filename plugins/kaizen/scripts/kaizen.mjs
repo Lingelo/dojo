@@ -22,22 +22,24 @@
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
+//   node kaizen.mjs criteria [--json] [--run]    the criteria and their verify commands; --run runs them (exit 1 if one fails)
 //   node kaizen.mjs evidence [--json] [--base <ref>]   what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 //   node kaizen.mjs pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …   PR follow-up (pr.mjs)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import * as prmod from './pr.mjs';
-import { isSpecFile, readAgentSkills } from './agentskills.mjs';
+import { hintedFiles, isSpecFile, readAgentSkills, riskOf } from './agentskills.mjs';
 import { computeMetrics, parseSince, workItems } from './metrics.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
 import { evidence, formatEvidence } from './evidence.mjs';
+import { criteriaReport, formatCriteria, runCriteria } from './criteria.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
 import { contractStatus, setPhase } from './contract.mjs';
-import { checkPush, currentBranch, reviewStatus } from './review-state.mjs';
+import { checkPush, currentBranch, practicesOf, reviewStatus } from './review-state.mjs';
 import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, stateDir, stateDirs, stateFile, verifyCommands, walkMarkdown } from './lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -195,7 +197,14 @@ function repoStatus(root) {
 
   // Code changed on the branch: agent-skills' planning files (the specs, tasks/) are not code to review.
   const planning = (f) => isSpecFile(f) || /^tasks\//.test(f);
-  const code = branch && branch !== def ? changedFiles(root, base).filter((f) => !planning(f)).length : 0;
+  const changed = branch && branch !== def ? changedFiles(root, base) : [];
+  const code = changed.filter((f) => !planning(f)).length;
+  // The risk tier (1.6.0): the spec's line, the files the hints point at below critical, the practices a
+  // critical change calls for and whether the review hook saw them run on this branch.
+  const rk = riskOf(root, config, as);
+  const practices = practicesOf(root);
+  const hinted = rk.tier === 'critical' ? [] : hintedFiles(changed, config.risk.hints);
+  const missingPractices = rk.tier === 'critical' && as.plan ? ['doubt', 'security'].filter((p) => !practices[p]) : [];
   // A follow-up change waiting for its plan: an active delta spec the plan was not generated from — the
   // check agent-skills' /build auto makes before it builds (`Source spec:`).
   const active = (as.deltas || []).filter((d) => d.active);
@@ -205,8 +214,17 @@ function repoStatus(root) {
   const next = [];
   const say = (command, why) => next.push({ command, why });
   if (!initialized) say('/kaizen:setup', 'Kaizen is not initialized in this repo');
-  if (gate?.active && gate.blocks) say('make the checks green', `the quality gate stopped the last turn${gate.blocks > 1 ? ` ${gate.blocks} times` : ''} (\`node $K verify\`; \`gate off\` only if the failure is outside the task)`);
-  else if (tasks && tasks.done < tasks.total) say('/kaizen:build', `${tasks.done}/${tasks.total} tasks done in ${tasks.path}, next: ${tasks.next}`);
+  const PRACTICE = {
+    doubt: ['/kaizen:doubt', `risk critical (${rk.spec || 'risk.default'}): cross-examine tasks/plan.md before it stands — the doubt skill has not run on ${branch || 'this checkout'}`],
+    security: ['/kaizen:security', `risk critical: audit what the change touches (untrusted input, authentication, secrets, data) — the security skill or the kaizen:security-auditor persona has not run on ${branch || 'this checkout'}`],
+  };
+  const gateRed = Boolean(gate?.active && gate.blocks);
+  if (gateRed) say('make the checks green', `the quality gate stopped the last turn${gate.blocks > 1 ? ` ${gate.blocks} times` : ''} (\`node $K verify\`; \`gate off\` only if the failure is outside the task)`);
+  // Risk critical: the practices it calls for come first once a plan exists, then the cycle goes on.
+  else for (const p of missingPractices) say(...PRACTICE[p]);
+  if (gateRed) {
+    // the quality gate first, alone
+  } else if (tasks && tasks.done < tasks.total) say('/kaizen:build', `${tasks.done}/${tasks.total} tasks done in ${tasks.path}, next: ${tasks.next}`);
   else if (unplanned && active.length > 1) say('/kaizen:plan', `${active.length} delta specs not implemented (${active.map((d) => d.path).join(', ')}): choose the change to plan first`);
   else if (unplanned) say('/kaizen:plan', `${active[0].path} (delta spec, ${active[0].status || 'no Status line'}) has no plan yet${as.plan ? `: tasks/plan.md comes from ${as.plan.source || 'a spec it does not name'}` : ''}`);
   // No tasks/todo.md but a plan: its tasks live in the tracker the project names (agent-skills 0.6.18).
@@ -242,6 +260,16 @@ function repoStatus(root) {
     gate: { active: Boolean(gate?.active), blocks: gate?.blocks || 0, since: gate?.since || null },
     review: review ? { verdict: review.review?.verdict || null, depth: review.review?.depth || null, push_allowed: review.push.allowed, reason: review.push.reason } : null,
     state: { shared: dirs.shared, branch: dirs.branch, worktree: dirs.worktree },
+    risk: {
+      tier: rk.tier,
+      declared: rk.declared,
+      invalid: rk.invalid,
+      spec: rk.spec,
+      // exploration: the lines the push may carry without a review.
+      unreviewed_ceiling: rk.tier === 'critical' ? 0 : Math.round(Number(config.review.max_unreviewed_lines ?? 80) * (rk.tier === 'exploration' ? Math.max(1, Number(config.risk.exploration_factor) || 1) : 1)),
+      hints: hinted,
+      practices: { doubt: practices.doubt?.at || null, security: practices.security?.at || null },
+    },
     next,
   };
 }
@@ -254,6 +282,11 @@ function cmdStatus(root) {
   out(`  ${yes(st.initialized)} initialized · ${st.learnings} learning(s)`);
   const a = st.agent_skills;
   out(`  · agent-skills: ${[a.spec, ...a.deltas.map((d) => `${d} (delta)`), a.plan, a.tasks && `${a.tasks.path} ${a.tasks.done}/${a.tasks.total}`, a.constraints].filter(Boolean).join(' · ') || 'no SPEC.md, tasks/ nor CONSTRAINTS.md yet'}`);
+  const rk = st.risk;
+  const tierWhy = { exploration: `the push needs no review within ${rk.unreviewed_ceiling} unreviewed lines`, routine: `a review within ${rk.unreviewed_ceiling} lines of HEAD before the push`, critical: 'a review covering HEAD, your confirmation on every push, every criterion proven by its verify' };
+  out(`  · risk ${rk.tier} (${rk.declared ? rk.spec : rk.invalid !== null ? `invalid in ${rk.spec}` : 'risk.default'}): ${tierWhy[rk.tier]}`);
+  if (rk.invalid !== null) out(`  ⚠ ${rk.spec}: Risk "${rk.invalid}" is not a tier (exploration, routine, critical) — applied as critical`);
+  if (rk.hints.length) out(`  ⚠ risk ${rk.tier}, but the branch changes ${rk.hints.slice(0, 5).join(', ')}${rk.hints.length > 5 ? ` and ${rk.hints.length - 5} more` : ''} (risk.hints): if it handles authentication, payment, credentials or personal data, the spec should say Risk: critical`);
   if (st.gate.active) out(`  ⚠ quality gate on since ${st.gate.since}${st.gate.blocks ? ` (${st.gate.blocks} block(s))` : ''}`);
   if (st.review) out(`  ${yes(st.review.push_allowed)} push: ${st.review.reason}`);
   out('\nNext:');
@@ -396,6 +429,16 @@ try {
       }
       for (const [kind, v] of Object.entries(workItems(root, from, config)?.by_kind || {})) out(`  · ${kind}: median ${v.cost_median} over ${v.items} item(s)`);
       break;
+    }
+    case 'criteria': {
+      // Executable criteria (1.6.0): list them, or run every `verify` and record the results (criteria.json).
+      const unknown = Object.keys(flags).filter((f) => !['json', 'run'].includes(f));
+      if (unknown.length || sub) die(`criteria: ${sub ? `unexpected argument "${sub}"` : `unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')}`} (usage: criteria [--json] [--run])`);
+      const root = requireRepo();
+      const config = loadConfig(root);
+      const r = flags.run ? runCriteria(root, config) : criteriaReport(root, config);
+      out(flags.json ? r : formatCriteria(r, { ran: Boolean(flags.run) }));
+      process.exit(flags.run && r.criteria.some((c) => c.status === 'fail') ? 1 : 0);
     }
     case 'evidence': {
       // What a factory checks before it accepts the PR: kaizen.evidence/1. Exit 0 ready, 3 not ready.

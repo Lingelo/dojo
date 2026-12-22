@@ -7,6 +7,7 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSyn
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { riskOf } from './agentskills.mjs';
 
 // ---------------------------------------------------------------------------
 // Repo & configuration
@@ -73,6 +74,23 @@ export const DEFAULT_CONFIG = {
   // A folder of your own: absolute, ~/…, or relative to the main clone. KAIZEN_STATE_DIR (environment) does
   // the same machine-wide, one sub-folder per repository. Changing it is a loosening (contract gate).
   state: { dir: null },
+  // Risk tiers (1.6.0): the spec's `Risk:` line decides (agentskills.mjs riskOf); `default` when it has none.
+  // exploration: no review required for a push while the branch's unreviewed lines stay within
+  // review.max_unreviewed_lines × exploration_factor. critical: a review covering HEAD exactly, the person
+  // confirms every push, and evidence needs every criterion's verify passing. `hints`: case-insensitive
+  // regular expressions on repository-relative paths — a warning when a non-critical branch touches one,
+  // never a reclassification. Lowering `default`, raising the factor or removing a hint is a loosening.
+  risk: {
+    default: 'routine',
+    exploration_factor: 5,
+    hints: [
+      '(^|/)(auth|authn|authz|authentication|authorization|oauth|oidc|saml|sso|login|signin|signup)([/._-]|$)',
+      'passw(or)?d|credential|secret|api[_-]?keys?([/._-]|$)|private[_-]?key',
+      'crypto|encrypt|decrypt|(^|/)(jwt|keys?|certs?|tls)([/._-]|$)',
+      'payment|billing|checkout|invoice|refund|stripe|(^|/)(pay|wallet|card)s?([/._-]|$)',
+      '(^|/)(pii|gdpr|kyc|personal[_-]?data|consent)([/._-]|$)',
+    ],
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -93,6 +111,9 @@ export const STATE_SCOPES = {
   'reviews.json': 'branch',
   'push-offers.json': 'branch',
   'quality.json': 'branch',
+  // 1.6.0: the last run of `kaizen criteria --run`, the doubt and security practices seen run.
+  'criteria.json': 'branch',
+  'practices.json': 'branch',
 };
 const scopeOf = (name) => STATE_SCOPES[String(name).split(/[\\/]/)[0]] || 'worktree';
 
@@ -399,6 +420,7 @@ export function mergeConfig(base = {}, local = {}) {
   merged.models = { ...DEFAULT_CONFIG.models, ...(base.models || {}), ...(local.models || {}) };
   merged.models.effort = { ...DEFAULT_CONFIG.models.effort, ...(base.models?.effort || {}), ...(local.models?.effort || {}) };
   merged.state = { ...DEFAULT_CONFIG.state, ...(base.state || {}), ...(local.state || {}) };
+  merged.risk = { ...DEFAULT_CONFIG.risk, ...(base.risk || {}), ...(local.risk || {}) };
   if (base.docs_root) merged.docs_root = base.docs_root;
   return merged;
 }
@@ -829,7 +851,14 @@ export function logFriction(root, event) {
     // The secret gate runs in every repo: only a Kaizen repo keeps a log.
     if (!existsSync(join(root, '.kaizen', 'config.json'))) return;
     const branch = event.branch ?? headBranch(root);
-    appendState(root, FRICTION, JSON.stringify({ at: new Date().toISOString(), ...event, ...(branch ? { branch } : {}) }));
+    // The tier in effect (1.6.0), for `metrics` per tier: a failure to read it never stops the logging.
+    let risk = event.risk ?? null;
+    if (!risk) {
+      try {
+        risk = riskOf(root, loadConfig(root)).tier;
+      } catch {}
+    }
+    appendState(root, FRICTION, JSON.stringify({ at: new Date().toISOString(), ...event, ...(branch ? { branch } : {}), ...(risk ? { risk } : {}) }));
   } catch {}
 }
 

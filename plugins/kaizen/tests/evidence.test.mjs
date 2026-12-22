@@ -35,8 +35,8 @@ test('the JSON carries exactly the keys of kaizen.evidence/1', () => {
     assert.equal(json.branch, 'feat/SHOP-9-totals');
     assert.match(json.head, /^[0-9a-f]{40}$/);
     assert.equal(json.base, 'main');
-    assert.equal(json.risk, null, 'risk levels come with step 2');
-    assert.deepEqual(json.criteria, []);
+    assert.equal(json.risk, 'routine', 'no Risk line: risk.default');
+    assert.deepEqual(json.criteria.map((c) => [c.text, c.verify, c.status]), [['Totals are exact to the cent', null, 'no_verify'], ['A refund restores the stock', null, 'no_verify']]);
     assert.deepEqual(json.spec, { path: 'SPEC.md', criteria_total: 2, criteria_with_verify: 0 });
     assert.equal(json.learnings.candidates, null);
   } finally {

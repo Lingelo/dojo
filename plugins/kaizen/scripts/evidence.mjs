@@ -4,13 +4,15 @@
 //
 // `ready` = a review is recorded for the branch, it covers HEAD exactly (no line changed since, unlike the
 // push gate's `review.max_unreviewed_lines` tolerance), its verdict lets the push out (no Critical finding),
-// and — when the risk is `critical` (step 2) — every success criterion has a `verify` command that passed.
+// and — when the risk is `critical` (1.6.0) — every success criterion has a `verify` command that passed on
+// HEAD's content (the last `kaizen criteria --run`, criteria.json).
 // `missing` says, one sentence per condition, why it is not.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readAgentSkills } from './agentskills.mjs';
+import { readAgentSkills, riskOf, specInEffect } from './agentskills.mjs';
 import { contractOf } from './contract.mjs';
+import { criteriaStatus, linesSince, readCriteria } from './criteria.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { loadLearnings } from './learnings.mjs';
 import { readFriction } from './metrics.mjs';
@@ -29,46 +31,6 @@ function baseRef(root, explicit) {
   return null;
 }
 
-// The spec in effect: the active delta spec the plan was generated from, else the only active delta spec,
-// else SPEC.md / docs/SPEC.md.
-function specInEffect(as) {
-  const active = (as.deltas || []).filter((d) => d.active);
-  const fromPlan = active.find((d) => d.path === as.plan?.source);
-  if (fromPlan) return fromPlan.path;
-  if (active.length === 1) return active[0].path;
-  return as.spec?.path || null;
-}
-
-// Lines changed between a recorded tree (what a review read, what the quality gate ran on) and HEAD —
-// stricter than the push gate's count: a binary change, an empty file or a mode change counts as 1, and a
-// file deleted since counts too. Only a scratch file — in the recorded tree, but in none of HEAD, the commit
-// the record was made on, or the commits since — is left out: it was never HEAD's content. When that commit
-// is gone (amended, a fresh clone), nothing is left out: when in doubt, not covered. null when the tree
-// itself is gone (history rewritten, garbage-collected).
-function linesSince(root, tree, thenHead) {
-  if (!tree) return null;
-  const out = git(root, ['diff', '--numstat', '-z', '--no-renames', tree, 'HEAD'], { allowFail: true });
-  if (out === null) return null;
-  const records = out.split('\0').filter(Boolean);
-  if (!records.length) return 0;
-  const list = (args) => (git(root, args, { allowFail: true }) || '').split('\0').filter(Boolean);
-  const known = thenHead && git(root, ['cat-file', '-e', `${thenHead}^{commit}`], { allowFail: true }) !== null;
-  const kept = known
-    ? new Set([
-        ...list(['ls-tree', '-r', '-z', '--name-only', 'HEAD']),
-        ...list(['ls-tree', '-r', '-z', '--name-only', thenHead]),
-        ...list(['log', '--no-renames', '--name-only', '--format=', '-z', `${thenHead}..HEAD`]),
-      ])
-    : null;
-  let total = 0;
-  for (const rec of records) {
-    const [a, d, ...rest] = rec.split('\t');
-    if (kept && !kept.has(rest.join('\t'))) continue;
-    total += a === '-' ? 1 : Math.max(1, Number(a) + Number(d));
-  }
-  return total;
-}
-
 const text = (root, rel) => {
   try {
     return readFileSync(join(root, rel), 'utf8');
@@ -85,13 +47,18 @@ export function evidence(root, { base: explicit = null } = {}) {
   const mergeBase = base ? git(root, ['merge-base', base, 'HEAD'], { allowFail: true }) : null;
   const missing = [];
 
-  // Spec: its success criteria, read as the frozen contract reads them. Executable criteria: step 2.
+  // Spec: its success criteria, read as the frozen contract reads them, each with its `verify` and the status
+  // of the last recorded `kaizen criteria --run` on HEAD's content (criteria.mjs). Never run here.
   const as = readAgentSkills(root);
   const specPath = specInEffect(as);
-  const criteria = [];
   const specContract = specPath ? contractOf(specPath, text(root, specPath), config) : null;
+  const criteria = criteriaStatus(root, readCriteria(root, config, as).list.filter((c) => c.source === 'spec')).map(({ id, text: t, verify, status }) => ({ id, text: t, verify, status }));
   const spec = { path: specPath, criteria_total: specContract ? specContract.items.length : 0, criteria_with_verify: criteria.filter((c) => c.verify).length };
-  const risk = null;
+  // The tier in effect (spec's `Risk:` line, else risk.default). An invalid line: null here, never mapped to
+  // a tier, and not ready — the gates apply it as critical.
+  const rk = riskOf(root, config, as);
+  const risk = rk.invalid ? null : rk.tier;
+  if (rk.invalid) missing.push(`${rk.spec}: Risk "${rk.invalid}" is not a tier (exploration, routine, critical) — the gates apply critical; write the tier the change is`);
 
   // Review: the branch's record (review hooks), compared line for line with HEAD.
   const rec = branch ? readState(root, 'reviews.json', {})[branch] || null : null;
@@ -107,9 +74,12 @@ export function evidence(root, { base: explicit = null } = {}) {
   if (rec?.verdict === 'blocked') missing.push('the last review found Critical issues (verdict blocked): fix them, then review again');
   const review = { recorded: Boolean(rec), head_reviewed: headReviewed, sha: rec?.head || null, at: rec?.at || null, model: rec?.model ?? null, findings: null };
 
-  if (risk === 'critical') {
+  // Risk critical: every success criterion proven by its command on HEAD's content — and at least one.
+  if (rk.tier === 'critical') {
+    const count = (s) => criteria.filter((c) => c.status === s).length;
     const unproven = criteria.filter((c) => c.status !== 'pass').length + Math.max(0, spec.criteria_total - criteria.length);
-    if (unproven) missing.push(`risk critical: ${unproven} success criterion/criteria without a passing verify command`);
+    if (!spec.criteria_total) missing.push(`risk critical: ${specPath ? `${specPath} has no success criteria` : 'no spec'} — a critical change is proven by its criteria`);
+    else if (unproven) missing.push(`risk critical: ${unproven} of ${spec.criteria_total} success criteria not proven (${count('no_verify')} without verify, ${count('not_run')} not run on HEAD, ${count('fail')} failed) — add the verify lines, then \`kaizen criteria --run\``);
   }
 
   // Quality gate: the gate on now with blocks is red; else its last recorded result on the branch — if it
@@ -175,7 +145,8 @@ export function formatEvidence(e) {
   const yes = (b) => (b ? '✔' : '✘');
   const lines = [`Kaizen evidence — ${e.branch || 'detached HEAD'} @ ${e.head ? e.head.slice(0, 7) : '?'} (base ${e.base || 'unknown'}): ${e.ready ? 'ready' : 'not ready'}`];
   lines.push(`  ${yes(e.review.recorded && e.review.head_reviewed)} review: ${e.review.recorded ? `recorded ${e.review.at}${e.review.model ? ` (${e.review.model})` : ''}, ${e.review.head_reviewed ? 'covers HEAD' : 'does not cover HEAD'}` : 'none'}`);
-  lines.push(`  · risk: ${e.risk ?? 'not set'} · spec: ${e.spec.path ? `${e.spec.path} (${e.spec.criteria_total} criteria, ${e.spec.criteria_with_verify} with verify)` : 'none'}`);
+  const passed = e.criteria.filter((c) => c.status === 'pass').length;
+  lines.push(`  · risk: ${e.risk ?? 'invalid (applied as critical)'} · spec: ${e.spec.path ? `${e.spec.path} (${e.spec.criteria_total} criteria, ${e.spec.criteria_with_verify} with verify, ${passed} passing on HEAD)` : 'none'}`);
   lines.push(`  · quality gate: ${e.quality_gate.last}${e.quality_gate.blocks ? ` (${e.quality_gate.blocks} block(s))` : ''} · weakening: ${e.weakening.findings ?? 'not analysed'} finding(s) · friction: ${e.friction.events} event(s)`);
   lines.push(`  · cost: ${e.cost.usd === null ? 'n/a' : `$${e.cost.usd}`} (${e.cost.tokens ?? 'n/a'} tokens) · learnings cited: ${e.learnings.cited.length ? e.learnings.cited.join(', ') : 'none'}`);
   for (const m of e.missing) lines.push(`  ✘ ${m}`);

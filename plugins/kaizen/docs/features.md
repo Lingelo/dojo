@@ -13,6 +13,8 @@ lives is [State and files](reference/state-and-files.md).
 | [Secret gate](#secret-gate) | every `git commit` Claude runs, in any repo | yes | `secrets.scan: false` |
 | [Frozen contract](#frozen-contract) | every edit of the spec's criteria, the tasks' acceptance or `CONSTRAINTS.md` while building | yes | `contract.enabled: false` |
 | [No weakening](#no-weakening) | every `git commit` Claude runs, and the end of every turn | yes | `weakening.enabled: false` |
+| [Risk tiers](#risk-tiers) | the push gate, `status`, `evidence`, `metrics`, while the spec says `Risk:` | `routine` (today's gates) | — (no `Risk:` line and `risk.default: routine`) |
+| [Executable criteria](#executable-criteria) | `node $K criteria --run`, `evidence`, writing a spec or `tasks/` | yes, once a criterion has a `verify:` line | — (no `verify:` line, nothing runs) |
 | [Learnings brought back](#learnings) | writing a spec (`SPEC.md`, `SPEC-<change>.md`, `spec/`) or `tasks/`, editing a file a learning names | yes | — (no learnings, nothing comes back) |
 | [Where you are, and doctor](#where-you-are-and-doctor) | `/kaizen:setup`, `node $K status`, `node $K doctor` | on request | — |
 | [Constraints and the floor guard](#constraints-and-the-floor-guard) | `/kaizen:constraints`, then agent-skills' guard | on request | — |
@@ -86,6 +88,30 @@ renaming and rewriting tests pass. The commit is read as git will record it (a d
 in the same call is asked to commit apart. The same analysis for CI: `node $K weakening scan --base origin/main`.
 Off: `weakening.enabled: false`; false positives: `weakening.ignore`. → [No weakening](concepts/gates.md#no-weakening)
 
+## Risk tiers
+
+The rigour follows the risk of the work, declared in the spec: `Risk: exploration`, `routine` (the
+default, `risk.default`) or `critical`. `exploration` lets an unreviewed branch be pushed up to
+`review.max_unreviewed_lines × risk.exploration_factor` lines (400 by default); `critical` asks the person
+to confirm every push, even reviewed, needs every success criterion proven by a passing `verify:` command
+for `evidence.ready`, and `status` asks for `/kaizen:doubt` and `/kaizen:security` first. No tier turns
+off the secret gate, the frozen contract or no-weakening; changing the tier while building is a contract
+change, lowering it in a commit a weakening (`risk_lowered`). Paths that look security-sensitive
+(`risk.hints`: auth, payment, secret, crypto, personal data) under a lower tier get a warning — never a
+silent reclassification. `metrics.by_risk` says whether the dial pays.
+→ [Risk tiers](concepts/gates.md#risk-tiers) · [`risk`](reference/configuration.md#risk)
+
+## Executable criteria
+
+A success criterion of the spec, or an acceptance criterion of `tasks/`, can carry the command that proves
+it, on an indented line below it (`` verify: `npm test -- auth` ``), which agent-skills reads as plain
+text. `node $K criteria [--json] [--run]` lists them with an id and their status on HEAD (`pass`, `fail`,
+`not_run`, `no_verify`); `--run` runs them, each bounded like the other checks, and records the results
+for `kaizen evidence` (`criteria`, `spec.criteria_with_verify`), which never runs anything itself. The
+frozen contract covers the `verify:` lines too (removing or changing one is stopped, adding one is free),
+and writing a spec or a plan brings back the criteria still without a command.
+→ [Executable criteria](concepts/gates.md#executable-criteria) · [`criteria`](reference/cli.md#criteria---json---run)
+
 ## Learnings
 
 `/kaizen:learn` keeps one durable lesson per problem in `<docs_root>/learnings/` (`harvest` for a branch,
@@ -128,7 +154,8 @@ of what the guard rails cost.
 ## Metrics
 
 `/kaizen:metrics` reads git, GitHub and Kaizen's state: DORA approximated (throughput, instability, lead
-time), batch size against `pr.max_lines`, learnings reuse, friction, cost per work item. It answers in
+time), the same per risk tier (`by_risk`), batch size against `pr.max_lines`, learnings reuse, friction,
+cost per work item. It answers in
 the conversation; nothing is written unless you ask. → [Metrics](concepts/metrics.md) · [the guide](guides/metrics.md)
 
 ## PR follow-up
@@ -142,7 +169,8 @@ It never merges. Needs `gh`. → [the watch guide](guides/watch.md) · [`pr` com
 `node $K evidence --json` says whether the branch is ready by Kaizen's standards, in one stable JSON a
 factory reads before it accepts the pull request (`kaizen.evidence/1`): the review recorded and whether
 it covers HEAD exactly, the model that ran it, the quality gate's last result, weakening findings,
-friction, cost and cited learnings of the branch, `ready` and the `missing` reasons. Exit 0 ready, 3
+friction, cost and cited learnings of the branch, the risk tier and the success criteria with their last
+result, `ready` and the `missing` reasons. Exit 0 ready, 3
 not. `node $K status --json` (`kaizen.status/1`) gives an orchestrator the next command and why.
 → [the headless guide](guides/headless.md) · [`evidence`](reference/cli.md#evidence---json---base-ref)
 

@@ -175,7 +175,8 @@ try {
     const change = contractChange(rel, before, after, config);
     if (!change) process.exit(0);
     detail = [change.removed.length && `${quote(change.removed, '-')}`, change.added.length && quote(change.added, '+')].filter(Boolean).join('\n');
-    key = `contract:${rel}:${hash(JSON.stringify(contractOf(rel, after, config)?.items || []))}`;
+    const next = contractOf(rel, after, config);
+    key = `contract:${rel}:${hash(JSON.stringify([next?.items || [], next?.risk ?? null, next?.checks ?? null]))}`;
   }
   const viaBash = tool === 'Bash';
   const kind = contractKind(rel, config);

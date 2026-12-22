@@ -17,14 +17,17 @@
 //   ci_step_removed     fewer check commands (test, lint, typecheck, coverage…) in a CI file
 //   failure_ignored     `|| true` (or `|| exit 0`, `; true`) added to a check command in CI, package.json,
 //                       a Makefile or a task runner
+//   risk_lowered        a spec's `Risk:` tier lowered (critical → routine…), its line removed while the default
+//                       is lower, or a lower one added to an existing spec (1.6.0)
 //
 // Not covered, and said in the docs: an assertion made weaker (toEqual → toBeTruthy), a test emptied but
 // kept, a script changed to `echo ok`, suppression comments (agent-skills' floor guard).
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { TIERS, isSpecFile, readRisk, riskAt, tierRank } from './agentskills.mjs';
 import { git, globToRegex } from './lib.mjs';
 
 const CODE_EXT = /\.(m?[jt]sx?|c[jt]s|py|go|java|kts?|scala|groovy|cs|fs|vb|rs|rb|php|swift|exs?|erl|clj|dart|c|cc|cpp|h|hpp|m|mm|lua|r|jl|feature)$/i;
@@ -172,22 +175,62 @@ function asAdded(root, rel) {
 //   worktree  tracked changes vs HEAD (staged included), optionally limited to paths
 //   untrackedFiles  new files, read whole (limited to paths)
 //   base      the branch since its merge-base with <base> (CI, before a push)
+// A modified spec file gets its whole text on both sides (`before`, `after`): its tier is read from its
+// header, which a -U0 diff does not show. `after` is a ref (`HEAD`), `:` for the index, or null for the
+// working tree. Unreadable → left out, and findWeakening falls back to the changed lines.
+function withSides(root, files, before, after, env) {
+  const show = (spec) => git(root, ['show', spec], { allowFail: true, env });
+  for (const f of files) {
+    if (!isSpecFile(f.path) || f.status === 'added' || f.status === 'deleted') continue;
+    const old = show(`${before}:${f.oldPath || f.path}`);
+    let now = null;
+    if (after === null) {
+      try {
+        now = readFileSync(join(root, f.path), 'utf8');
+      } catch {}
+    } else now = show(`${after}:${f.path}`);
+    if (old !== null && now !== null) Object.assign(f, { before: old, after: now });
+  }
+  return files;
+}
+
+// What the tier in effect depends on, on one side of a change (`ref`: a commit, `` the index, null the
+// working tree): a new active delta spec, a Status flipped or the plan pointing elsewhere lowers it with
+// no Risk: line changed (review of 1.6.0). Read when a spec or the plan is part of the change.
+function withEffect(root, files, before, after, env) {
+  if (!files.some((f) => [f.path, f.oldPath].some((p) => p && (isSpecFile(p) || p === 'tasks/plan.md')))) return files;
+  const side = (ref) => {
+    const names = ref === null ? readdirSync(root) : (git(root, ref ? ['ls-tree', '--name-only', ref] : ['ls-files'], { allowFail: true, env }) || '').split('\n').filter((n) => !n.includes('/'));
+    const texts = {};
+    for (const rel of ['SPEC.md', 'docs/SPEC.md', 'tasks/plan.md', ...names.filter((n) => /^SPEC-.+\.md$/.test(n))]) {
+      const t = ref !== null ? git(root, ['show', `${ref}:${rel}`], { allowFail: true, env }) : existsSync(join(root, rel)) ? readFileSync(join(root, rel), 'utf8') : null;
+      if (t !== null) texts[rel] = t;
+    }
+    return { names, texts };
+  };
+  files.effect = { before: side(before), after: side(after) };
+  return files;
+}
+
 export function collectChanges(root, { staged = false, worktree = false, untrackedFiles = false, paths = [], base = null } = {}) {
   const diff = (args) => git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', ...args], { allowFail: true }) || '';
   const files = [];
+  let sides = null;
   if (base) {
     const mb = git(root, ['merge-base', base, 'HEAD'], { allowFail: true });
     if (!mb) throw new Error(`no merge-base between ${base} and HEAD`);
-    files.push(...parseDiff(diff([`${mb}..HEAD`])));
+    files.push(...withSides(root, parseDiff(diff([`${mb}..HEAD`])), mb, 'HEAD'));
+    sides = [mb, 'HEAD'];
   }
   const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
-  if (worktree && hasHead) files.push(...parseDiff(diff(['HEAD', '--', ...paths])));
-  else if (staged || worktree) files.push(...parseDiff(diff(['--cached'])));
+  if (worktree && hasHead) files.push(...withSides(root, parseDiff(diff(['HEAD', '--', ...paths])), 'HEAD', null));
+  else if (staged || worktree) files.push(...(hasHead ? withSides(root, parseDiff(diff(['--cached'])), 'HEAD', '') : parseDiff(diff(['--cached']))));
+  if (hasHead && (staged || worktree)) sides = ['HEAD', worktree ? null : ''];
   if (untrackedFiles) for (const f of untracked(root, paths)) {
     const a = asAdded(root, f);
     if (a) files.push(a);
   }
-  return files;
+  return sides ? withEffect(root, files, ...sides) : files;
 }
 
 // The changes `git commit` will record, as parsed files: the index as it is (deletions staged in an
@@ -237,7 +280,8 @@ export function commitChanges(root, plan = {}, cwd = root) {
       git(root, ['update-index', '--add', '--cacheinfo', `${entry[1]},${entry[2]},${to}`], { allowFail: true, env });
     }
     const out = git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', '--cached'], { allowFail: true, env }) || '';
-    return parseDiff(out);
+    const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
+    return hasHead ? withEffect(root, withSides(root, parseDiff(out), 'HEAD', '', env), 'HEAD', '', env) : parseDiff(out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -300,6 +344,35 @@ export function findWeakening(files, config) {
       }
       continue;
     }
+    // A spec's risk tier lowered (1.6.0): less human reading for the same change. A new spec declares its
+    // tier, it lowers nothing; a line removed falls back to risk.default, a line added replaces it.
+    if (isSpecFile(p) && f.status !== 'added' && f.status !== 'deleted') {
+      // An invalid value is applied as critical by the gates (agentskills.mjs riskOf): read the same way.
+      const tierOfLine = (text) => {
+        const r = readRisk(text);
+        return r.declared || (r.invalid !== null ? 'critical' : null);
+      };
+      const tierIn = (list) => list.map((l) => ({ l, t: tierOfLine(l.text) })).filter((x) => x.t).pop();
+      const def = TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine';
+      if (typeof f.before === 'string' && typeof f.after === 'string') {
+        // Both sides known: the tier of each header, as riskOf reads it — a body line saying "Risk:" is
+        // no tier, and a heading pushed above the line (it leaves the header) lowers it too.
+        const from = tierOfLine(f.before) || def;
+        const to = tierOfLine(f.after) || def;
+        const plus = tierIn(f.added);
+        const minus = tierIn(f.removed);
+        const stated = tierOfLine(f.after) !== null;
+        if (tierRank(to) < tierRank(from)) add('risk_lowered', p, plus ? at(plus.l) : minus ? at(minus.l, true) : null, `Risk ${from} → ${to}${stated ? '' : ' (no tier in the header: risk.default)'}`);
+        continue;
+      }
+      const was = tierIn(f.removed);
+      const now = tierIn(f.added);
+      if (was || now) {
+        const from = was ? was.t : def;
+        const to = now ? now.t : def;
+        if (tierRank(to) < tierRank(from)) add('risk_lowered', p, now ? at(now.l) : at(was.l, true), `Risk ${from} → ${to}${now ? '' : ' (line removed: risk.default)'}`);
+      }
+    }
     if (/\.(md|mdx|txt|rst)$/i.test(p)) continue;
     const ci = isCiFile(p, config);
     if (ci && f.status === 'deleted') {
@@ -345,6 +418,14 @@ export function findWeakening(files, config) {
         add('failure_ignored', p, at(l), `${IGNORED.exec(l.text)[0].trim()} on a check`);
       }
     }
+  }
+  // The tier in effect on both sides: lowered by which spec is in effect, not only by a spec's own line.
+  const e = files.effect;
+  if (e && !findings.some((f) => f.kind === 'risk_lowered')) {
+    const [from, to] = [e.before, e.after].map((s) => riskAt((rel) => s.texts[rel] ?? null, s.names, config));
+    const changed = new Set(files.flatMap((f) => [f.path, f.oldPath]));
+    const file = [to.spec, from.spec].find((p) => p && changed.has(p)) || to.spec || from.spec;
+    if (tierRank(to.tier) < tierRank(from.tier)) add('risk_lowered', file, null, `Risk in effect ${from.tier} (${from.spec || 'risk.default'}) → ${to.tier} (${to.spec || 'risk.default'})`);
   }
   return findings;
 }

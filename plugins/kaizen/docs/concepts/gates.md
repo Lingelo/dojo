@@ -105,10 +105,12 @@ At a push (any spelling above, `HEAD:main`…), the PreToolUse hook decides, fir
 |---|---|
 | `review.require_before_push: false` | allowed |
 | default branch, or no code change on the branch | allowed |
+| [risk](#risk-tiers) `exploration`, no review, and the branch within `review.max_unreviewed_lines` × `risk.exploration_factor` (400) lines | allowed (logged `exploration_unreviewed`) |
 | no review recorded | stopped |
 | the reviewed tree cannot be found (history rewritten) | stopped |
 | last review `blocked` and nothing changed since | stopped |
-| more than `review.max_unreviewed_lines` (80) changed since the review | stopped |
+| more lines changed since the review than the ceiling — `review.max_unreviewed_lines` (80); × `risk.exploration_factor` at `exploration`; **0** at `critical` | stopped |
+| risk `critical`, reviewed, covering HEAD | **Claude Code's prompt asks you**, every push (logged `critical_confirm`; refused in bypass mode, logged `critical_refused`) |
 | otherwise | allowed |
 
 **Skipping the review is yours.** The first push of a commit is stopped and Claude asks you, the review
@@ -117,7 +119,8 @@ permission prompt** asks you to confirm — Claude cannot answer it. The offer h
 30 minutes, once. In bypass-permissions mode nothing can ask you: the skip is refused.
 
 Direct writes to Kaizen's state (`reviews.json`, `review-pending.json`, `push-offers.json`,
-`hooks-seen.json`, and for the gates below `phase.json`, `gate-offers.json`, `session-edits.json`),
+`hooks-seen.json`, `quality.json`, `criteria.json`, `practices.json`, the friction and cost logs, and for
+the gates below `phase.json`, `gate-offers.json`, `session-edits.json`),
 manual calls of `review-hooks.mjs`, `contract-gate.mjs` and `weakening-gate.mjs`, and `contract open`
 run by Claude are refused.
 
@@ -154,8 +157,8 @@ bypass-permissions mode nobody can be asked: refused. Every stop is logged (`fri
 
 | File | Frozen | Free |
 |---|---|---|
-| `SPEC.md`, `docs/SPEC.md`, a delta `SPEC-<change>.md`, `spec/**/*.md` | each item of a `Success Criteria` or `Acceptance Criteria` section | every other section, the `Status:` line, adding a criterion |
-| `tasks/**/*.md` | each item of a task's `**Acceptance criteria:**` block | ticking a box (`[ ]` → `[x]`), adding a criterion or a task, the rest of the task |
+| `SPEC.md`, `docs/SPEC.md`, a delta `SPEC-<change>.md`, `spec/**/*.md` | each item of a `Success Criteria` or `Acceptance Criteria` section, its `verify:` line, and the spec's [risk tier](#risk-tiers) (raised or lowered) | every other section, the `Status:` line, adding a criterion, adding a `verify:` line, stating the default tier |
+| `tasks/**/*.md` | each item of a task's `**Acceptance criteria:**` block and its `verify:` line | ticking a box (`[ ]` → `[x]`), adding a criterion, a `verify:` line or a task, the rest of the task |
 | `CONSTRAINTS.md` | every line, additions included (a new Exceptions row lowers the bar) | the `Measured` section (the ratchet updates it), the `Last reviewed:` line |
 | `contract.frozen` globs (yours: acceptance tests, golden files) | the whole file | — |
 
@@ -233,6 +236,7 @@ runs: it is stopped with a request to commit apart.
 | `ci_disabled` | a CI job made non-blocking or off, a CI file deleted | `continue-on-error: true`, `allow_failure: true`, `if: false`, `when: never` |
 | `ci_step_removed` | fewer check commands in a CI file | `- run: npm test` removed |
 | `failure_ignored` | a check command made unable to fail, in CI, `package.json`, a Makefile or a task runner | `npm test \|\| true` |
+| `risk_lowered` | a spec's [risk tier](#risk-tiers) lowered (its header compared before and after), or the tier **in effect** lowered by switching specs: a new active delta spec, a `Status:` flipped, the plan pointing elsewhere | `Risk: critical` → `Risk: routine` |
 
 Test files are recognized by path (`tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`,
 `*_test.go`, `*Test.java`…, not fixtures nor snapshots); CI files are GitHub Actions, GitLab CI,
@@ -373,6 +377,91 @@ gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds 
 `CONSTRAINTS.md`. It lives in your repository (pre-commit and CI) and runs for everyone, human or agent;
 Kaizen's gates run on what Claude does, in every Kaizen repository, with nothing to install, and add CI
 configurations and coverage settings. `kaizen doctor` reports whether each is wired.
+
+## Risk tiers
+
+The same ceremony for a three-line fix and for a payment flow taxes the first and under-protects the
+second. Anthropic's *The path to an AI-native SDLC* (December 2026) ties the human reading to the risk:
+**exploration** → read the result; **routine** → read the test results and the remarks; **critical** →
+read every step, from the spec to production. Kaizen gives that dial to the spec (1.6.0):
+
+```markdown
+# Spec Delta: Card payments
+
+Status: active
+Risk: critical
+```
+
+The tier is read from the header of the **spec in effect** — the active delta spec the plan names
+(`Source spec:`), else the only active delta spec, else `SPEC.md` / `docs/SPEC.md` — before its first `## `
+section, like `Status:` (`**Risk:** critical` and a YAML frontmatter's `risk: critical` work too). A delta
+spec states its own tier: nothing is inherited from `SPEC.md`. No line: [`risk.default`](../reference/configuration.md#risk)
+(`routine`). A value that is no tier (`Risk: high`) is applied as `critical` by the gates (fail closed),
+reported as `risk: null` by `evidence` (never ready) and warned about by `status`.
+
+| Tier | For | Push gate | `evidence.ready` | `status` |
+|---|---|---|---|---|
+| `exploration` | a prototype, a throwaway script | no review required while the branch's unreviewed lines stay within `review.max_unreviewed_lines` × `risk.exploration_factor` (80 × 5 = 400); beyond, as `routine` | unchanged: a review covering HEAD — an unreviewed exploration branch can be pushed, it is never "ready" | says so |
+| `routine` | the everyday change | as before | as before | as before |
+| `critical` | payment, authentication, credentials, personal data | a review covering HEAD **exactly** (0 lines since), and Claude Code's prompt asks you to confirm **every** push, reviewed or not — refused in bypass mode | also every success criterion has a [`verify`](#executable-criteria) that passed on HEAD's content (and the spec has at least one) | `/kaizen:doubt` on the plan and `/kaizen:security` first, until each has run on the branch |
+
+**No tier loosens a safety gate**: the secret scan, no-weakening, the frozen contract and the quality
+gate run the same at every tier. Only the review's ceiling and the person's confirmation move.
+
+**Changing the tier while building is changing the contract.** The tier is part of the spec's frozen
+contract: raised or lowered while frozen, stopped once, then your call in Claude Code's prompt (stating the
+default tier is no change). **Lowering it is also a weakening** (`risk_lowered`): at the commit, at the end
+of the turn, and in `kaizen weakening scan` — a lower line, the line removed while the default is lower, or
+a lower one added to an existing spec.
+
+**Hints, never a silent reclassification.** [`risk.hints`](../reference/configuration.md#risk) are path
+patterns (authentication, passwords and secrets, cryptography and keys, payment, personal data). When the
+tier is not `critical` and the branch changes a matching file, `status` warns (`risk.hints` in its JSON)
+and the post-edit hook reminds Claude once per session and file: if the change handles one of these, the
+spec's author raises the tier (a contract change: you decide).
+
+**What was done, recorded.** The doubt skill (`/kaizen:doubt` → `doubt-driven-development`) and the
+security skill (`/kaizen:security` → `security-and-hardening`) or the `kaizen:security-auditor` persona are
+recorded per branch when they run (`practices.json`, by the PostToolUse hook that records the review) —
+what ran, never what Claude says it did. At `critical`, `status` puts the missing ones first in `next`.
+
+**Headless.** At `critical` nobody answers Claude Code's prompt in `claude -p`: the push is denied. That is
+the point — route the permission prompt to a person (`--permission-prompt-tool`), or the person pushes the
+reviewed branch ([headless guide](../guides/headless.md)).
+
+## Executable criteria
+
+A success criterion that a command can check carries that command, on its own line right under it,
+indented, not a list item:
+
+```markdown
+## Success Criteria
+- A refund restores the stock
+  verify: `npm test -- refund.test.js`
+- The receipt reads well on a phone
+```
+
+The same under a task's `**Acceptance criteria:**` (`- [ ] …` then `  verify: \`…\``). The command sits
+between single backticks (so it cannot hold one). agent-skills reads the line as the criterion's
+continuation; Kaizen's reader takes it out of the criterion's text.
+
+- **`node $K criteria [--json] [--run]`** lists the spec in effect's success criteria and the acceptance
+  criteria of `tasks/todo.md`, each with an id (`c` + 8 hex digits of its text's SHA-1: stable when
+  criteria move), its `verify` and its status: `no_verify`, `not_run`, `pass`, `fail`. `--run` runs every
+  `verify` from the repository root, one after the other, each within `gate.timeout_seconds` (its process
+  tree killed beyond), and records the results with the content they ran on (`criteria.json`, the branch's
+  state, protected like the reviews). Exit 1 when one failed.
+- **[`kaizen evidence`](../reference/cli.md#evidence---json---base-ref)** reports the spec's criteria from
+  the last recorded run — `not_run` when the `verify` changed since or the content is not HEAD's (any line
+  changed, as for the review). It never runs a command itself. At `critical`, `ready` needs every one in
+  `pass`.
+- **The frozen contract covers the command**: removing or changing a `verify` line while building is a
+  contract change; adding one is free (it raises the bar).
+- **When the spec or the plan is written**, the post-edit hook lists the criteria without `verify` in
+  Claude's context, once per version of the file — "required for evidence.ready" at `critical`.
+
+No hook runs a criterion: running commands written in the repository is a decision (`--run`), made with
+the same trust as running its test suite.
 
 ## The model hooks
 

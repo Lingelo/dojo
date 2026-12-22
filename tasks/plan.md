@@ -1,60 +1,66 @@
-# Implementation Plan: Kaizen 1.5.0 — driven by a software factory
+# Implementation Plan: Kaizen 1.6.0 — risk tiers and executable criteria
 
-Source spec: SPEC-kaizen-factory.md
+Source spec: SPEC-risk-and-criteria.md
+
+> Step 1's plan (SPEC-kaizen-factory.md, Tasks 1–5 of tasks/todo.md) is in this file's git history; its
+> tasks stay in tasks/todo.md, done. This plan adds Tasks 6–12.
 
 ## Overview
 
-One resolver for the state folders in `lib.mjs` (three scopes, migration, atomic writes), every reader
-and writer routed through it, the review gate's protection extended to the new folders, then
-`kaizen evidence` built on recorded facts (review model, last quality-gate result per branch, friction
-per branch), `status --json` pinned, and the headless guide with the documentation. Test first at each
-step.
+One resolver in `agentskills.mjs` gives the spec in effect, its tier and its criteria (with their `verify`);
+every consumer reads it — the push gate, the frozen contract, no-weakening, `status`, `evidence`, `criteria`,
+the post-edit hook, `metrics`. The runs of `kaizen criteria --run` and the practices seen by the review hook
+are recorded facts in the branch scope, protected like the reviews. Test first at each step.
 
 ## Architecture Decisions
 
-- `stateFile(root, name)` in `lib.mjs` is the only way to a state path: the scope comes from the file
-  name (a table), so callers keep `readState(root, 'reviews.json')` unchanged.
-- Folders resolved once per process and root (`git rev-parse --git-dir --git-common-dir`): the hooks run
-  on every tool call.
-- Migration runs inside the resolver, claim by `rename` to a unique name, so the concurrent Stop hooks
-  never move a file twice.
-- `evidence` is a pure assembly in `scripts/evidence.mjs` over existing readers (`readAgentSkills`,
-  `contractOf`, `readLedger`/`itemCosts`, `findWeakening`) — no new heuristic.
-- Learnings: `docs/learnings/logic-errors/skill-allowed-tools-body-mismatch.md` — applies if a skill's
-  body starts calling `evidence` (the setup skill's `status` call is unchanged: no skill body changes in
-  this plan, so no `allowed-tools` change).
+- `specInEffect` moves from `evidence.mjs` to `agentskills.mjs`; `riskOf(root, config)` returns
+  `{ tier, declared, spec, invalid }`; `readRisk(text)` reads one file's header (shared with the contract and
+  no-weakening, which read a file's text, not the repository).
+- The criteria reader stays `contract.mjs` `contractOf` (the frozen contract's reading, the one `evidence`
+  already counts): it now returns `checks: [{ text, verify }]` beside `items`, and `risk` for a spec.
+- `criteria.mjs` (new): ids, statuses from `criteria.json`, the run (`lib.mjs` `runBounded`).
+- The push decision stays in `review-state.mjs` `decidePush`: the tier sets the ceiling and `confirm`; the
+  hook (`review-gate.mjs`) only turns `confirm` into Claude Code's prompt.
+- `criteria.json`, `practices.json` join `STATE_SCOPES` (branch) and `TAMPER` (list entries: `shell.mjs`
+  stays frozen).
+- Learnings: `docs/learnings/logic-errors/skill-allowed-tools-body-mismatch.md` — no skill body changes
+  here (`criteria` is called by nobody's skill), so no `allowed-tools` change; checked again in Task 12.
 
 ## Task List
 
-### Phase 1: State
-- [x] Task 1: state resolver, scopes, migration, atomic writes (lib.mjs) and every caller
-- [x] Task 2: protection of the new folders (review gate) and `state.dir` as a loosening
+### Phase 1: The tier
+- [x] Task 6: resolver, configuration, friction carries the tier, `evidence.risk`
+- [x] Task 7: push gate by tier, practices recorded, state protection
+- [x] Task 8: the tier in the frozen contract, `risk_lowered`, configuration loosening
 
-### Checkpoint: State
-- [x] Full suite green; worktree created then removed keeps friction and cost
+### Checkpoint: Tier
+- [x] `node --test plugins/kaizen/tests/risk.test.mjs` and the full suite green
 
-### Phase 2: Evidence
-- [x] Task 3: recorded facts — review model, quality.json per branch, friction branch
-- [x] Task 4: `kaizen evidence` (JSON contract, text, exit codes) and `status --json` schema/state
+### Phase 2: Executable criteria
+- [x] Task 9: `verify:` in the contract reader, `kaizen criteria`, `criteria.json`, `evidence.criteria`
+- [x] Task 10: `status` (tier, hints, practices) and the post-edit reminders
 
-### Checkpoint: Evidence
-- [x] Contract tests green (`contracts.test.mjs`), key set pinned
+### Checkpoint: Criteria
+- [x] `node --test plugins/kaizen/tests/criteria.test.mjs` and the full suite green
 
-### Phase 3: Docs and release
-- [x] Task 5: headless guide, factory.md, every reference page, READMEs, CHANGELOG, 1.5.0, CLAUDE.md
+### Phase 3: Measure and release
+- [x] Task 11: `metrics.by_risk`
+- [x] Task 12: documentation, 1.6.0, CLAUDE.md
 
 ### Checkpoint: Complete
-- [ ] All success criteria of SPEC-kaizen-factory.md met; review recorded; pushed by Claude
+- [ ] Every success criterion of SPEC-risk-and-criteria.md passes (`node $K criteria --run` after the push)
+- [ ] Review recorded (code-reviewer persona); pushed by Claude; PR to feat/kaizen-in-a-factory
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |------|--------|------------|
-| Tamper protection silently misses the new folder | High | Tests duplicated for the new location before the move |
-| The installed 1.4.1 hooks of this session still use `.kaizen/state/` | Med | Never run the new CLI in this worktree before the push; `evidence` after |
-| Windows: rename over an open file (EPERM) | Med | Atomic write falls back to a direct write |
-| macOS `/var` vs `/private/var` in worktree paths | Low | Compare real paths in tests |
-| Weakening gate on test refactors | Low | Paths replaced, never assertions removed |
+| The live 1.4.1 hooks keep their state in `.kaizen/state/`; the worktree's CLI migrates it away | High | Never run the worktree's CLI in the worktree before the push; tests use temp repos |
+| Critical push denied in headless runs (nobody answers the prompt) | Med | Documented in the headless guide: route the prompt to a person or the person pushes |
+| `verify:` line read as a criterion by an older reader | Med | Indented non-bullet line: the 1.5 reader folds it into the item; tests cover both |
+| Weakening gate on edited test expectations (`risk: null` → tier) | Low | Assertions replaced, never removed |
+| `metrics` slower (one more git read per change) | Low | One `git cat-file --batch` for every change |
 
 ## Open Questions
 
