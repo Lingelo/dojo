@@ -27,6 +27,8 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 | Compare Kaizen with other AI SDLCs | [Positioning](positioning.md) |
 | Run agents unattended, with hidden scenarios and a separate evaluator | [Kaizen inside a software factory](concepts/factory.md) |
 | Drive Kaizen from a script (`claude -p`), and know whether a branch is ready | [Headless](guides/headless.md) |
+| Make the stops hold whatever the agent does: branch protection, CI checks, code owners | [The stops at the forge](guides/forge.md) |
+| Know whether the reviewer still catches real bugs after a model change | [The reviewer, measured](concepts/metrics.md#the-reviewer-measured-evals-reviewer) |
 
 ## Guides
 
@@ -36,14 +38,19 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 - [watch](guides/watch.md) — drive a pull request to "looks ready"
 - [headless](guides/headless.md) — drive the whole flow from an orchestrator (`claude -p`), check
   `kaizen evidence` before the PR
+- [forge](guides/forge.md) — branch protection, required review, `weakening scan` in GitHub Actions and
+  GitLab CI, the evidence as a check, code owners for critical work
 
 ## How it works
 
 - [Features](features.md) — everything Kaizen adds, when it runs, how to turn it off
 - [Kaizen around agent-skills](concepts/the-loop.md) — who does what, the commands, the loop, models per phase
-- [Gates and hooks](concepts/gates.md) — quality gate, review before push, secrets, model hooks, doctor
-- [Learnings](concepts/learnings.md) — the format, the durability test, how they come back
-- [Metrics](concepts/metrics.md) — every number and how it is computed
+- [Gates and hooks](concepts/gates.md) — quality gate, review before push, secrets, model hooks, doctor,
+  the freeze policy
+- [Learnings](concepts/learnings.md) — the format, the durability test, how they come back, the
+  candidates from the friction and the inbox
+- [Metrics](concepts/metrics.md) — every number and how it is computed, the cost per merged change,
+  waiting times, the reviewer measured
 - [Kaizen inside a software factory](concepts/factory.md) — unattended agents, one lead, hidden scenarios,
   a separate evaluator: where Kaizen stops and what goes around it
 

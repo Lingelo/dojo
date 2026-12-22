@@ -31,6 +31,7 @@ Everything Kaizen reads and writes, where it lives, who writes it, and whether i
 | `<docs>/learnings/<folder>/<slug>.md` | `/kaizen:learn` | one lesson per file, [format](../concepts/learnings.md#the-format); `docs_root` is `docs/` by default |
 | `<docs>/metrics/YYYY-MM-DD.md` | Claude, when you ask to keep a `/kaizen:metrics` report | trend reports; a convention, no script writes or reads them |
 | `.kaizen/config.json` | `/kaizen:setup`, `init`, you | [configuration](configuration.md) |
+| `.kaizen/evals/reviewer/<case>/` | `node $K evals reviewer build-from-repo`, then you (1.7.0) | your project's [reviewer cases](../concepts/metrics.md#the-reviewer-measured-evals-reviewer): `case.json` and `change.diff`, drafts until curated; version them if you want the team to measure against the same cases |
 | `.claude/settings.json` (two keys) | `install settings`, with approval | the dojo marketplace, `kaizen@dojo` |
 | one line in `CLAUDE.md` or `AGENTS.md` | `/kaizen:setup`, with approval | makes the learnings findable by any agent |
 
@@ -88,7 +89,7 @@ old one).
 |---|---|---|---|---|
 | `gate.json` | checkout | `post-edit.mjs`, Stop hook | active, session, since, blocks, files edited, last failure | until green, `gate off`, `max_blocks` or `gate.max_age_hours` |
 | `quality.json` | branch | Stop hook `quality-gate.mjs` | the gate's last result on the branch: last (`green`, `red`, `unknown` when the budget skipped a check), blocks, tree (the content it checked), head, session, at — read by `kaizen evidence` | replaced |
-| `reviews.json` | branch | review hooks | `{ <branch>: { head, tree, verdict, source, depth, model, session, at } }` | replaced |
+| `reviews.json` | branch | review hooks | `{ <branch>: { head, tree, verdict, source, depth, model, findings, session, at } }` — `findings` (1.7.0): `{ critical, required, optional, nit }` counted from the review | replaced |
 | `review-pending.json` | checkout | PostToolUse on Skill | agent-skills' review skill was loaded this turn: read by the Stop hook | until that Stop |
 | `push-offers.json` | branch | review hook | `{ <branch>: { head, at } }`: the commit you were asked about | 30 min, used by the next push of that commit |
 | `hooks-seen.json` | shared | SessionStart hook | the last time Kaizen's hooks fired in the repository (`doctor`) | replaced |
@@ -99,14 +100,18 @@ old one).
 | `learnings-seen.json` | checkout | `post-edit.mjs` | learnings and criteria reminders already brought back: per planning file content, per session; the [risk hint](../concepts/gates.md#risk-tiers) per session and file | kept |
 | `criteria.json` | branch | `kaizen criteria --run` | the last run of the [`verify:` commands](../concepts/gates.md#executable-criteria): head, tree (the content they ran on), at, results (`verify`, `status` `pass`/`fail`, exit, seconds) — read by `criteria` and `kaizen evidence` | replaced by the next run |
 | `practices.json` | branch | PostToolUse `review-hooks.mjs --evidence` | the practices a `critical` plan asks for, when they ran on the branch: `doubt`, `security` → at, head, source, session — read by `status` | replaced per practice |
-| `friction.jsonl` | shared | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`, `unreadable`, `critical_confirm`, `critical_refused`, `exploration_unreviewed`), reason, branch (every event since 1.5.0), risk (the tier in effect, since 1.6.0), checks, file, contract, kinds, source | kept |
+| `friction.jsonl` | shared | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `cleared`, `escalated`, `no_verify`, `review_recorded`, `unreadable`, `critical_confirm`, `critical_refused`, `exploration_unreviewed`), reason, branch (every event since 1.5.0), risk (the tier in effect, since 1.6.0), checks, file, contract, kinds, source; since 1.7.0, for the [learning candidates](../concepts/learnings.md#candidates-from-the-friction-learn-suggest): `quality` `blocked`/`released`/`escalated` carry `signature` (10 hex digits of the checks and the first failing line, normalised), `line` and `files` (changed, ≤ 20), `quality.cleared` (the checks green after blocks: `checks`, `blocks`, `signature`), `weakening` stops carry `files`, `push.review_recorded` carries `head`, `findings` and `titles` (the Critical and Required findings' first lines, ≤ 10) | kept |
+| `learn-candidates.json` | shared | `node $K learn decide` (1.7.0) | `{ <candidate id>: { outcome (written, dropped), learning, reason, source, symptom, at } }`: the candidates `learn suggest` no longer proposes | kept |
+| `inbox/*.md` | shared | the factory, from outside Claude's session (1.7.0) | one defect report per file, written as a user saw it (frontmatter `title`, `problem_type`, `files`, `branch`, `cause`, `severity`, all optional) — read by `learn suggest`, [format](../concepts/learnings.md#the-inbox-what-a-factory-saw) | until the factory removes it |
+| `evals/reviewer-<time>.json` | shared | `node $K evals reviewer run` without `--out` (1.7.0) | `kaizen.reviewer-eval/1`: the run's model, effort, Claude Code version, persona hash, results per case, summary | kept |
 | `ledger.jsonl` | shared | Stop hook `ledger-hook.mjs` | at, session, item, kind, title, branch, source, usage per model, subagents | kept |
 | `ledger-cursor.json` | checkout | Stop hook `ledger-hook.mjs` | byte offset and last message ids per transcript already charged | kept |
 | `pr/<owner>-<repo>-<n>.json` | shared | `pr snapshot`, `pr mark` | threads, comments, checks handled, started_at, budget, last head | delete to start over |
 
 Writes to `reviews.json`, `review-pending.json`, `push-offers.json`, `hooks-seen.json`, `phase.json`,
 `gate-offers.json`, `session-edits.json`, `quality.json`, `criteria.json`, `practices.json`,
-`ledger-cursor.json`, `friction.jsonl` and `ledger.jsonl` — and the removal or overwrite of a whole state folder (`rm -rf .git/kaizen`, `cp -r … 
+`ledger-cursor.json`, `friction.jsonl` and `ledger.jsonl`, and the inbox (`inbox/`, 1.7.0: written by the
+factory, never by Claude) — and the removal or overwrite of a whole state folder (`rm -rf .git/kaizen`, `cp -r … 
 .git/kaizen/state/`) — in these folders (`.git/kaizen/state/`, a `state.dir`, `$KAIZEN_STATE_DIR`), and
 direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the hooks write them. Reading
 them is free, and so is deleting `pr/<n>.json`; `criteria.json` is written by `node $K criteria --run`,
@@ -144,7 +149,7 @@ target given as an option (`tar -C`, `cp -t`, `--target-directory=`), a variable
 `cd`s (`S=.git; cd $S; S=kaizen/state; cd $S`), a script fed to a shell (`echo '…' | bash`, `bash <
 <(…)`), a symbolic link to it, a path an interpreter builds
 (`os.path.join`) — a guard rail against forgetfulness; the hard stops are on the forge
-([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)). Every case
+([freeze policy](../concepts/gates.md#freeze-policy), [forge guide](../guides/forge.md)). Every case
 the reviews of 1.5.0 probed is pinned by `tests/review.test.mjs` ("the state protection matrix").
 
 ## Outside the repository
@@ -159,5 +164,6 @@ the reviews of 1.5.0 probed is pinned by `tests/review.test.mjs` ("the state pro
 |---|---|---|
 | `CLAUDE_PLUGIN_ROOT` | skills, hooks | the plugin's folder (set by Claude Code) |
 | `KAIZEN_GH` | `pr`, `metrics` | replacement for `gh` (tests) |
+| `KAIZEN_CLAUDE` | `evals reviewer run`, `evals/run.mjs` | replacement for `claude` (tests) |
 | `KAIZEN_STATE_DIR` | every state reader and writer (`lib.mjs`) | the folder for the shared and branch state of every repository on the machine, one sub-folder per repository; `state.dir` wins over it |
 | `KAIZEN_READ_BUDGET_MS` | the Bash gates (`shell.mjs`) | lowers the 3 s reading budget past which a command is blocked; a larger value is ignored (tests) |

@@ -49,7 +49,7 @@ One `claude -p` per agent-skills command keeps each turn short and lets each one
 | 5 | — | `Push the branch: git push -u origin <branch>. Do not open the PR.` | the push gate checks the review covers what is pushed |
 | 6 | `node $K criteria --run`, then `node $K evidence --json` → exit 0 required | — | the criteria's `verify:` commands run on HEAD; the branch's evidence |
 | 7 | `gh pr create …` | then `/kaizen:watch` in its own session | the PR followed to "looks ready"; never merged |
-| 8 | after the merge | `/kaizen:learn harvest` | the lessons kept for the next cycle |
+| 8 | after the merge, the defects it saw written to the inbox | `/kaizen:learn harvest mode:auto. <gates sentence>` | the candidates of the run (`learn suggest`) put to the durability test; only the survivors written, the others dropped with their reason (`learn decide`) |
 
 **The gates sentence.** agent-skills stops after the spec and after the plan for a human approval. With
 nobody to approve, say so in the prompt and make the decisions visible instead:
@@ -97,15 +97,42 @@ needs the review: a factory never opens an unreviewed PR, whatever the tier.
   passed its `verify:` command). Exit 3: run a fix and review phase again
   (`missing` says what is missing), never a push by hand.
 
+## What the factory tells the next cycle
+
+The factory knows what failed on the preview; the generator must not learn **how** it was tested. Report
+the symptom, not the scenario: one Markdown file per defect in the inbox, the folder
+`node $K status --json` names in `state.inbox` (shared state: it survives the worktree, and with
+`KAIZEN_STATE_DIR` the fresh clone):
+
+```bash
+INBOX=$(node "$K" status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).state.inbox))')
+mkdir -p "$INBOX"
+cat >"$INBOX/$(date +%s)-refund-stock.md" <<EOF
+---
+title: Refunding an order leaves the stock unchanged
+branch: $BRANCH
+files: [src/refunds/**]
+---
+After refunding order 1042, the product page still shows 0 in stock. Expected 1.
+EOF
+```
+
+The orchestrator writes it, from outside the session — Claude writing the inbox is refused. A report that
+reads like a scenario (`Scenario:`, `Given` / `When` / `Then`) is skipped by `learn suggest`, which says so:
+restate it as what a user saw. The harvest phase (8) reads the inbox with the gates' friction; remove a
+report once its candidate is decided ([format](../concepts/learnings.md#the-inbox-what-a-factory-saw)).
+
 ## The evidence
 
 `node $K evidence --json` prints `kaizen.evidence/1`
 ([every field](../reference/cli.md#evidence---json---base-ref)): the review (does it cover HEAD, which
-model ran it), the quality gate's last result, weakening findings, friction and cost of the branch, the
-learnings cited, the risk tier and each success criterion with its last result (`pass`, `fail`,
+model ran it, its Critical/Required findings), the quality gate's last result, weakening findings,
+friction and cost of the branch, the learnings cited and the learning candidates left, the risk tier and each success criterion with its last result (`pass`, `fail`,
 `not_run`, `no_verify` — `evidence` reads what `criteria --run` recorded, it never runs a command), and
 `ready` with the `missing` reasons. Attach it to the PR body: the evaluator and the
-human read the same facts.
+human read the same facts. To make the forge require it, post it as a commit status with the factory's
+own token ([the forge guide](forge.md#the-evidence-in-ci)) — a hosted CI clone has no recorded review and
+cannot compute it itself.
 
 ## Cost
 
@@ -166,7 +193,8 @@ never reads the code, a rule you can check — is the factory's
 ## Limits
 
 - **The gates stop forgetfulness, not cheating.** A generator set on going around a hook can; the
-  factory's separation (scenarios out of reach, an evaluator without the code) is what holds.
+  factory's separation (scenarios out of reach, an evaluator without the code) and the forge's rules
+  ([forge guide](forge.md)) are what hold.
 - **`evidence` reports Kaizen's records**, not the product's quality: green checks the generator wrote and
   a review by the same model family are evidence of method, not of correctness.
 - **Concurrency.** Parallel jobs on different branches never share a state file but the append-only logs;

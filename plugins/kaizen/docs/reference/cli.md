@@ -33,8 +33,11 @@ medium` — and, for `/kaizen:build` with `models.build_fork`, `fork: "/kaizen:b
 `--json` is a **contract for orchestrators** (`"schema": "kaizen.status/1"`): `next[0].command` is the
 command to run next (`/kaizen:spec <what to build>`, `/kaizen:plan`, `/kaizen:build`, `/kaizen:review`,
 `/kaizen:ship`, `/kaizen:watch`, `make the checks green`, `/kaizen:setup`) and `next[].why` the reason in a
-sentence; `state: { shared, branch, worktree }` the [state folders](state-and-files.md#where-the-state-lives)
-in use. Other keys: `repo`, `branch`, `default_branch`, `ahead_of_base`, `uncommitted_files`,
+sentence; `state: { shared, branch, worktree, inbox }` the [state folders](state-and-files.md#where-the-state-lives)
+in use (`inbox`, 1.7.0: where a factory drops its [defect reports](../concepts/learnings.md#candidates-from-the-friction-learn-suggest));
+`learn: { candidates }` (1.7.0) the learning candidates not yet decided — when there are some and the
+checks are not red, `/kaizen:learn` comes after the cycle's command (before `/kaizen:spec` when the cycle
+is done). Other keys: `repo`, `branch`, `default_branch`, `ahead_of_base`, `uncommitted_files`,
 `initialized`, `agent_skills`, `learnings`, `gate`, `review`, and (1.6.0) `risk`: `{ tier, declared,
 invalid, spec, unreviewed_ceiling, hints, practices }` — the [risk tier](../concepts/gates.md#risk-tiers)
 in effect, the `Risk:` value as written when it is no tier, the spec it comes from, the lines a push may
@@ -162,12 +165,58 @@ JSON of path, title, type, module, date, `files` and `retire_when` when declared
 those with `retire_when` (what `/kaizen:learn prune` checks). `stats`: counts by `problem_type`,
 `component`, `module` — the corpus vocabulary to reuse.
 
+### `learn suggest [--json] [--since 90d]`
+
+The learning loop's input (1.7.0): **candidates**, never a learning written
+([where they come from](../concepts/learnings.md#candidates-from-the-friction-learn-suggest)). Read from
+`friction.jsonl` within the window and from the inbox: the quality gate blocked twice or more on the same
+failure (or escalated), Claude stopped by the frozen contract or by no-weakening, a review whose Critical or
+Required findings the next review no longer had, a defect report a factory dropped in the inbox. Read-only.
+`--json` prints `kaizen.learn-suggest/1`:
+
+```json
+{
+  "schema": "kaizen.learn-suggest/1", "since": "90d", "inbox": "<shared state>/inbox",
+  "candidates": [
+    { "id": "q1a2b3c4d", "source": "quality", "branch": "feat/SHOP-9-totals",
+      "symptom": "the quality gate blocked 3 time(s) on test: AssertionError: 0.30000000000000004 !== 0.3",
+      "cause": null,
+      "evidence": { "events": [{ "at": "<ISO>", "gate": "quality", "kind": "blocked" }], "commits": ["a1b2c3d fix: round totals"] },
+      "files": ["src/totals.js"], "problem_type": "test_failure", "resolved": true }
+  ],
+  "skipped": [{ "report": "inbox/checkout.md", "reason": "reads like a test scenario …" }],
+  "decided": 2
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | stable: `q` (quality), `c` (contract), `w` (weakening), `r` (review), `i` (inbox) + 8 hex digits |
+| `symptom`, `cause` | what was seen; the cause is always `supposed: …` (or `null`) — the durability test decides |
+| `evidence` | the events (at, gate, kind), the branch's commits since the first one (the fix lives there), for an inbox report its path and an excerpt |
+| `files` | the files involved: changed when the gate blocked, analysed by no-weakening, named by the reviewer, listed by the report |
+| `problem_type` | a [learning's type](../concepts/learnings.md#the-format), guessed |
+| `resolved` | `true` the checks turned green after the blocks (or the next review was cleaner), `false` the gate was released by its block limit, `null` unknown |
+| `confidence` | `low` when the events predate 1.7.0 and carry no failure signature (grouped by checks only) |
+
+A candidate decided with `learn decide` is not proposed again (`decided` counts them). An inbox report that
+reads like a test scenario (`Scenario:`, two of `Given`/`When`/`Then`) is `skipped`, not read: the factory's
+scenarios stay hidden from the agent that writes the code.
+
+### `learn decide <id…> --outcome written --learning <path>` · `--outcome dropped --reason "…"`
+
+What was done with candidates, recorded in `learn-candidates.json` (shared state): `written` needs the path of
+the learning written (it must exist), `dropped` the reason it failed the durability test. Run by
+[`/kaizen:learn`](../guides/learn.md) at the end of a harvest; an unknown id is an error (exit 2).
+
 ## Metrics and cost
 
 ### `metrics [--since 90d] [--no-github]`
 
 JSON with `window`, `changes`, `throughput`, `instability`, `by_risk` (1.6.0: the same numbers per
-[risk tier](../concepts/metrics.md#per-risk-tier-by_risk)), `batch_size`, `kaizen_loop`, `friction`,
+[risk tier](../concepts/metrics.md#per-risk-tier-by_risk)), `cost_per_change` and `waits` (1.7.0:
+[cost per merged change](../concepts/metrics.md#cost-per-merged-change-cost_per_change),
+[waiting times](../concepts/metrics.md#waiting-times-waits)), `batch_size`, `kaizen_loop`, `friction`,
 `work_items`. Every computation: [Metrics](../concepts/metrics.md).
 
 ### `cost [<item> | current] [--since 90d] [--json]`
@@ -177,6 +226,23 @@ What each feature or fix cost, end to end, from the ledger the Stop hook keeps
 their kind, tokens and sessions, then the median per kind; `cost <item>` details one (`priced_share`:
 tokens with a known model); `cost current` says what the turns are charged to right now. `--json`:
 `{ items, summary }`.
+
+## Evaluating the reviewer
+
+### `evals reviewer list | run | compare | build-from-repo`
+
+Measures `kaizen:code-reviewer` on cases whose answer is known (1.7.0,
+[how and when](../concepts/metrics.md#the-reviewer-measured-evals-reviewer)). **`run` makes real model calls**
+(`claude -p`, billed): never in CI.
+
+| Action | Does |
+|---|---|
+| `list [--cases <dir>] [--json]` | the cases and whether each is well-formed (exit 1 when one is not) — free |
+| `run [--cases <dir>] [--only a,b] [--model m] [--effort e] [--repeat n] [--judge <model>] [--repo <path>] [--out <file>] [--json]` | runs the persona on each case's diff (read-only tools: Read, Grep, Glob), scores each review, prints recall, noise and cost; the results (`kaizen.reviewer-eval/1`) go to `--out`, else `<shared state>/evals/reviewer-<time>.json`. `--repo`: the persona reads that repository at the case's base commit with the diff applied (a temporary worktree) instead of the diff alone — a case without `source.base` (comments stripped, the shipped ones) stays diff-only; `--judge`: a second model also says whether the bug was found (reported beside the deterministic score, never instead) |
+| `compare <before.json> <after.json> [--json]` | case by case: regressions (found → missed), improvements, noisier clean cases; exit 1 on a regression |
+| `build-from-repo [--since 365d] [--limit 20] [--clean 5] [--max-lines 300] [--strip-comments] [--out <dir>]` | drafts cases from this repository's history: each `fix:`/`revert` commit reversed (its non-test, non-doc files: the diff that brings the bug back), each bug-track learning (the commit that cites it, else the one that added it, reversed the same way), and clean changes (not followed by a fix of their files within 7 days); written to `--out`, else `.kaizen/evals/reviewer/`, as drafts to curate; never overwrites a case. Git only, no model call |
+
+`KAIZEN_CLAUDE` replaces the `claude` binary (tests).
 
 ## Evidence for a factory
 
@@ -201,12 +267,12 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
     { "id": "c23ae0b56", "text": "Totals are exact to the cent", "verify": "npm test -- totals", "status": "pass" },
     { "id": "c9b065ec0", "text": "A refund restores the stock", "verify": "npm test -- refund", "status": "pass" }
   ],
-  "review": { "recorded": true, "head_reviewed": true, "sha": "<sha>", "at": "<ISO>", "model": "opus", "findings": null },
+  "review": { "recorded": true, "head_reviewed": true, "sha": "<sha>", "at": "<ISO>", "model": "opus", "findings": 0 },
   "quality_gate": { "last": "green", "blocks": 1 },
   "weakening": { "findings": 0 },
   "friction": { "events": 2, "by_kind": { "push.asked": 1, "quality.blocked": 1 } },
   "cost": { "usd": 4.12, "tokens": 1830000, "by_model": { "opus": { "tokens": 1830000, "usd": 4.12 } } },
-  "learnings": { "cited": ["docs/learnings/logic-errors/rounding.md"], "candidates": null },
+  "learnings": { "cited": ["docs/learnings/logic-errors/rounding.md"], "candidates": 0 },
   "ready": true, "missing": []
 }
 ```
@@ -217,12 +283,12 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | `risk` | the [risk tier](../concepts/gates.md#risk-tiers) in effect (1.6.0): the spec in effect's `Risk:` line, else `risk.default` (`routine`) — also without a spec; `null` when the line holds no tier (`Risk: high`: the gates apply `critical`, and `ready` is false). `null` from Kaizen 1.5.0, which had no tiers |
 | `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: those with a `verify:` line |
 | `criteria` | the spec's success criteria (not the tasks'), in order: `id` (`c` + 8 hex digits of the text's SHA-1), `text`, `verify` (`null` without), `status` from the last [`criteria --run`](#criteria---json---run) — `pass` / `fail` when it ran on HEAD's content (any line changed since, as for the review: `not_run`), `not_run`, `no_verify`. `evidence` never runs a command |
-| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings`: `null` (not counted yet) |
+| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings` (1.7.0): the Critical and Required findings of that review, counted from its sections or `Critical:`/`Required:` lines (`None`, `Aucun`… count zero), `null` for a review recorded before 1.7.0 |
 | `quality_gate` | `red` while the gate is on with blocks; else its last result on the branch (`quality.json`) **if it ran on HEAD's content** (the tree it checked, committed or not, is HEAD's): `green`, `red` (blocked or released); `unknown` when it never ran, the budget skipped a check, or commits came after it; `blocks` of that episode |
 | `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
 | `friction` | the events logged on this branch, by `<gate>.<kind>` |
 | `cost` | the branch's work item in the ledger (`kaizen cost`); `usd` `null` in the deprecated relative units; all `null` on the default branch (unattributed) |
-| `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates`: `null` until harvesting is measured |
+| `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates` (1.7.0): the learning candidates of this branch not yet decided ([`learn suggest`](#learn-suggest---json---since-90d); an inbox report counts when it names the branch), `null` when they cannot be read |
 
 `ready` is true only when a review is recorded for the branch, covers HEAD, its verdict is not blocked (a
 Critical finding), the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at

@@ -48,7 +48,7 @@ measures. Test first at each step.
 
 ### Phase 3: Measure, forge, release
 - [x] Task 17: `metrics.cost_per_change` and `metrics.waits`
-- [ ] Task 18: freeze policy, forge guide, documentation, 1.7.0, CLAUDE.md
+- [x] Task 18: freeze policy, forge guide, documentation, 1.7.0, CLAUDE.md
 
 ### Checkpoint: Complete
 - [ ] Every success criterion of SPEC-learning-loop-and-forge.md passes (`node $K criteria --run` after the push)

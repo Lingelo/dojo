@@ -396,13 +396,13 @@ state-and-files, troubleshooting, headless guide, learn guide, metrics guide, RE
 CHANGELOG, 1.7.0, the site if a number changes.
 
 **Acceptance criteria:**
-- [ ] Every new command, field, state file and behaviour documented; forge guide indexed
+- [x] Every new command, field, state file and behaviour documented; forge guide indexed
   verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
-- [ ] Version 1.7.0 in the manifest, the marketplace and the CHANGELOG
+- [x] Version 1.7.0 in the manifest, the marketplace and the CHANGELOG
   verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 13–17
 

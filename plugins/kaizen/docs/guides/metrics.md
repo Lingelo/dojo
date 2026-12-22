@@ -27,7 +27,8 @@ Delivery (90d, approximated from main + GitHub)
   by risk: critical 9 changes, change failure 0 % · routine 88, 5 % · exploration 6 · unknown 0
 Learnings: 24, reuse 38 % (6 read by a plan, 4 applied in commits), 9 never cited
 Friction: 14 pushes stopped (12 no review), unblocked in 18 min median, 7 % pushed without a review
-Cost: feature median 2.1 M tokens (sonnet-weighted), most expensive SHOP-412
+Cost: feature median $4.10, most expensive SHOP-412 · per merged change: median $3.20, p90 $11 (82 % matched)
+Waits: PR → first review 5 h · review → merge 2 h · CI queue 1 min (GitHub)
 
 → p90 of 900 lines: split with /kaizen:plan into smaller tasks
 → 9 learnings never cited: /kaizen:learn prune
@@ -41,3 +42,10 @@ and changes no code.
 `node $K cost <item>` — a Jira key, `branch:<name>`, `plan:<topic>`, or `current` for the work item of
 this branch — gives its tokens and its cost per model family and per token type (in $ at API list prices), from the first turn on it
 (spec, plan) to the last (PR follow-up). The ledger is local to your machine.
+
+## What shipped, and where it waited
+
+`cost_per_change` puts a price on what reached the default branch (each merged change matched to its work
+item; the share it could not match is reported, never guessed), `waits` says where a change sat idle — PR
+to first human review, review to merge, CI queue. Both: [Metrics](../concepts/metrics.md#cost-per-merged-change-cost_per_change).
+A long *PR → first review* with a short *review → merge* points at reviewer availability, not at the code.
