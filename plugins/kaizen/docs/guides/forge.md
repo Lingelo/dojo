@@ -145,8 +145,9 @@ status API (`POST /projects/:id/statuses/:sha`), or simply refuse to open the me
 [headless guide](headless.md) does.
 
 **2. A runner that shares the factory's state.** A self-hosted runner on the factory's machine, with the
-same `KAIZEN_STATE_DIR` (one sub-folder per repository, named from its origin URL: stable across fresh
-clones). It must check out the **PR's head** on a branch of the **same name** — a pull request's merge
+same `KAIZEN_STATE_DIR` (one sub-folder per repository, named from its origin URL without the scheme,
+the user and `.git`: `git@github.com:o/r.git` and `https://github.com/o/r` share it, a different host
+name or letter case does not). It must check out the **PR's head** on a branch of the **same name** — a pull request's merge
 commit is another HEAD, and a detached HEAD has no branch state:
 
 ```yaml

@@ -294,6 +294,10 @@ test('the review gate refuses Claude’s writes to the inbox: the factory files 
     assert.equal(gate({ tool_name: 'Bash', tool_input: { command: `echo hi > "${join(inbox, 'mine.md')}"` } }).status, 2);
     assert.equal(gate({ tool_name: 'Bash', tool_input: { command: `rm -rf "${inbox}"` } }).status, 2);
     assert.equal(gate({ tool_name: 'Write', tool_input: { file_path: join(dir, 'docs', 'inbox', 'notes.md') } }).status, 0, 'a folder named inbox in the working tree is not the state');
+    // A project with its own inbox (a mail app): every edit there stays free, by any tool.
+    assert.equal(gate({ tool_name: 'Edit', tool_input: { file_path: join(dir, 'src', 'inbox', 'list.ts'), old_string: 'a', new_string: 'b' } }).status, 0);
+    assert.equal(gate({ tool_name: 'Bash', tool_input: { command: 'mkdir -p src/inbox && echo x > src/inbox/a.txt' } }).status, 0);
+    assert.equal(gate({ tool_name: 'Bash', tool_input: { command: 'rm -rf src/inbox && git mv old/inbox src/inbox' } }).status, 0);
     assert.equal(gate({ tool_name: 'Bash', tool_input: { command: 'node kaizen.mjs learn decide q1 --outcome dropped --reason "flaky"' } }).status, 0, 'the CLI records decisions');
   } finally {
     cleanup(dir);
