@@ -52,12 +52,12 @@ treats a change of `state.dir` as a loosening.
 branch (`quality.json`); friction events carry their branch.
 
 **Acceptance criteria:**
-- [ ] Persona review with a `model` parameter records it; skill review records the transcript's model; otherwise null
-- [ ] Green, blocked and released gates leave `quality.json` with `last` and `blocks`
-- [ ] Every friction event logged on a branch carries `branch`
+- [x] Persona review with a `model` parameter records it; skill review records the transcript's model; otherwise null
+- [x] Green, blocked and released gates leave `quality.json` with `last` and `blocks`
+- [x] Every friction event logged on a branch carries `branch`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/gate.test.mjs plugins/kaizen/tests/friction.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/gate.test.mjs plugins/kaizen/tests/friction.test.mjs`
 
 **Dependencies:** Task 1
 
@@ -72,13 +72,13 @@ branch (`quality.json`); friction events carry their branch.
 exits 0/3/2; `status --json` gains `schema` and `state`.
 
 **Acceptance criteria:**
-- [ ] Exact key set of `kaizen.evidence/1` pinned by a test
-- [ ] Exit 0 on a branch reviewed at HEAD; 3 with a commit after the review, without a review, or with a blocked verdict; `missing` says why
-- [ ] Unknown fields are null; cost, friction, weakening and cited learnings come from recorded facts
-- [ ] `status --json` has `schema: "kaizen.status/1"`, `state`, `next[].command`/`why`
+- [x] Exact key set of `kaizen.evidence/1` pinned by a test
+- [x] Exit 0 on a branch reviewed at HEAD; 3 with a commit after the review, without a review, or with a blocked verdict; `missing` says why
+- [x] Unknown fields are null; cost, friction, weakening and cited learnings come from recorded facts
+- [x] `status --json` has `schema: "kaizen.status/1"`, `state`, `next[].command`/`why`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/cli.test.mjs plugins/kaizen/tests/contracts.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/cli.test.mjs plugins/kaizen/tests/contracts.test.mjs`
 
 **Dependencies:** Tasks 1, 3
 

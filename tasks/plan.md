@@ -34,11 +34,11 @@ step.
 - [x] Full suite green; worktree created then removed keeps friction and cost
 
 ### Phase 2: Evidence
-- [ ] Task 3: recorded facts — review model, quality.json per branch, friction branch
-- [ ] Task 4: `kaizen evidence` (JSON contract, text, exit codes) and `status --json` schema/state
+- [x] Task 3: recorded facts — review model, quality.json per branch, friction branch
+- [x] Task 4: `kaizen evidence` (JSON contract, text, exit codes) and `status --json` schema/state
 
 ### Checkpoint: Evidence
-- [ ] Contract tests green (`contracts.test.mjs`), key set pinned
+- [x] Contract tests green (`contracts.test.mjs`), key set pinned
 
 ### Phase 3: Docs and release
 - [ ] Task 5: headless guide, factory.md, every reference page, READMEs, CHANGELOG, 1.5.0, CLAUDE.md

@@ -22,6 +22,7 @@
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
+//   node kaizen.mjs evidence [--json] [--base <ref>]   what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 //   node kaizen.mjs pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …   PR follow-up (pr.mjs)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
@@ -31,6 +32,7 @@ import { isSpecFile, readAgentSkills } from './agentskills.mjs';
 import { computeMetrics, parseSince, workItems } from './metrics.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
+import { evidence, formatEvidence } from './evidence.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
@@ -224,7 +226,11 @@ function repoStatus(root) {
     if (launch) n.launch = launch;
     if (launch && n.command === '/kaizen:build' && config.models.build_fork === true) n.fork = '/kaizen:build-fork';
   }
+  const dirs = stateDirs(root);
   return {
+    // A contract for orchestrators (docs/reference/cli.md): next[0].command is the command to run, next[].why
+    // the reason; `state` the folders in use.
+    schema: 'kaizen.status/1',
     repo: basename(root),
     branch,
     default_branch: def,
@@ -235,6 +241,7 @@ function repoStatus(root) {
     learnings,
     gate: { active: Boolean(gate?.active), blocks: gate?.blocks || 0, since: gate?.since || null },
     review: review ? { verdict: review.review?.verdict || null, depth: review.review?.depth || null, push_allowed: review.push.allowed, reason: review.push.reason } : null,
+    state: { shared: dirs.shared, branch: dirs.branch, worktree: dirs.worktree },
     next,
   };
 }
@@ -389,6 +396,13 @@ try {
       }
       for (const [kind, v] of Object.entries(workItems(root, from, config)?.by_kind || {})) out(`  · ${kind}: median ${v.cost_median} over ${v.items} item(s)`);
       break;
+    }
+    case 'evidence': {
+      // What a factory checks before it accepts the PR: kaizen.evidence/1. Exit 0 ready, 3 not ready.
+      const root = requireRepo();
+      const e = evidence(root, { base: typeof flags.base === 'string' ? flags.base : null });
+      out(flags.json ? e : formatEvidence(e));
+      process.exit(e.ready ? 0 : 3);
     }
     case 'metrics': {
       const root = requireRepo();

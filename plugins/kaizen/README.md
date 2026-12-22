@@ -29,6 +29,10 @@ workflow under the `/kaizen:` prefix.
   is written, or when a file they are about is edited.
 - **Kaizen follows the PR and measures.** `/kaizen:watch` drives the PR to "looks ready" (it never
   merges); `/kaizen:metrics` and `kaizen cost` say whether things improve, and at what cost.
+- **Kaizen can be driven by a factory.** `claude -p` phase by phase, the state kept under git so a
+  disposable worktree keeps its measure, and `kaizen evidence` — one stable JSON saying whether the
+  branch is ready by Kaizen's standards — for the factory to check before it accepts the PR
+  ([headless guide](docs/guides/headless.md)).
 
 DORA 2025 (confirmed by its 2026 ROI report) shows that AI **amplifies**: it raises throughput, but also
 instability, except for teams with clear principles, **small batches** and real feedback.
@@ -53,7 +57,7 @@ in your language**, and the learnings and PR replies it writes follow `language`
 
 - **[Getting started](docs/getting-started.md)** — install, then a first feature from spec to merge
 - **[Features](docs/features.md)** — everything Kaizen adds, when it runs, how to turn it on or off
-- **[Guides](docs/README.md#guides)** — [setup](docs/guides/setup.md), [learn](docs/guides/learn.md), [metrics](docs/guides/metrics.md), [watch](docs/guides/watch.md)
+- **[Guides](docs/README.md#guides)** — [setup](docs/guides/setup.md), [learn](docs/guides/learn.md), [metrics](docs/guides/metrics.md), [watch](docs/guides/watch.md), [headless: driven by a factory](docs/guides/headless.md)
 - **[How it works](docs/README.md#how-it-works)** — [Kaizen around agent-skills](docs/concepts/the-loop.md), [gates and hooks](docs/concepts/gates.md), [learnings](docs/concepts/learnings.md), [metrics](docs/concepts/metrics.md), [inside a software factory](docs/concepts/factory.md)
 - **Reference** — [CLI](docs/reference/cli.md) · [configuration](docs/reference/configuration.md) · [state and files](docs/reference/state-and-files.md) (where every file lives)
 - [Troubleshooting](docs/troubleshooting.md) · [Positioning](docs/positioning.md) · [Changelog](CHANGELOG.md)
@@ -155,7 +159,8 @@ stated: [The agent does not grade its own work](docs/concepts/gates.md#the-agent
 
 ```
 .kaizen/config.json        configuration (config.local.json = personal override, ignored by git)
-.kaizen/state/             local state: gate, reviews, PR tracking, ledger, friction — ignored by git
+.git/kaizen/state/         local state (reviews, ledger, friction, PR tracking: shared by every worktree;
+                           session state under .git/worktrees/<name>/) — never versioned, state.dir moves it
 docs/learnings/            learnings, one per file (validated frontmatter)
 SPEC.md, SPEC-<change>.md, spec/, tasks/, CONSTRAINTS.md   agent-skills' files, read by Kaizen
 ```
@@ -197,10 +202,12 @@ node $K contract status | open | close         # the frozen contract; open/close
 node $K learnings search <words…> | validate | list [--retire] | stats
 node $K metrics [--since 90d] [--no-github]
 node $K cost [item | current] [--since 90d]    # what each feature or fix cost
+node $K evidence [--json] [--base <ref>]       # what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 node $K pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …
 ```
 
-Exit codes: 0 = OK, 1 = red check (verify, secrets scan, weakening scan, review check…), 2 = usage error. Every
+Exit codes: 0 = OK, 1 = red check (verify, secrets scan, weakening scan, review check…), 2 = usage error,
+3 = `evidence` not ready. Every
 command: [CLI reference](docs/reference/cli.md).
 
 ### Hooks
@@ -229,6 +236,7 @@ command: [CLI reference](docs/reference/cli.md).
 | `CLAUDE_PLUGIN_ROOT` | the plugin's folder, set by Claude Code |
 | `CLAUDE_CONFIG_DIR` | where `doctor` looks for your user settings (default `~/.claude`) |
 | `KAIZEN_GH` | binary to use instead of `gh` (tests) |
+| `KAIZEN_STATE_DIR` | a machine-wide folder for the shared and per-branch state, one sub-folder per repository (factories with disposable clones) |
 | `KAIZEN_READ_BUDGET_MS` | lowers the Bash gates' 3 s reading budget, never raises it (tests) |
 
 ## Quality of the plugin itself

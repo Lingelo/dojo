@@ -39,6 +39,26 @@ test('code edited and checks red: blocks (exit 2) up to max_blocks, then lets th
   cleanup(dir);
 });
 
+test('the gate’s last result on the branch outlives gate.json (quality.json, read by kaizen evidence)', () => {
+  const red = repoWithTest(1);
+  const quality = (dir) => JSON.parse(readFileSync(statePath(dir, 'quality.json'), 'utf8'));
+  edit(red, 'app.js');
+  stop(red);
+  assert.deepEqual([quality(red).last, quality(red).blocks], ['red', 1]);
+  stop(red);
+  stop(red);
+  assert.equal(gate(red), null, 'released');
+  assert.deepEqual([quality(red).last, quality(red).blocks], ['red', 2], 'released after max_blocks: still red');
+  cleanup(red);
+  const green = repoWithTest(0);
+  edit(green, 'app.js');
+  stop(green);
+  assert.equal(gate(green), null);
+  assert.equal(quality(green).last, 'green');
+  assert.match(quality(green).head, /^[0-9a-f]{40}$/);
+  cleanup(green);
+});
+
 test('models.enabled: from block escalate_after on, the report asks for an Opus subagent; the first escalation is logged', () => {
   const dir = repoWithTest(1, { gate: { max_blocks: 3 }, models: { enabled: true, escalate_after: 2 } });
   const friction = () => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));

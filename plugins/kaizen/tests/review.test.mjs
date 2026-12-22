@@ -428,6 +428,20 @@ test('the review skill (/kaizen:review) leaves a mark; the Stop hook reads the v
   cleanup(dir);
 });
 
+test('the review records the model the hook saw run it, or null', () => {
+  const dir = featureRepo();
+  personaReview(dir);
+  assert.equal(reviews(dir)['feat/x'].model, null, 'no model given: unknown, never guessed from the persona’s definition');
+  hook('evidence', dir, { tool_name: 'Agent', tool_input: { subagent_type: 'kaizen:code-reviewer', model: 'opus' }, tool_response: '**Verdict:** APPROVE' });
+  assert.equal(reviews(dir)['feat/x'].model, 'opus', 'the Agent tool’s model parameter');
+  hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'kaizen:code-review-and-quality' } });
+  const f = join(dir, '.transcript.jsonl');
+  writeFiles(dir, { '.transcript.jsonl': `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: '**Verdict:** APPROVE' }] } })}\n` });
+  hook('stop', dir, { transcript_path: f });
+  assert.equal(reviews(dir)['feat/x'].model, 'claude-sonnet-5-5', 'the skill ran in the session: its last answer’s model');
+  cleanup(dir);
+});
+
 test('review hooks inactive outside a Kaizen repo and for other tools', () => {
   const plain = tempRepo({ 'a.txt': '1' });
   personaReview(plain);
