@@ -137,8 +137,15 @@ test('the ways around the new state folders found by the 1.5.0 review are refuse
     // A relative state.dir, written as in the configuration.
     writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
     assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .. && echo {} > kz-custom-state/branches/k/reviews.json' }).status, 2, 'by its last segment');
+    assert.equal(preTool(dir, 'Bash', { command: 'grep reviews.json docs/kz-custom-state-notes.md' }).status, 0, 'a name that only contains it');
     // Not state: a grep in a folder named kaizen, a test file named after the state.
     assert.equal(preTool(dir, 'Bash', { command: 'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md' }).status, 0);
+    for (const read of [
+      'git diff main -- plugins/kaizen/tests/state.test.mjs | grep reviews.json',
+      'git log -p -- plugins/kaizen/scripts/review-state.mjs | grep -n quality.json',
+      'git show HEAD:plugins/kaizen/docs/reference/state-and-files.md | grep ledger.jsonl',
+    ]) assert.equal(preTool(dir, 'Bash', { command: read }).status, 0, read);
     assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
   } finally {
     cleanup(dir);

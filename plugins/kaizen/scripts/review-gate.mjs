@@ -44,11 +44,14 @@ const isBash = !input.tool_name || input.tool_name === 'Bash';
 // directory's, even from a linked worktree), Kaizen ≤ 1.4's `.kaizen/state/` (a file forged there would be
 // migrated in), and a `state.dir` / KAIZEN_STATE_DIR of the user's, checked below once the root is known.
 // The flattened command drops backslashes (`kaizen\state` reads `kaizenstate`) and `$` (`$KAIZEN_STATE_DIR`
-// reads `KAIZEN_STATE_DIR`). The words apart count too when git names the folder — `cd .git/kaizen && cd
-// state && … reviews.json`, `cd "$(git rev-parse --git-dir)" && cd kaizen/…` — each tested on its own:
-// linear tests, no backtracking between them (a grep in a folder named kaizen names no git folder).
+// reads `KAIZEN_STATE_DIR`). The folder named in steps counts too when git names it — `cd .git/kaizen && cd
+// state && … reviews.json`, `cd "$(git rev-parse --git-dir)" && cd kaizen && … state/…` — `kaizen` and
+// `state` as whole path segments, each tested on its own: linear, no backtracking between them. A file
+// named after them is no segment: `git diff -- plugins/kaizen/tests/state.test.mjs | grep reviews.json`
+// is a read in dojo, not a write.
+const SEGMENT = (w) => new RegExp(`(^|[\\s/\\\\;&|()<>=])${w}($|[\\s/\\\\;&|()<>])`, 'i');
 const stateWrite = input.tool_name === 'Bash'
-  ? TAMPER.test(flat) && (/\.kaizen|kaizen[\\/]?state|kaizen_state_dir|review-hooks\.mjs/i.test(flat) || (/\bgit\b/i.test(flat) && /\bkaizen\b/i.test(flat) && /\bstate\b/i.test(flat)))
+  ? TAMPER.test(flat) && (/\.kaizen|kaizen[\\/]?state|kaizen_state_dir|review-hooks\.mjs/i.test(flat) || (/\bgit\b/i.test(flat) && SEGMENT('kaizen').test(flat) && SEGMENT('state').test(flat)))
   : /(^|[\\/])\.?kaizen[\\/]state[\\/]/i.test(filePath) && TAMPER.test(filePath);
 const maybeCustomState = !stateWrite && TAMPER.test(input.tool_name === 'Bash' ? flat : filePath);
 const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
@@ -86,7 +89,8 @@ async function inStateDirs(root) {
     const words = [];
     if (typeof custom === 'string' && custom.trim()) words.push(custom.trim(), custom.trim().replace(/^[~.][\\/]+/, ''), basename(d.shared));
     if (!custom && process.env.KAIZEN_STATE_DIR) words.push(basename(resolve(process.env.KAIZEN_STATE_DIR.trim())), basename(d.shared));
-    return words.some((w) => w.length >= 3 && flat.includes(flatCommand(w)));
+    // As whole path segments: a state.dir named `state` must not catch `docs/state-notes.md`.
+    return words.some((w) => w.length >= 3 && SEGMENT(flatCommand(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(flat));
   }
   const file = norm(resolve(input.cwd || root, filePath));
   return dirs.some((x) => file.startsWith(norm(resolve(x)) + sep));
