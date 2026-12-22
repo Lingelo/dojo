@@ -27,11 +27,11 @@ step.
 ## Task List
 
 ### Phase 1: State
-- [ ] Task 1: state resolver, scopes, migration, atomic writes (lib.mjs) and every caller
-- [ ] Task 2: protection of the new folders (review gate) and `state.dir` as a loosening
+- [x] Task 1: state resolver, scopes, migration, atomic writes (lib.mjs) and every caller
+- [x] Task 2: protection of the new folders (review gate) and `state.dir` as a loosening
 
 ### Checkpoint: State
-- [ ] Full suite green; worktree created then removed keeps friction and cost
+- [x] Full suite green; worktree created then removed keeps friction and cost
 
 ### Phase 2: Evidence
 - [ ] Task 3: recorded facts — review model, quality.json per branch, friction branch

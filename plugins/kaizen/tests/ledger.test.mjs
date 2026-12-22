@@ -5,12 +5,12 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { PRICES, costByKind, itemCosts, jiraKey, kindOf, pricingOf, readNew, usageCost } from '../scripts/ledger.mjs';
-import { PLUGIN, cleanup, cli, gitc, tempRepo, writeFiles } from './helpers.mjs';
+import { PLUGIN, cleanup, cli, gitc, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const HOOK = join(PLUGIN, 'scripts', 'ledger-hook.mjs');
 const msg = (id, model, input, extra = '') => `${JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), message: { id, model, usage: { input_tokens: input, output_tokens: 0 } } })}\n${extra}`;
 const stop = (dir, transcript) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ cwd: dir, session_id: 'S1', transcript_path: transcript }), encoding: 'utf8' });
-const ledger = (dir) => readFileSync(join(dir, '.kaizen', 'state', 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const ledger = (dir) => readFileSync(statePath(dir, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 test('jiraKey and kindOf: from the branch and the plan type', () => {
   assert.equal(jiraKey('feat/SHOP-412-csv-export'), 'SHOP-412');
@@ -63,7 +63,7 @@ test('Stop hook: default branch unattributed, then a feature branch and a fix br
   assert.equal(entries[2].usage.input_tokens, 50000, 'only the new tokens');
   assert.equal(entries[2].subagents.agents, 1);
   assert.equal(entries[2].subagents.usage.input_tokens, 1000000);
-  assert.ok(existsSync(join(dir, '.kaizen', 'state', '.gitignore')));
+  assert.ok(existsSync(statePath(dir, '.gitignore')));
 
   const items = cli(dir, ['cost', '--json']).json;
   assert.deepEqual(items.items.map((i) => i.item), ['SHOP-412', 'unattributed', 'SHOP-7'], 'by cost: opus 2M input ($8) > opus 100k ($0.40) > sonnet 50k + haiku 1M ($0.10 + $0.10)');

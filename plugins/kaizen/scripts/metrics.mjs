@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { specFiles } from './agentskills.mjs';
 import { costByKind, itemCosts, pricingOf, readLedger } from './ledger.mjs';
-import { FRICTION, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
+import { FRICTION, stateFile, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
 
 const DAY = 86400 * 1000;
 const FIX_RE = /^(fix|hotfix|revert)(\(|!|:)|^Revert "/i;
@@ -200,7 +200,7 @@ export function workItems(root, from, config = loadConfig(root)) {
     unit: pricing.unit,
     ...(pricing.deprecated ? { deprecated: pricing.deprecated } : {}),
     method:
-      'every turn in this repo on this machine (Stop hook, .kaizen/state/ledger.jsonl) charged to the branch\'s Jira key, ' +
+      'every turn in this repo on this machine (Stop hook, ledger.jsonl in the shared state) charged to the branch\'s Jira key, ' +
       'otherwise the branch; cost = tokens per model family and token type (input, cache write, cache read, output) × ' +
       (pricing.unit === '$' ? 'Anthropic API list prices in $ (cost.prices overrides them)' : 'review.cost_weights (deprecated, relative units)'),
   };
@@ -209,7 +209,7 @@ export function workItems(root, from, config = loadConfig(root)) {
 export function readFriction(root) {
   let lines = [];
   try {
-    lines = readFileSync(join(root, FRICTION), 'utf8').split('\n').filter(Boolean);
+    lines = readFileSync(stateFile(root, FRICTION), 'utf8').split('\n').filter(Boolean);
   } catch {
     return [];
   }
@@ -224,7 +224,7 @@ export function readFriction(root) {
     .filter((e) => e && e.gate && e.kind && !Number.isNaN(Date.parse(e.at)));
 }
 
-// What the guard rails cost: every stop logged by the gates (.kaizen/state/friction.jsonl), and what
+// What the guard rails cost: every stop logged by the gates (friction.jsonl, shared state), and what
 // lifted it. The question: are the gates catching real problems, or taxing the work?
 export function friction(root, from) {
   const events = readFriction(root).filter((e) => Date.parse(e.at) >= from.getTime()).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -290,7 +290,7 @@ export function friction(root, from) {
     // Bash commands a gate could not read within its budget, blocked rather than let through, by gate.
     unreadable: tally(events.filter((e) => e.kind === 'unreadable'), 'gate'),
     method:
-      'stops logged by the Kaizen hooks on this machine (.kaizen/state/friction.jsonl); time stopped = first push stop on a ' +
+      'stops logged by the Kaizen hooks on this machine (friction.jsonl in the shared state); time stopped = first push stop on a ' +
       'branch → next review recorded on it; skip share = pushes without a review (a declined prompt included) / (reviews + those)',
   };
 }

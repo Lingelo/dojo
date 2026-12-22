@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PLUGIN, cleanup, hook, tempRepo, writeFiles } from './helpers.mjs';
+import { PLUGIN, cleanup, hook, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const MODEL_HOOKS = join(PLUGIN, 'scripts', 'model-hooks.mjs');
 const record = (dir, payload) => hook(MODEL_HOOKS, { cwd: dir, session_id: 'S1', ...payload }, ['--record']);
@@ -16,7 +16,7 @@ const answer = (model) => `${JSON.stringify({ type: 'assistant', message: { role
 test('the session model: SessionStart then every switch, kept per session', () => {
   const dir = tempRepo({ '.kaizen/config.json': on });
   assert.equal(record(dir, { hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-5-5' }).code, 0);
-  const state = () => JSON.parse(readFileSync(join(dir, '.kaizen/state/session-model.json'), 'utf8'));
+  const state = () => JSON.parse(readFileSync(statePath(dir, 'session-model.json'), 'utf8'));
   assert.equal(state().S1.model, 'claude-opus-5-5');
   assert.equal(state().S1.source, 'start:startup');
   record(dir, { hook_event_name: 'PostModelSwitch', from_model: 'claude-opus-5-5', to_model: 'claude-sonnet-5-5', source: 'command' });

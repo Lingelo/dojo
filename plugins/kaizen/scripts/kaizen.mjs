@@ -36,7 +36,7 @@ import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
 import { contractStatus, setPhase } from './contract.mjs';
 import { checkPush, currentBranch, reviewStatus } from './review-state.mjs';
-import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, verifyCommands, walkMarkdown } from './lib.mjs';
+import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, stateDir, stateDirs, stateFile, verifyCommands, walkMarkdown } from './lib.mjs';
 
 const argv = process.argv.slice(2);
 const flags = {};
@@ -71,14 +71,6 @@ function requireRepo() {
 // Paths shown POSIX-style, including on Windows: git, Node and the skills accept them as is.
 const rel = (root, p) => relative(root, p).split(sep).join('/') || '.';
 
-function ensureStateDir(root) {
-  const dir = join(root, '.kaizen', 'state');
-  mkdirSync(dir, { recursive: true });
-  const gi = join(dir, '.gitignore');
-  if (!existsSync(gi)) writeFileSync(gi, '*\n');
-  return dir;
-}
-
 function paths(root) {
   const docs = docsRoot(root, loadConfig(root));
   return {
@@ -105,7 +97,6 @@ function cmdInit(root) {
     writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
     created.push('.kaizen/config.json');
   }
-  ensureStateDir(root);
   const docs = docsRoot(root);
   for (const sub of ['learnings']) {
     const d = join(docs, sub);
@@ -303,7 +294,7 @@ try {
     }
     case 'gate': {
       const root = requireRepo();
-      const file = join(ensureStateDir(root), 'gate.json');
+      const file = stateFile(root, 'gate.json');
       if (sub === 'status') out(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { active: false });
       else if (sub === 'off') {
         rmSync(file, { force: true });
@@ -406,7 +397,8 @@ try {
     }
     case 'pr': {
       const root = requireRepo();
-      const stateRoot = ensureStateDir(root);
+      // PR follow-up is shared state: `watch` may outlive the worktree that opened the PR.
+      const stateRoot = stateDir(root, 'shared');
       const opts = {
         pr: flags.pr,
         repo: flags.repo,

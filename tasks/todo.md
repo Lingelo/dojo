@@ -7,14 +7,14 @@
 `quality-gate.mjs`, `doctor.mjs`, `kaizen.mjs` (gate, pr), `metrics.mjs` go through it.
 
 **Acceptance criteria:**
-- [ ] Friction and ledger written in a linked worktree are read from the main clone after the worktree is removed
-- [ ] A review recorded in one worktree is seen by another worktree on the same branch; a contract opened in one is not open in another
-- [ ] Old `.kaizen/state/` moved on first use, nothing lost, folder removed
-- [ ] `state.dir` and `KAIZEN_STATE_DIR` move the shared and branch scopes
+- [x] Friction and ledger written in a linked worktree are read from the main clone after the worktree is removed
+- [x] A review recorded in one worktree is seen by another worktree on the same branch; a contract opened in one is not open in another
+- [x] Old `.kaizen/state/` moved on first use, nothing lost, folder removed
+- [x] `state.dir` and `KAIZEN_STATE_DIR` move the shared and branch scopes
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/state.test.mjs`
-- [ ] Full suite: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/state.test.mjs`
+- [x] Full suite: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** None
 
@@ -31,12 +31,12 @@
 treats a change of `state.dir` as a loosening.
 
 **Acceptance criteria:**
-- [ ] Write and Bash redirection to the branch folder's `reviews.json` refused, as under `.kaizen/state/`
-- [ ] A custom `state.dir` is protected too
-- [ ] `state.dir` changed by Claude is stopped once (loosening)
+- [x] Write and Bash redirection to the branch folder's `reviews.json` refused, as under `.kaizen/state/`
+- [x] A custom `state.dir` is protected too
+- [x] `state.dir` changed by Claude is stopped once (loosening)
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/contract.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/contract.test.mjs`
 
 **Dependencies:** Task 1
 

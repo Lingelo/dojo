@@ -14,10 +14,9 @@
 // A hook cannot change the session's model; it can only say so. The first escalation is logged
 // (`escalated` in friction.jsonl) to measure how often a cheaper build model needs help.
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { changedFiles, loadConfig, logFriction, repoRoot, runVerify, withFiles } from './lib.mjs';
+import { changedFiles, git, loadConfig, logFriction, repoRoot, runVerify, stateFile as stateFileOf, withFiles, writeState } from './lib.mjs';
 
 let input = {};
 try {
@@ -26,7 +25,7 @@ try {
 
 const root = repoRoot(input.cwd || process.cwd());
 if (!root) process.exit(0);
-const stateFile = join(root, '.kaizen', 'state', 'gate.json');
+const stateFile = stateFileOf(root, 'gate.json');
 if (!existsSync(stateFile)) process.exit(0);
 
 let state;
@@ -40,6 +39,13 @@ if (state.session && input.session_id && state.session !== input.session_id) pro
 
 const config = loadConfig(root);
 const off = () => rmSync(stateFile, { force: true });
+// The last result of the gate on this branch (quality.json, branch scope): `kaizen evidence` reads it after
+// gate.json is gone. Never throws: recording must not change what the gate decides.
+const record = (last, blocks) => {
+  try {
+    writeState(root, 'quality.json', { last, blocks, head: git(root, ['rev-parse', 'HEAD'], { allowFail: true }), session: input.session_id || null, at: new Date().toISOString() });
+  } catch {}
+};
 if (config.gate.enabled === false) {
   off();
   process.exit(0);
@@ -65,6 +71,8 @@ const failed = results.filter((r) => !r.ok);
 if (!failed.length) {
   const skipped = results.filter((r) => r.skipped).map((r) => r.name);
   if (skipped.length) process.stderr.write(`[kaizen] Quality gate budget exhausted: ${skipped.join(', ')} not run — run \`verify\` before pushing.\n`);
+  // A check the budget skipped was not seen green.
+  record(skipped.length ? 'unknown' : 'green', state.blocks || 0);
   off();
   process.exit(0);
 }
@@ -72,6 +80,8 @@ if (!failed.length) {
 const max = Number(config.gate.max_blocks ?? 3);
 const blocks = (state.blocks || 0) + 1;
 const checks = failed.map((r) => r.name);
+// Released (max_blocks reached) or blocked: red either way.
+record('red', Math.min(blocks, max));
 if (blocks > max) {
   off();
   logFriction(root, { gate: 'quality', kind: 'released', checks });
@@ -81,7 +91,7 @@ if (blocks > max) {
   );
   process.exit(0);
 }
-writeFileSync(stateFile, `${JSON.stringify({ ...state, blocks, last_failure: new Date().toISOString() }, null, 2)}\n`);
+writeState(root, 'gate.json', { ...state, blocks, last_failure: new Date().toISOString() });
 logFriction(root, { gate: 'quality', kind: 'blocked', checks });
 
 const escalateAfter = Number(config.models?.escalate_after);

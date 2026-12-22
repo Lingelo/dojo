@@ -38,9 +38,14 @@ const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers
 // callsGateState reads the command one simple command at a time (quotes, ${K}, here-documents,
 // bash -c), so a commit message or a grep naming them is not a call.
 const isBash = !input.tool_name || input.tool_name === 'Bash';
+// Where the state lives (lib.mjs stateDirs, 1.5.0): `.git/kaizen/state/` and its `branches/` (the common
+// directory's, even from a linked worktree), Kaizen ≤ 1.4's `.kaizen/state/` (a file forged there would be
+// migrated in), and a `state.dir` / KAIZEN_STATE_DIR of the user's, checked below once the root is known.
+// The flattened command drops backslashes: `kaizen\state` reads `kaizenstate`.
 const stateWrite = input.tool_name === 'Bash'
-  ? TAMPER.test(flat) && /\.kaizen|review-hooks\.mjs/.test(flat)
-  : /\.kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
+  ? TAMPER.test(flat) && /\.kaizen|kaizen[\\/]?state|review-hooks\.mjs/.test(flat)
+  : /(^|[\\/])\.?kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
+const maybeCustomState = !stateWrite && TAMPER.test(input.tool_name === 'Bash' ? flat : filePath);
 const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
   && (/-gate\.mjs/.test(flat) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(flat) || (/\bcontract\b/.test(flat) && /\bopen\b/.test(flat)));
 
@@ -56,7 +61,19 @@ function askUser(reason, safe, context = null) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
   process.exit(0);
 }
-if (!stateWrite && !maybeCall && (!isBash || !maybePush(flat))) process.exit(0);
+if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(flat))) process.exit(0);
+
+// A gate state file inside the folders this checkout's state really uses (a custom state.dir included).
+async function inStateDirs(root) {
+  const { resolve, sep } = await import('node:path');
+  const { stateDirs } = await import('./lib.mjs');
+  const d = stateDirs(root);
+  const dirs = [d.shared, d.worktree];
+  const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  if (input.tool_name === 'Bash') return dirs.some((x) => flat.includes(flatCommand(x)) || flat.includes(x.split(sep).join('/')));
+  const file = norm(resolve(input.cwd || root, filePath));
+  return dirs.some((x) => file.startsWith(norm(resolve(x)) + sep));
+}
 // Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
 let reading = 'push';
 
@@ -69,11 +86,11 @@ try {
   const { logFriction } = await import('./lib.mjs');
   armReadBudget();
   reading = 'state';
-  const tamper = stateWrite || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
+  const tamper = stateWrite || (maybeCustomState && (await inStateDirs(root))) || (maybeCall && (await import('./shell.mjs')).callsGateState(command));
   if (tamper) {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(
-      '[kaizen] Kaizen\'s gate state (.kaizen/state/reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
+      '[kaizen] Kaizen\'s gate state (reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
         'gate-offers.json, session-edits.json) is only written by the hooks, and the frozen contract is only opened by the user. ' +
         'To read the state: `review status`, `contract status`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
         'To change the contract: the user types /kaizen:spec (or confirms your change in Claude Code\'s prompt).\n',

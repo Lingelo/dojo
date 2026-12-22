@@ -9,7 +9,7 @@ import { collectChanges, findWeakening, fingerprint, isCiFile, isTestFile, parse
 import { DEFAULT_CONFIG, loadConfig } from '../scripts/lib.mjs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { PLUGIN, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles } from './helpers.mjs';
+import { PLUGIN, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const execGit = (dir, args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
 
@@ -218,7 +218,7 @@ test('the commit as git will record it: a deletion staged earlier, a git rm in t
 
 const bash = (dir, command, extra = {}) => hook(GATE, { cwd: dir, session_id: 'S1', tool_name: 'Bash', tool_input: { command }, ...extra });
 const stop = (dir, session = 'S1') => hook(GATE, { cwd: dir, session_id: session, hook_event_name: 'Stop' }, ['--stop']);
-const friction = (dir) => readFileSync(join(dir, '.kaizen', 'state', 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const friction = (dir) => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const TESTS = "import { test } from 'node:test';\nimport assert from 'node:assert';\ntest('adds', () => {\n  assert.equal(1 + 1, 2);\n});\n";
 
 test('commit hook: a weakening commit is stopped once, the same commit asks, a clean one passes', () => {

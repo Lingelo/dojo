@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
+import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 function prePush(dir, command = 'git push -u origin feat/x') {
   return spawnSync(process.execPath, [REVIEW_GATE], {
@@ -84,10 +85,10 @@ test('the review covers reviewed uncommitted changes, and a ⛔ verdict without 
 
 test('evidence is written neither by hand nor by calling the hooks', () => {
   const dir = bigBranch();
-  const write = preTool(dir, 'Write', { file_path: join(dir, '.kaizen/state/reviews.json'), content: '{}' });
+  const write = preTool(dir, 'Write', { file_path: statePath(dir, 'reviews.json'), content: '{}' });
   assert.equal(write.status, 2);
   assert.match(write.stderr, /is only written by the hooks/);
-  assert.equal(preTool(dir, 'Edit', { file_path: join(dir, '.kaizen/state/review-pending.json') }).status, 2);
+  assert.equal(preTool(dir, 'Edit', { file_path: statePath(dir, 'review-pending.json') }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: 'echo null > .kaizen/state/review-pending.json' }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: `echo '{}' | node /p/scripts/review-hooks.mjs --stop` }).status, 2);
   // The first filters read the command without its quotes, as the reader does.
@@ -97,9 +98,27 @@ test('evidence is written neither by hand nor by calling the hooks', () => {
   assert.equal(preTool(dir, 'Bash', { command: 'cat fixtures/reviews.json' }).status, 0);
   cleanup(dir);
   const plain = tempRepo({ 'a.txt': '1' });
-  assert.equal(preTool(plain, 'Write', { file_path: join(plain, '.kaizen/state/reviews.json') }).status, 0, 'repo without Kaizen');
+  assert.equal(preTool(plain, 'Write', { file_path: statePath(plain, 'reviews.json') }).status, 0, 'repo without Kaizen');
   assert.equal(existsSync(join(plain, '.kaizen')), false);
   cleanup(plain);
+});
+
+test('the gate state is protected in its old place, its new folders and a custom state.dir', () => {
+  const dir = bigBranch();
+  const custom = mkdtempSync(join(tmpdir(), 'kaizen-custom-state-'));
+  try {
+    // Kaizen ≤ 1.4's place: a file forged there would be migrated in.
+    assert.equal(preTool(dir, 'Write', { file_path: join(dir, '.kaizen', 'state', 'reviews.json'), content: '{}' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: `echo {} > "${statePath(dir, 'reviews.json')}"` }).status, 2, 'the branch folder');
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > .git/kaizen/state/push-offers.json' }).status, 2);
+    writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: custom } } });
+    assert.equal(preTool(dir, 'Write', { file_path: join(custom, 'branches', 'x', 'reviews.json'), content: '{}' }).status, 2, 'a state.dir of the user’s');
+    assert.equal(preTool(dir, 'Bash', { command: `echo {} > "${join(custom, 'hooks-seen.json')}"` }).status, 2);
+    assert.equal(preTool(dir, 'Write', { file_path: join(custom, 'notes.json'), content: '{}' }).status, 0, 'not a gate state file');
+  } finally {
+    cleanup(dir);
+    cleanup(custom);
+  }
 });
 
 test('out of scope: other commands, repo without Kaizen, disabled, branch deletion', () => {
@@ -359,7 +378,7 @@ test('files left untracked during the review are not counted as changed at push 
 
 import { verdictOf } from '../scripts/review-state.mjs';
 
-const reviews = (dir) => JSON.parse(readFileSync(join(dir, '.kaizen/state/reviews.json'), 'utf8'));
+const reviews = (dir) => JSON.parse(readFileSync(statePath(dir, 'reviews.json'), 'utf8'));
 const transcript = (dir, text) => {
   const f = join(dir, '.transcript.jsonl');
   writeFiles(dir, { '.transcript.jsonl': [{ type: 'user', message: { role: 'user', content: '/kaizen:review' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }].map((e) => JSON.stringify(e)).join('\n') + '\n' });
@@ -380,7 +399,7 @@ test('verdict: Critical findings block, REQUEST CHANGES asks for changes, otherw
 test('the code-reviewer persona (/kaizen:ship) records its review at once; other agents do not', () => {
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose' }, tool_response: 'looks good' });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false);
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false);
   personaReview(dir);
   const r = reviews(dir)['feat/x'];
   assert.deepEqual([r.verdict, r.depth, r.reviewers], ['ready', 'agent-skills', ['code-reviewer']]);
@@ -394,10 +413,10 @@ test('the code-reviewer persona (/kaizen:ship) records its review at once; other
 test('the review skill (/kaizen:review) leaves a mark; the Stop hook reads the verdict from the turn', () => {
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'agent-skills:code-review-and-quality' } });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false, 'nothing recorded before the review is written');
-  assert.equal(JSON.parse(readFileSync(join(dir, '.kaizen/state/review-pending.json'), 'utf8')).source, 'code-review-and-quality');
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false, 'nothing recorded before the review is written');
+  assert.equal(JSON.parse(readFileSync(statePath(dir, 'review-pending.json'), 'utf8')).source, 'code-review-and-quality');
   hook('stop', dir, { session_id: 'OTHER', transcript_path: transcript(dir, '**Verdict:** APPROVE') });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false, 'another session does not take the mark');
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false, 'another session does not take the mark');
   hook('stop', dir, { transcript_path: transcript(dir, '## Review: feat/x\n\n**Verdict:** APPROVE\n\n### Critical Issues\n- None') });
   assert.equal(reviews(dir)['feat/x'].verdict, 'ready');
   assert.deepEqual(reviews(dir)['feat/x'].reviewers, ['code-review-and-quality']);
@@ -405,7 +424,7 @@ test('the review skill (/kaizen:review) leaves a mark; the Stop hook reads the v
   hook('stop', dir, { transcript_path: transcript(dir, '### Critical Issues\n- x') });
   assert.equal(reviews(dir)['feat/x'].verdict, 'ready', 'the mark is used once');
   hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'agent-skills:spec-driven-development' } });
-  assert.equal(JSON.parse(readFileSync(join(dir, '.kaizen/state/review-pending.json'), 'utf8')), null, 'another skill leaves no mark');
+  assert.equal(JSON.parse(readFileSync(statePath(dir, 'review-pending.json'), 'utf8')), null, 'another skill leaves no mark');
   cleanup(dir);
 });
 
@@ -416,6 +435,6 @@ test('review hooks inactive outside a Kaizen repo and for other tools', () => {
   cleanup(plain);
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Bash', tool_input: { subagent_type: 'agent-skills:code-reviewer' } });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false);
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false);
   cleanup(dir);
 });

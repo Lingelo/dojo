@@ -6,11 +6,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { friction } from '../scripts/metrics.mjs';
 import { pushReasonKey } from '../scripts/lib.mjs';
-import { GATE, PLUGIN, POST_EDIT, REVIEW_GATE, cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
+import { GATE, PLUGIN, POST_EDIT, REVIEW_GATE, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const SECRET_GATE = join(PLUGIN, 'scripts', 'secret-gate.mjs');
 const run = (script, dir, payload) => spawnSync(process.execPath, [script], { input: JSON.stringify({ cwd: dir, ...payload }), encoding: 'utf8' });
-const events = (dir) => readFileSync(join(dir, '.kaizen', 'state', 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const events = (dir) => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 test('pushReasonKey: stable keys for the refusals of checkPush', () => {
   assert.equal(pushReasonKey({ reason: 'no review recorded for this branch' }), 'no_review');
@@ -41,7 +41,7 @@ test('the gates log their stops, and what lifts them', () => {
   assert.equal(push.branch, 'feat/x');
   assert.equal(push.source, 'claude');
   assert.deepEqual(quality.checks, ['test']);
-  assert.match(readFileSync(join(dir, '.kaizen', 'state', '.gitignore'), 'utf8'), /\*/, 'never committed');
+  assert.match(readFileSync(statePath(dir, '.gitignore'), 'utf8'), /\*/, 'never committed');
   cleanup(dir);
 });
 

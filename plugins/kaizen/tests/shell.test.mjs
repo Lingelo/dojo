@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { commitPlan } from '../scripts/secrets.mjs';
 import * as shell from '../scripts/shell.mjs';
-import { PLUGIN, cleanup, tempRepo } from './helpers.mjs';
+import { PLUGIN, cleanup, tempRepo, statePath } from './helpers.mjs';
 
 const { bashWrites, gitPushes, shellCommands } = shell;
 const script = (name) => join(PLUGIN, 'scripts', name);
@@ -22,7 +22,7 @@ function gate(name, dir, command, env = {}) {
   });
   return { code: r.status, stderr: r.stderr, stdout: r.stdout, ms: Date.now() - t };
 }
-const friction = (dir) => readFileSync(join(dir, '.kaizen', 'state', 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const friction = (dir) => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const timed = (f) => {
   const t = Date.now();
   const value = f();
