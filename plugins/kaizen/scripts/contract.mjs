@@ -216,6 +216,9 @@ export function configLoosening(a, b, commands = (c) => c.verify || {}) {
   dropped('weakening.tests', a.weakening?.tests, b.weakening?.tests);
   dropped('weakening.ci', a.weakening?.ci, b.weakening?.ci);
   added('weakening.ignore', a.weakening?.ignore, b.weakening?.ignore);
+  // The gates read their records (reviews, push offers) from the state folder: another folder could hold a
+  // forged review, so any move is a loosening.
+  if ((a.state?.dir ?? null) !== (b.state?.dir ?? null)) out.push(`state.dir: ${JSON.stringify(a.state?.dir ?? null)} → ${JSON.stringify(b.state?.dir ?? null)}`);
   const [was, now] = [commands(a), commands(b)];
   for (const [k, v] of Object.entries(was)) {
     const w = now[k];

@@ -64,7 +64,14 @@ The review is agent-skills'. Kaizen records it **without asking the agent to dec
 
 The verdict comes from the text: a non-empty **Critical** section or a `Critical:` finding → `blocked`;
 `Verdict: REQUEST CHANGES` → `concerns`; otherwise `ready`. Kaizen records the **tree** the review saw
-(committed and uncommitted) in `.kaizen/state/reviews.json`.
+(committed and uncommitted) in the branch's `reviews.json`, under the clone's `.git/` — so a review made in
+one worktree still counts once that worktree is gone ([where the state lives](../reference/state-and-files.md#where-the-state-lives)).
+It also records the model the hook saw run the review (the persona's `model` parameter, or the session's
+last answer for the skill), read back by [`kaizen evidence`](../reference/cli.md#evidence---json---base-ref).
+
+**Headless, in one pass.** The skill's review is recorded when the turn ends: a push in the same turn
+comes first and is stopped. In a single `claude -p` pass, review with the `kaizen:code-reviewer` persona
+(recorded at once), or split the run into phases ([headless guide](../guides/headless.md)).
 
 **What counts as a push** is a `git` command whose subcommand is `push`, read by the shared Bash reader
 (`shell.mjs` `gitPushes`) — never the text of the command:
@@ -180,8 +187,9 @@ box, use the Edit tool.
 `/kaizen:ideate`, `adr`, `doubt`, `migrate` and the skills of Kaizen's own (`setup`, `learn`'s capture…)
 leave the phase as it is. Only you can open it: the phase is recorded by a UserPromptExpansion hook,
 which fires on commands **you type**, and Claude running `contract open` (however quoted), calling the
-state functions from a script, or writing `.kaizen/state/phase.json` is refused by the review gate's
-state protection. `node $K contract status` shows what is frozen and whether it is open.
+state functions from a script, or writing `phase.json` (the checkout's state, or the old
+`.kaizen/state/`) is refused by the review gate's state protection. The phase belongs to the checkout:
+`contract open` in one worktree never opens another worktree's contract. `node $K contract status` shows what is frozen and whether it is open.
 
 **Kaizen's own configuration is yours too.** Whatever the phase — and even with the contract off — an
 edit of `.kaizen/config.json` or `config.local.json` that **loosens a gate** gets the same stop-then-ask:
@@ -255,7 +263,7 @@ finding, `--json` for the details). It is the answer to the first limit below.
 | You want | Do |
 |---|---|
 | change a criterion that turned out wrong | type `/kaizen:spec` (or `plan`), or confirm Claude's change in Claude Code's prompt |
-| change the contract from a script or a headless factory | `node $K contract open` before, `contract close` after (from your terminal or the factory, not Claude) |
+| change the contract from a script or a headless factory | `node $K contract open` before, `contract close` after (from your terminal or the orchestrator, not Claude — [headless guide](../guides/headless.md)) |
 | remove a feature with its tests | confirm the commit in Claude Code's prompt — it is logged, never hidden |
 | a path the analysis misreads | `weakening.ignore` (path globs) in `.kaizen/config.json` |
 | freeze more (acceptance tests, golden files) | `contract.frozen` (path globs) |
@@ -342,6 +350,24 @@ and asks you first (above).
 - **Windows.** Paths are compared as the repository's; a Git Bash path such as `/c/repo/SPEC.md` is not
   recognized as one: a relative path or the Edit tool is.
 
+### The command reader is frozen; the hard stops are on the forge
+
+The list above grows with every review of `shell.mjs`, and each new reading capability buys less: a
+command written to hide stays hidden. Since 1.5.0 the reader is **frozen** — no new reading capability,
+only fixes of Critical or Required bugs (a new protected path, such as the state folders of 1.5.0, is a
+literal in the gate, not a reading capability). The stops that hold whatever the command looks like live
+on the forge, outside the agent's reach:
+
+| Forge setting | Stops |
+|---|---|
+| **Branch protection** on the default branch: no direct push, no force push | a push to `main` by any means — a script, an alias, another tool |
+| **Required review** (a code owner, or one approval) before the merge | an unreviewed branch merged, whoever pushed it |
+| **Required status checks**, with `node $K weakening scan --base origin/main` and `node $K secrets scan --base origin/main` in CI | a weakened test or a secret, however it was committed (a script, `git` inside a tool, `--no-verify`) |
+| A factory that refuses a PR without a ready [`kaizen evidence`](../reference/cli.md#evidence---json---base-ref) | a branch pushed outside Claude Code: no review recorded for its HEAD |
+
+Kaizen's hooks stay the early, cheap stop that keeps the agent on the method by habit; the forge is the
+stop for everything the hooks cannot read.
+
 agent-skills' **floor guard** (from `/kaizen:constraints`) is the complement for the other ways a bar
 gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds edited down in
 `CONSTRAINTS.md`. It lives in your repository (pre-commit and CI) and runs for everyone, human or agent;
@@ -353,7 +379,7 @@ configurations and coverage settings. `kaizen doctor` reports whether each is wi
 Around [`models`](../reference/configuration.md#models), advice rather than a gate on the work:
 
 - `model-hooks.mjs --record` (SessionStart, PostModelSwitch) keeps the session's model in
-  `.kaizen/state/session-model.json`;
+  `session-model.json` (the checkout's state);
 - `model-hooks.mjs --command` (UserPromptExpansion, on `/kaizen:build` and `/kaizen:build-fork` as you
   type them) warns when the build starts on another model than `models.build` — the build goes on — and
   refuses `/kaizen:build-fork` while `models.build_fork` is off, or for `auto`: its only exit 2, before
@@ -375,6 +401,7 @@ What they can and cannot see of the model: [Models per phase](the-loop.md#models
 | `weakening` | `hooks.json` does not register `weakening-gate.mjs` (PreToolUse on Bash, and `--stop` on Stop); `·` when `weakening.enabled: false` |
 | `hooks` | in a skill, no Kaizen hook has fired in this repo: every gate is off in this session |
 | `verify` | no verification command: the quality gate has nothing to run |
+| `state` | files are left in the old `.kaizen/state/` (a migration did not finish), or a custom shared folder sits inside the working tree outside `.git/`. Otherwise lists the shared, branch and checkout folders |
 | `review`, `pushed` | the branch, or what was already pushed, has no recorded review |
 
 Each line carries its fix. `--strict` exits 1 on any ⚠.

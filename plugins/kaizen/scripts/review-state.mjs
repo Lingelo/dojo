@@ -99,12 +99,13 @@ export function takePendingReview(root, session) {
 }
 
 // Records the reviewed tree of the current branch.
-export function recordReview(root, { verdict, source, session = null }) {
+// `model`: the model the hook saw run the review (null when it could not see one).
+export function recordReview(root, { verdict, source, session = null, model = null }) {
   const branch = currentBranch(root);
   if (!branch) return null;
   if (!VERDICTS.includes(verdict)) throw new Error(`verdict expected: ${VERDICTS.join(' | ')}`);
   const state = readJson(root, 'reviews.json', {});
-  const entry = { ...snapshot(root, branch), verdict, depth: 'agent-skills', reviewers: [source], session, at: new Date().toISOString() };
+  const entry = { ...snapshot(root, branch), verdict, depth: 'agent-skills', reviewers: [source], model, session, at: new Date().toISOString() };
   state[branch] = entry;
   writeJson(root, 'reviews.json', state);
   logFriction(root, { gate: 'push', kind: 'review_recorded', depth: entry.depth, verdict, branch });

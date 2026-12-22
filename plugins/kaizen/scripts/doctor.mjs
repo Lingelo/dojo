@@ -3,15 +3,15 @@
 //
 // Static checks need no Claude Code session: configuration, plugin declared in the versioned
 // `.claude/settings.json`, branch review state. The hook check reads the heartbeat the
-// SessionStart hook writes (`.kaizen/state/hooks-seen.json`): from a terminal, no heartbeat only means
+// SessionStart hook writes (`hooks-seen.json`, shared state): from a terminal, no heartbeat only means
 // "not verified"; from a skill (`--in-skill`) the session has started, so no heartbeat means "off".
 // Each check returns { id, title, status: ok|warn|info, evidence, fix }. Read-only.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { docsRoot, git, loadConfig, verifyCommands } from './lib.mjs';
+import { docsRoot, git, loadConfig, pathInRepo, stateDirs, stateFile, verifyCommands } from './lib.mjs';
 import { checkPush, currentBranch } from './review-state.mjs';
 import { readAgentSkills } from './agentskills.mjs';
 import { contractStatus } from './contract.mjs';
@@ -78,7 +78,7 @@ export function floorGuardWiring(root) {
 }
 
 export function heartbeat(root) {
-  const h = readJson(join(root, '.kaizen', 'state', 'hooks-seen.json'));
+  const h = readJson(stateFile(root, 'hooks-seen.json'));
   return h && Date.parse(h.at) ? h : null;
 }
 
@@ -133,6 +133,22 @@ export function doctor(root, { inSkill = false, now = Date.now(), hooks = undefi
     existsSync(join(root, '.kaizen', 'config.json')) ? '.kaizen/config.json' : 'no .kaizen/config.json: the gates stay inactive in this repo',
     '/kaizen:setup',
   );
+
+  // Where the measure and the records live: they must outlive a disposable worktree.
+  {
+    const d = stateDirs(root);
+    const inTree = pathInRepo(root, d.shared);
+    const disposable = inTree !== null && !/^\.git(\/|$)/.test(inTree);
+    let left = [];
+    try {
+      left = readdirSync(d.legacy).filter((e) => e !== '.gitignore');
+    } catch {}
+    const show = (p) => (pathInRepo(root, p) ?? p).split(sep).join('/');
+    const where = `shared ${show(d.shared)}; branch ${d.branchName ? show(d.branch) : '(detached HEAD: per checkout)'}; checkout ${show(d.worktree)}`;
+    if (left.length) add('state', 'State location', 'warn', `${where} — ${left.length} file(s) left in .kaizen/state/ by an older Kaizen could not be moved (${left.slice(0, 3).join(', ')})`, 'check the folder’s permissions, then run any kaizen command again');
+    else if (disposable) add('state', 'State location', 'warn', `${where} — inside the working tree: removing this checkout removes the measure`, 'state.dir: an absolute folder, or leave it unset (git’s common directory)');
+    else add('state', 'State location', 'ok', where);
+  }
 
   const decl = pluginDeclared(root);
   add(

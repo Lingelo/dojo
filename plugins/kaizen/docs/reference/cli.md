@@ -15,7 +15,7 @@ Conventions:
 - Output: human-readable text, or JSON for commands that return data (most accept `--json`).
 - **Exit codes**: `0` success · `1` a check is red (verify, secrets scan, weakening scan, learnings validate,
   review check, doctor `--strict`) · `2` usage error or exception (message on
-  stderr, `kaizen: …`).
+  stderr, `kaizen: …`) · `3` `evidence`: the branch is not ready.
 
 ## Orientation
 
@@ -29,6 +29,14 @@ learnings, gate state, review state and push decision, and the ordered `next` li
 [`models.enabled`](configuration.md#models), an item gains `launch` — the session to open for it,
 `{ phase, model, effort, command }`, printed as `in a fresh session: claude --model sonnet --effort
 medium` — and, for `/kaizen:build` with `models.build_fork`, `fork: "/kaizen:build-fork"`.
+
+`--json` is a **contract for orchestrators** (`"schema": "kaizen.status/1"`): `next[0].command` is the
+command to run next (`/kaizen:spec <what to build>`, `/kaizen:plan`, `/kaizen:build`, `/kaizen:review`,
+`/kaizen:ship`, `/kaizen:watch`, `make the checks green`, `/kaizen:setup`) and `next[].why` the reason in a
+sentence; `state: { shared, branch, worktree }` the [state folders](state-and-files.md#where-the-state-lives)
+in use. Other keys: `repo`, `branch`, `default_branch`, `ahead_of_base`, `uncommitted_files`,
+`initialized`, `agent_skills`, `learnings`, `gate`, `review`. Keys may be added within `kaizen.status/1`;
+none is removed or renamed without a new schema.
 
 ### `doctor [--in-skill] [--json] [--strict]`
 
@@ -47,8 +55,9 @@ JSON. Every key: [Configuration](configuration.md).
 
 ### `init [--docs-root d] [--language l]`
 
-Creates `.kaizen/config.json` (with the detected verification commands) and `<docs>/learnings/`, and adds
-`.kaizen/state/` and `.kaizen/config.local.json` to `.gitignore`. Leaves an existing configuration as is.
+Creates `.kaizen/config.json` and `<docs>/learnings/`, and adds `.kaizen/config.local.json` to
+`.gitignore` (the state lives under git, never versioned:
+[where the state lives](state-and-files.md#where-the-state-lives)). Leaves an existing configuration as is.
 
 ### `detect`
 
@@ -102,9 +111,9 @@ committed yet; `--staged`: the index only; `--base <ref>`: the branch's commits 
 
 `status`: the [frozen contract](../concepts/gates.md#the-frozen-contract) — the files that carry one
 and how many criteria (`files`), whether it is open for the repository (`repository`) or for sessions
-(`sessions_open`). `open`: opens it for every session until a session edits code or `close` — for a
-headless run or a factory, **from your terminal**: Claude running it is refused. `close`: freezes it
-again.
+(`sessions_open`). `open`: opens it for every session of this checkout (another worktree is not
+concerned) until a session edits code or `close` — for a headless run or a factory, **from your terminal
+or the orchestrator**: Claude running it is refused. `close`: freezes it again.
 
 ## Review
 
@@ -143,6 +152,53 @@ What each feature or fix cost, end to end, from the ledger the Stop hook keeps
 their kind, tokens and sessions, then the median per kind; `cost <item>` details one (`priced_share`:
 tokens with a known model); `cost current` says what the turns are charged to right now. `--json`:
 `{ items, summary }`.
+
+## Evidence for a factory
+
+### `evidence [--json] [--base <ref>]`
+
+What Kaizen can prove about the current branch, for a [software factory](../concepts/factory.md) to check
+before it accepts the pull request ([headless guide](../guides/headless.md)). Read-only. Exit **0** when
+`ready`, **3** when not, **2** on an error — an unknown option, or a `--base` that is empty or names no
+commit (an unset `$BASE` in a script never falls back silently). Without `--json`, the same facts as lines, one `✘` per
+missing condition.
+
+`--json` prints `kaizen.evidence/1`, a contract shared with the factory: these keys, in this order, are
+pinned by a test; a field Kaizen has no record for is `null`, never guessed.
+
+```json
+{
+  "schema": "kaizen.evidence/1",
+  "repo": "/work/shop", "branch": "feat/SHOP-9-totals", "head": "<sha>", "base": "origin/main",
+  "risk": null,
+  "spec": { "path": "SPEC.md", "criteria_total": 2, "criteria_with_verify": 0 },
+  "criteria": [],
+  "review": { "recorded": true, "head_reviewed": true, "sha": "<sha>", "at": "<ISO>", "model": "opus", "findings": null },
+  "quality_gate": { "last": "green", "blocks": 1 },
+  "weakening": { "findings": 0 },
+  "friction": { "events": 2, "by_kind": { "push.asked": 1, "quality.blocked": 1 } },
+  "cost": { "usd": 4.12, "tokens": 1830000, "by_model": { "opus": { "tokens": 1830000, "usd": 4.12 } } },
+  "learnings": { "cited": ["docs/learnings/logic-errors/rounding.md"], "candidates": null },
+  "ready": true, "missing": []
+}
+```
+
+| Field | Source |
+|---|---|
+| `base` | `--base`, else `origin/<default branch>` when it exists, else the default branch |
+| `risk` | `null` until risk levels exist |
+| `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: `0` and `criteria`: `[]` until criteria can carry a command |
+| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings`: `null` (not counted yet) |
+| `quality_gate` | `red` while the gate is on with blocks; else its last result on the branch (`quality.json`) **if it ran on HEAD's content** (the tree it checked, committed or not, is HEAD's): `green`, `red` (blocked or released); `unknown` when it never ran, the budget skipped a check, or commits came after it; `blocks` of that episode |
+| `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
+| `friction` | the events logged on this branch, by `<gate>.<kind>` |
+| `cost` | the branch's work item in the ledger (`kaizen cost`); `usd` `null` in the deprecated relative units; all `null` on the default branch (unattributed) |
+| `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates`: `null` until harvesting is measured |
+
+`ready` is true only when a review is recorded for the branch, covers HEAD, its verdict is not blocked (a
+Critical finding), and — when `risk` is `critical` — every criterion has a `verify` that passed.
+`missing` holds one sentence per failed condition, with what to do. Within `kaizen.evidence/1`, keys are
+only added; a removal, a rename or a change of meaning gets a new schema.
 
 ## Pull requests (`gh` required)
 
@@ -203,6 +259,6 @@ Registered by `hooks/hooks.json`, not meant to be called by hand (Claude calling
 
 The other scripts are modules the CLI loads: `lib.mjs`, `review-state.mjs`,
 `learnings.mjs`, `agentskills.mjs`, `secrets.mjs`, `contract.mjs`, `weakening.mjs`, `doctor.mjs`,
-`metrics.mjs`, `ledger.mjs`, `pr.mjs`, and `aliases.mjs`, which generates `commands/` and `agents/`
+`metrics.mjs`, `ledger.mjs`, `evidence.mjs`, `pr.mjs`, and `aliases.mjs`, which generates `commands/` and `agents/`
 from agent-skills' commands and personas, plus `/kaizen:build-fork` and its `kaizen:fork-builder` agent
 (`--check` fails when they differ).

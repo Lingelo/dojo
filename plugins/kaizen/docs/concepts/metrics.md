@@ -67,8 +67,11 @@ A learning written but never cited means the loop does not close:
 ## Friction (`friction`)
 
 Every time a guard rail stops the work — push stopped, quality gate block, secret refused, contract
-edit or weakening commit stopped, state write refused — the hook appends an event to `.kaizen/state/friction.jsonl`, and so does what lifts it (review
-recorded, push confirmed by you). Logging never changes a decision.
+edit or weakening commit stopped, state write refused — the hook appends an event to `friction.jsonl`, and so does what lifts it (review
+recorded, push confirmed by you). Logging never changes a decision. The log is shared by every worktree of
+the clone (under `.git/`, [where the state lives](../reference/state-and-files.md#where-the-state-lives)) and
+each event carries its branch: friction from a removed worktree still counts, and
+[`kaizen evidence`](../reference/cli.md#evidence---json---base-ref) reads one branch's.
 
 | Indicator | Meaning |
 |---|---|
@@ -102,7 +105,7 @@ match wins:
 
 Its kind (feature, fix, refactor…) comes from the branch prefix, its title from `SPEC.md`.
 
-Each line of `.kaizen/state/ledger.jsonl` keeps the tokens per model family (`fable`, `opus`, `sonnet`,
+Each line of `ledger.jsonl` (shared by every worktree of the clone, like the friction log) keeps the tokens per model family (`fable`, `opus`, `sonnet`,
 `haiku`) and per token type: input, cache write (and the part written for one hour), cache read, output.
 The cost is each type at its own price — Anthropic's API list prices in $, overridable with
 [`cost.prices`](../reference/configuration.md#cost). Pricing every token alike would make the cost a count

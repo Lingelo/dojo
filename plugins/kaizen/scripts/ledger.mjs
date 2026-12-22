@@ -8,9 +8,9 @@
 // (`branch:<name>`); otherwise `unattributed` — never a guess. Its kind (feature, fix, …) comes from the
 // branch prefix, its title from agent-skills' SPEC.md.
 
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { defaultBranch, emptyUsage, git, readUsage, subagentTranscripts, usageTotal } from './lib.mjs';
+import { appendState, defaultBranch, emptyUsage, git, readState, readUsage, stateFile, subagentTranscripts, usageTotal, writeState } from './lib.mjs';
 
 // What a million tokens cost, per model family and per token type: Anthropic API list prices, in $.
 // Source: https://platform.claude.com/docs/en/about-claude/pricing, "Model pricing" (checked 2026-11-20):
@@ -60,8 +60,10 @@ export function usageCost(usage, row) {
 }
 import { readAgentSkills } from './agentskills.mjs';
 
-export const LEDGER = join('.kaizen', 'state', 'ledger.jsonl');
-const CURSOR = join('.kaizen', 'state', 'ledger-cursor.json');
+// The ledger is shared state (it outlives the worktree a turn ran in); the cursor — byte offsets per
+// transcript — belongs to the checkout whose sessions wrote the transcripts (lib.mjs stateFile).
+export const LEDGER = 'ledger.jsonl';
+const CURSOR = 'ledger-cursor.json';
 // Message ids kept per transcript: the blocks of one message share its id and usage.
 const KEEP_IDS = 200;
 
@@ -111,14 +113,6 @@ export function readNew(file, state = {}) {
   }
 }
 
-function readJson(file, fallback) {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
 function addInto(into, u) {
   for (const k of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'messages']) into[k] = (into[k] || 0) + (Number(u[k]) || 0);
   if (Number(u.cache_creation_1h_input_tokens)) into.cache_creation_1h_input_tokens = (into.cache_creation_1h_input_tokens || 0) + Number(u.cache_creation_1h_input_tokens);
@@ -132,11 +126,7 @@ function addInto(into, u) {
 // Stop hook: charge the turn's new tokens (main session + subagents) to the work item.
 export function account(root, { session_id: session = null, transcript_path: transcript } = {}) {
   if (!transcript || !existsSync(join(root, '.kaizen', 'config.json'))) return null;
-  const dir = join(root, '.kaizen', 'state');
-  mkdirSync(dir, { recursive: true });
-  if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
-  const cursorFile = join(root, CURSOR);
-  const cursor = readJson(cursorFile, {});
+  const cursor = readState(root, CURSOR, {});
   const main = readNew(transcript, cursor[transcript]);
   if (!main) return null;
   cursor[transcript] = main.state;
@@ -151,17 +141,17 @@ export function account(root, { session_id: session = null, transcript_path: tra
       addInto(sub, r.usage);
     }
   }
-  writeFileSync(cursorFile, `${JSON.stringify(cursor)}\n`);
+  writeState(root, CURSOR, cursor);
   if (!main.usage.messages && !sub.messages) return null;
   const entry = { at: new Date().toISOString(), session, ...workItem(root), usage: main.usage, subagents: { agents, usage: sub } };
-  writeFileSync(join(root, LEDGER), `${JSON.stringify(entry)}\n`, { flag: 'a' });
+  appendState(root, LEDGER, JSON.stringify(entry));
   return entry;
 }
 
 export function readLedger(root) {
   let lines = [];
   try {
-    lines = readFileSync(join(root, LEDGER), 'utf8').split('\n').filter(Boolean);
+    lines = readFileSync(stateFile(root, LEDGER), 'utf8').split('\n').filter(Boolean);
   } catch {
     return [];
   }

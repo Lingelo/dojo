@@ -175,3 +175,20 @@ unsupported one runs at the highest level below it
 `in a fresh session: claude --model sonnet --effort medium`; with `build_fork` too, `or in this session:
 /kaizen:build-fork`. For documentation or a mechanical refactor, `/effort low` before `/kaizen:build` is
 enough.
+
+### `state`
+
+Where the **shared** state (friction log, cost ledger, heartbeat, PR follow-up) and the **per-branch**
+state (recorded review, push offer, last quality-gate result) live. By default, under git's common
+directory (`.git/kaizen/state/`), so it survives the removal of a worktree; the per-checkout session state
+never moves ([State and files](state-and-files.md#where-the-state-lives)).
+
+| Key | Default | Role |
+|---|---|---|
+| `state.dir` | `null` | a folder of your own, used as is: absolute, `~/…`, or relative to the main clone's root (a bare clone's git folder; never a worktree). For a factory whose clones are themselves disposable. Best in `config.local.json` (a path is a machine's) |
+
+The environment variable `KAIZEN_STATE_DIR` does the same for every repository on the machine, one
+sub-folder per repository (named after its `origin` URL — `github.com-acme-shop` — or, without one, the main clone's
+folder name and a hash of its place); `state.dir` wins over it. Set it in the environment of the process
+that starts Claude Code and runs `node $K` (the orchestrator, a shell profile), the same for both. A change of `state.dir` that **Claude** makes is a loosening (the
+gates read their records from that folder): stopped once, then your call.

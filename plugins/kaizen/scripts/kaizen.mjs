@@ -22,6 +22,7 @@
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
+//   node kaizen.mjs evidence [--json] [--base <ref>]   what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 //   node kaizen.mjs pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …   PR follow-up (pr.mjs)
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
@@ -31,12 +32,13 @@ import { isSpecFile, readAgentSkills } from './agentskills.mjs';
 import { computeMetrics, parseSince, workItems } from './metrics.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
+import { evidence, formatEvidence } from './evidence.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
 import { contractStatus, setPhase } from './contract.mjs';
 import { checkPush, currentBranch, reviewStatus } from './review-state.mjs';
-import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, verifyCommands, walkMarkdown } from './lib.mjs';
+import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, stateDir, stateDirs, stateFile, verifyCommands, walkMarkdown } from './lib.mjs';
 
 const argv = process.argv.slice(2);
 const flags = {};
@@ -71,14 +73,6 @@ function requireRepo() {
 // Paths shown POSIX-style, including on Windows: git, Node and the skills accept them as is.
 const rel = (root, p) => relative(root, p).split(sep).join('/') || '.';
 
-function ensureStateDir(root) {
-  const dir = join(root, '.kaizen', 'state');
-  mkdirSync(dir, { recursive: true });
-  const gi = join(dir, '.gitignore');
-  if (!existsSync(gi)) writeFileSync(gi, '*\n');
-  return dir;
-}
-
 function paths(root) {
   const docs = docsRoot(root, loadConfig(root));
   return {
@@ -105,7 +99,6 @@ function cmdInit(root) {
     writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`);
     created.push('.kaizen/config.json');
   }
-  ensureStateDir(root);
   const docs = docsRoot(root);
   for (const sub of ['learnings']) {
     const d = join(docs, sub);
@@ -233,7 +226,11 @@ function repoStatus(root) {
     if (launch) n.launch = launch;
     if (launch && n.command === '/kaizen:build' && config.models.build_fork === true) n.fork = '/kaizen:build-fork';
   }
+  const dirs = stateDirs(root);
   return {
+    // A contract for orchestrators (docs/reference/cli.md): next[0].command is the command to run, next[].why
+    // the reason; `state` the folders in use.
+    schema: 'kaizen.status/1',
     repo: basename(root),
     branch,
     default_branch: def,
@@ -244,6 +241,7 @@ function repoStatus(root) {
     learnings,
     gate: { active: Boolean(gate?.active), blocks: gate?.blocks || 0, since: gate?.since || null },
     review: review ? { verdict: review.review?.verdict || null, depth: review.review?.depth || null, push_allowed: review.push.allowed, reason: review.push.reason } : null,
+    state: { shared: dirs.shared, branch: dirs.branch, worktree: dirs.worktree },
     next,
   };
 }
@@ -303,7 +301,7 @@ try {
     }
     case 'gate': {
       const root = requireRepo();
-      const file = join(ensureStateDir(root), 'gate.json');
+      const file = stateFile(root, 'gate.json');
       if (sub === 'status') out(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { active: false });
       else if (sub === 'off') {
         rmSync(file, { force: true });
@@ -399,6 +397,19 @@ try {
       for (const [kind, v] of Object.entries(workItems(root, from, config)?.by_kind || {})) out(`  · ${kind}: median ${v.cost_median} over ${v.items} item(s)`);
       break;
     }
+    case 'evidence': {
+      // What a factory checks before it accepts the PR: kaizen.evidence/1. Exit 0 ready, 3 not ready.
+      // A factory reads the exit code: a mistyped flag (`--bsae`) must not pass for a check against the default base.
+      const unknown = Object.keys(flags).filter((f) => !['json', 'base'].includes(f));
+      if (unknown.length) die(`evidence: unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')} (usage: evidence [--json] [--base <ref>])`);
+      if (flags.base === true || flags.base === '') die('evidence: --base needs a ref (usage: evidence [--json] [--base <ref>])');
+      const root = requireRepo();
+      // An unset $BASE or a ref that is not there: a usage error, never a silent default or an unread base.
+      if (typeof flags.base === 'string' && git(root, ['rev-parse', '--verify', '--quiet', `${flags.base}^{commit}`], { allowFail: true }) === null) die(`evidence: --base ${flags.base}: no such commit`);
+      const e = evidence(root, { base: typeof flags.base === 'string' ? flags.base : null });
+      out(flags.json ? e : formatEvidence(e));
+      process.exit(e.ready ? 0 : 3);
+    }
     case 'metrics': {
       const root = requireRepo();
       out(computeMetrics(root, { since: flags.since || '90d', useGitHub: !flags['no-github'] }));
@@ -406,7 +417,8 @@ try {
     }
     case 'pr': {
       const root = requireRepo();
-      const stateRoot = ensureStateDir(root);
+      // PR follow-up is shared state: `watch` may outlive the worktree that opened the PR.
+      const stateRoot = stateDir(root, 'shared');
       const opts = {
         pr: flags.pr,
         repo: flags.repo,

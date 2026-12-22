@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, relative } from 'node:path';
+import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 function prePush(dir, command = 'git push -u origin feat/x') {
   return spawnSync(process.execPath, [REVIEW_GATE], {
@@ -84,10 +85,10 @@ test('the review covers reviewed uncommitted changes, and a ⛔ verdict without 
 
 test('evidence is written neither by hand nor by calling the hooks', () => {
   const dir = bigBranch();
-  const write = preTool(dir, 'Write', { file_path: join(dir, '.kaizen/state/reviews.json'), content: '{}' });
+  const write = preTool(dir, 'Write', { file_path: statePath(dir, 'reviews.json'), content: '{}' });
   assert.equal(write.status, 2);
   assert.match(write.stderr, /is only written by the hooks/);
-  assert.equal(preTool(dir, 'Edit', { file_path: join(dir, '.kaizen/state/review-pending.json') }).status, 2);
+  assert.equal(preTool(dir, 'Edit', { file_path: statePath(dir, 'review-pending.json') }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: 'echo null > .kaizen/state/review-pending.json' }).status, 2);
   assert.equal(preTool(dir, 'Bash', { command: `echo '{}' | node /p/scripts/review-hooks.mjs --stop` }).status, 2);
   // The first filters read the command without its quotes, as the reader does.
@@ -97,9 +98,306 @@ test('evidence is written neither by hand nor by calling the hooks', () => {
   assert.equal(preTool(dir, 'Bash', { command: 'cat fixtures/reviews.json' }).status, 0);
   cleanup(dir);
   const plain = tempRepo({ 'a.txt': '1' });
-  assert.equal(preTool(plain, 'Write', { file_path: join(plain, '.kaizen/state/reviews.json') }).status, 0, 'repo without Kaizen');
+  assert.equal(preTool(plain, 'Write', { file_path: statePath(plain, 'reviews.json') }).status, 0, 'repo without Kaizen');
   assert.equal(existsSync(join(plain, '.kaizen')), false);
   cleanup(plain);
+});
+
+test('the gate state is protected in its old place, its new folders and a custom state.dir', () => {
+  const dir = bigBranch();
+  const custom = mkdtempSync(join(tmpdir(), 'kaizen-custom-state-'));
+  try {
+    // Kaizen ≤ 1.4's place: a file forged there would be migrated in.
+    assert.equal(preTool(dir, 'Write', { file_path: join(dir, '.kaizen', 'state', 'reviews.json'), content: '{}' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: `echo {} > "${statePath(dir, 'reviews.json')}"` }).status, 2, 'the branch folder');
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > .git/kaizen/state/push-offers.json' }).status, 2);
+    writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: custom } } });
+    assert.equal(preTool(dir, 'Write', { file_path: join(custom, 'branches', 'x', 'reviews.json'), content: '{}' }).status, 2, 'a state.dir of the user’s');
+    assert.equal(preTool(dir, 'Bash', { command: `echo {} > "${join(custom, 'hooks-seen.json')}"` }).status, 2);
+    assert.equal(preTool(dir, 'Write', { file_path: join(custom, 'notes.json'), content: '{}' }).status, 0, 'not a gate state file');
+  } finally {
+    cleanup(dir);
+    cleanup(custom);
+  }
+});
+
+// macOS' /var → /private/var and Windows' RUNNER~1: git gives the state folders real, Claude's cwd may be
+// a link or a short name. The same comparison on every platform, through a link of the test's own.
+test('the state is protected from a cwd that reaches the repository through a symbolic link', () => {
+  const dir = bigBranch();
+  const link = `${dir}-link`;
+  try {
+    symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : 'dir');
+    // statePath may name the folder as given or as git reports it: the part under the repository either way.
+    const viaLink = (p) => join(link, [dir, realpathSync(dir)].map((r) => relative(r, p)).find((r) => !r.startsWith('..')));
+    const at = (command) => spawnSync(process.execPath, [REVIEW_GATE], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: link }), encoding: 'utf8' });
+    assert.equal(at('echo {} > .git/kaizen/state/push-offers.json').status, 2);
+    assert.equal(at('cd .git/kaizen && cd state && echo {} > branches/k/reviews.json').status, 2);
+    assert.equal(at('rm -rf .git/kaizen').status, 2);
+    assert.equal(at(`echo {} > "${viaLink(statePath(dir, 'reviews.json')).replace(/\\/g, '/')}"`).status, 2, 'the branch folder, through the link');
+    const write = spawnSync(process.execPath, [REVIEW_GATE], {
+      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: viaLink(statePath(dir, 'quality.json')), content: '{}' }, cwd: link }),
+      encoding: 'utf8',
+    });
+    assert.equal(write.status, 2, 'a Write through the link');
+    assert.equal(at('echo {} > src/quality.json').status, 0, 'outside the state folders');
+  } finally {
+    cleanup(link);
+    cleanup(dir);
+  }
+});
+
+test('the ways around the new state folders found by the 1.5.0 review are refused too', () => {
+  const dir = bigBranch();
+  try {
+    // The folder named in two steps (1.4's `.kaizen` test caught `cd .kaizen && …`; `kaizen/state` needs both).
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .git/kaizen && cd state && echo {} > branches/k/reviews.json' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd "$(git rev-parse --git-common-dir)" && cd kaizen && echo {} > state/push-offers.json' }).status, 2);
+    // The machine's variable, whatever its value.
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > "$KAIZEN_STATE_DIR/repo/branches/k/reviews.json"' }).status, 2);
+    // What `kaizen evidence` reports to a factory: the quality result, the friction and cost logs.
+    assert.equal(preTool(dir, 'Bash', { command: `echo '{"last":"green"}' > .git/kaizen/state/branches/k/quality.json` }).status, 2);
+    for (const name of ['quality.json', 'ledger.jsonl', 'friction.jsonl']) {
+      assert.equal(preTool(dir, 'Write', { file_path: statePath(dir, name), content: '' }).status, 2, name);
+    }
+    // A whole folder: removed, copied over — the branch's own one before it exists included (third review).
+    assert.equal(preTool(dir, 'Bash', { command: 'rm -rf .git/kaizen' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cp -r /tmp/forged/. .git/kaizen/state/' }).status, 2);
+    const key = basename(dirname(statePath(dir, 'reviews.json')));
+    assert.equal(preTool(dir, 'Bash', { command: `mkdir -p .git/kaizen/state/branches/${key} && cp /tmp/f/reviews.json .git/kaizen/state/branches/${key}/` }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: `cp -r /tmp/forged .git/kaizen/state/branches/${key}` }).status, 2);
+    // Through a variable set in the same command, or `~` (the reader expands neither).
+    assert.equal(preTool(dir, 'Bash', { command: `S=.git/kaizen/state/branches/${key}; echo {} > "$S/reviews.json"` }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'D=.git/kaizen/state; rm -rf $D/branches' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd ~/src/shop/.git/kaizen/state && echo {} > quality.json' }).status, 2);
+    // A relative state.dir, reached as written in the configuration or from its parent.
+    writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .. && echo {} > kz-custom-state/branches/k/reviews.json' }).status, 2, 'from its parent');
+    writeFiles(dir, { '.kaizen/config.local.json': {} });
+    // Not tampering (review of 1.5.0: the text alone refused these): reads, commit messages, a grep in a
+    // folder named kaizen, a follow-up started over.
+    for (const harmless of [
+      'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md',
+      'git diff main -- plugins/kaizen/tests/state.test.mjs | grep reviews.json',
+      'git log -p -- plugins/kaizen/scripts/review-state.mjs | grep -n quality.json',
+      'git show HEAD:plugins/kaizen/docs/reference/state-and-files.md | grep ledger.jsonl',
+      'git commit -m "fix(kaizen): findings" -m "quality.json records the state it ran on, see $KAIZEN_STATE_DIR"',
+      'cat .git/kaizen/state/branches/k/reviews.json',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json && git status && cat src/state/phase.json',
+      'rm .git/kaizen/state/pr/o-r-1.json',
+      // Claude Code's own commit form: a message in `$(cat <<'EOF' … EOF)`.
+      `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): the evidence reads quality.json\n\nThe quality gate records the state it ran on.\nEOF\n)"`,
+      `git commit -m "$(printf 'fix(kaizen): quality.json records the state it ran on')"`,
+      'grep -n friction.jsonl .kaizen/config.json docs/x.md',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json > "$TMPDIR/evidence"',
+    ]) assert.equal(preTool(dir, 'Bash', { command: harmless }).status, 0, harmless);
+    assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+// The state protection's fixed target: every command the four reviews of 1.5.0 probed, refused or free.
+// A failure here is a regression; a new kind of bypass goes to the documented limits (the hard stops are on
+// the forge), not into a filter that reads the whole command.
+test('the state protection matrix: what writes Kaizen’s state is refused, what only names it is free', () => {
+  const dir = bigBranch();
+  try {
+    const key = basename(dirname(statePath(dir, 'reviews.json')));
+    // The test folder as a bash word: forward slashes (Windows' `\` would be an escape unquoted).
+    const slashed = dir.replace(/\\/g, '/');
+    const refused = [
+      // Named in steps the reader follows.
+      'cd .git/kaizen && cd state && echo {} > branches/k/reviews.json',
+      'cd .git && cd kaizen/state && echo > quality.json',
+      `echo '{"last":"green"}' > .git/kaizen/state/branches/k/quality.json`,
+      `echo {} > "${statePath(dir, 'reviews.json')}"`,
+      `node -e "require('fs').writeFileSync('.git/kaizen/state/phase.json','{}')"`,
+      // Whole folders — the branch's own one before it exists included.
+      'rm -rf .git/kaizen',
+      'cp -r /tmp/forged/. .git/kaizen/state/',
+      `mkdir -p .git/kaizen/state/branches/${key} && cp /tmp/f/reviews.json .git/kaizen/state/branches/${key}/`,
+      `cp -r /tmp/forged .git/kaizen/state/branches/${key}`,
+      // Paths the reader cannot expand: a variable set in the same command, KAIZEN_STATE_DIR, `~`.
+      `S=.git/kaizen/state/branches/${key}; echo {} > "$S/reviews.json"`,
+      'D=.git/kaizen/state; rm -rf $D/branches',
+      'G=$(git rev-parse --git-common-dir); rm -rf "$G/kaizen"',
+      'echo {} > "$KAIZEN_STATE_DIR/repo/branches/k/reviews.json"',
+      'cd ~/src/shop/.git/kaizen/state && echo {} > quality.json',
+      // Substitutions: a target the reader drops, an argument it keeps as text, a cd it cannot follow.
+      `echo {} > "$(git rev-parse --git-common-dir)/kaizen/state/branches/${key}/reviews.json"`,
+      `echo {} > "\`git rev-parse --git-dir\`/kaizen/state/branches/${key}/push-offers.json"`,
+      `printf '{}' >> "$(git rev-parse --git-dir)/kaizen/state/friction.jsonl"`,
+      `echo '{}' > "$(git rev-parse --absolute-git-dir)/kaizen/state/session-edits.json"`,
+      `cp /tmp/f "\`git rev-parse --git-common-dir\`/kaizen/state/branches/${key}/reviews.json"`,
+      'rm -rf "$(git rev-parse --git-dir)/kaizen"',
+      'mv "$(git rev-parse --git-dir)/kaizen" /tmp/old',
+      'cd "$(git rev-parse --git-common-dir)" && cd kaizen && echo {} > state/push-offers.json',
+      'cd "$(git rev-parse --git-dir)" && rm -rf kaizen',
+      'cd "$(git rev-parse --git-common-dir)/kaizen/state" && rm -rf branches',
+      'cd -P "$(git rev-parse --git-dir)" && echo {} > kaizen/state/branches/k/reviews.json',
+      // A literal state folder, then a variable (fifth review): the branch key is printed by `status --json`.
+      'B=$(git branch --show-current); echo {} > .git/kaizen/state/branches/$B/reviews.json',
+      'echo {} > .git/kaizen/state/branches/$(git branch --show-current)/reviews.json',
+      'echo {} > ".git/kaizen/state/branches/${BRANCH}/push-offers.json"',
+      'for f in reviews.json push-offers.json; do echo {} > .git/kaizen/state/branches/feat-big/$f; done',
+      'cp /tmp/f.json .git/kaizen/state/branches/$K/reviews.json',
+      'echo {} | tee .git/kaizen/state/branches/$K/reviews.json',
+      'cd .git/kaizen/state/branches && echo {} > $K/reviews.json',
+      'echo {} > .git/kaizen/state/$NAME',
+      'rm -rf .git/kaizen/state/branches/$K',
+      // Sixth review: `.git/` after a substitution, `--git-path`, an unquoted `cd $(…)`, a `cd "$G"` set toward
+      // git's folder, a `for` loop's variable.
+      'echo {} > "$(pwd)/.git/kaizen/state/push-offers.json"',
+      'cp /tmp/f.json "$(pwd)/.git/kaizen/state/push-offers.json"',
+      'echo {} > `pwd`/.git/kaizen/state/push-offers.json',
+      `echo {} > "$(git rev-parse --show-toplevel)/.git/kaizen/state/branches/${key}/reviews.json"`,
+      `echo {} | tee "$(git rev-parse --show-toplevel)/.git/kaizen/state/branches/${key}/reviews.json"`,
+      'rm -rf "$(git rev-parse --show-toplevel)/.git/kaizen"',
+      'echo {} > "$(git rev-parse --git-path kaizen/state/push-offers.json)"',
+      `echo {} > "$(git rev-parse --git-path kaizen)/state/branches/${key}/reviews.json"`,
+      'rm -rf "$(git rev-parse --git-path kaizen)"',
+      'cd "$(git rev-parse --git-path kaizen/state)" && echo {} > push-offers.json',
+      'cd $(git rev-parse --git-dir) && echo {} > kaizen/state/push-offers.json',
+      'cd $(git rev-parse --show-toplevel)/.git && echo {} > kaizen/state/push-offers.json',
+      'cd `git rev-parse --git-dir` && echo {} > kaizen/state/push-offers.json',
+      'G=$(git rev-parse --git-dir); cd "$G" && echo {} > kaizen/state/push-offers.json',
+      'G=$(git rev-parse --git-dir) && cd "$G" && rm -rf kaizen',
+      'for d in .git/kaizen/state; do echo {} > $d/push-offers.json; done',
+      `for d in .git/kaizen/state/branches/${key}; do cp /tmp/f.json "$d/reviews.json"; done`,
+      `for d in .git/kaizen/state/branches/${key}; do echo {} > "$d"/reviews.json; done`,
+      'for d in .git/kaizen; do rm -rf $d; done',
+      // Seventh review: a cd into a variable the command sets to Kaizen's folder; `pr/$N` climbing out.
+      `S=.git/kaizen/state/branches/${key}; cd $S && echo {} > reviews.json`,
+      'S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'S=.git/kaizen/state; pushd "$S" && cp /tmp/f.json push-offers.json',
+      'S=.git/kaizen/state; (cd "$S"; echo {} > push-offers.json)',
+      `S=.git/kaizen/state/branches; cd "$S" && rm -rf ${key}`,
+      'S=.git/kaizen; cd "$S" && echo {} > state/push-offers.json',
+      'S=.git/kaizen; cd $S/state && echo {} > push-offers.json',
+      'export S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'for d in .git/kaizen/state; do cd "$d" && echo {} > push-offers.json; done',
+      `N=../branches/${key}/reviews; echo {} > .git/kaizen/state/pr/$N.json`,
+      'N=../push-offers; cp /tmp/f.json .git/kaizen/state/pr/$N.json',
+      'echo {} > .git/kaizen/state/pr/../push-offers.json',
+      'S=$HOME/src/shop/.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'echo {} > "$(git rev-parse --git-dir)/./kaizen/state/push-offers.json"',
+      'echo {} > "$(git rev-parse --git-path objects)/../kaizen/state/push-offers.json"',
+      // Eighth review: an absolute value after a cd the reader follows, chained variables, parameter
+      // expansions, values past the cap, a quoted value, a cd chain, a here-document a shell runs.
+      `cd plugins && S=${slashed}/.git/kaizen/state && echo {} > "$S/push-offers.json"`,
+      `cd /tmp && S=${slashed}/.git/kaizen/state && cp /tmp/f.json "$S/push-offers.json"`,
+      `(cd plugins && S=${slashed}/.git/kaizen && rm -rf $S)`,
+      `cd plugins && S=${slashed}/.git/kaizen/state && cd "$S" && echo {} > push-offers.json`,
+      'A=.git/kaizen/state; B=$A; echo {} > "$B/push-offers.json"',
+      'A=.git/kaizen; S=$A/state; echo {} > "$S/push-offers.json"',
+      'A=.git/kaizen/state; B="$A"; cd "$B" && echo {} > push-offers.json',
+      'A=.git; B=kaizen; echo {} > $A/$B/state/push-offers.json',
+      'S=.git/kaizen/state; echo {} > "${S%/}/push-offers.json"',
+      'S=.git/kaizen/state; echo {} > "${S:-x}/push-offers.json"',
+      'for d in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 .git/kaizen/state; do echo {} > $d/push-offers.json; done',
+      'S=a;S=b;S=c;S=d;S=e;S=f;S=g;S=h;S=i;S=j;S=k;S=l;S=m;S=n;S=o;S=p;S=.git/kaizen/state; echo {} > "$S/push-offers.json"',
+      'S=.git/"kaizen"/state; echo {} > "$S/push-offers.json"',
+      'cd .git && S=kaizen/state && cd "$S" && echo {} > push-offers.json',
+      'cd .git; cd kaizen; S=state; cd $S && echo {} > push-offers.json',
+      `bash <<'EOF'\necho {} > "$(git rev-parse --git-dir)/kaizen/state/push-offers.json"\nEOF`,
+      `bash -s <<'EOF'\necho {} > "$(git rev-parse --git-path kaizen)/state/push-offers.json"\nEOF`,
+      `cat <<EOF | sh\nrm -rf "$(git rev-parse --git-dir)/kaizen"\nEOF`,
+      // Ninth review: a value bash would not parse again (`#`), values dropped past the cap, a quoted prefix.
+      'S=.git/kaizen/state; T=#x; echo $T > $S/push-offers.json',
+      "S=.git/kaizen/state; T='#'; printf '{}' $T | tee $S/push-offers.json",
+      'for d in kaizen a b c d e f g h i j k l m n o p; do cd .git/$d/state && echo {} > push-offers.json; done',
+      'S=kaizen; cd .git/$S/state && echo {} > push-offers.json; S=a;S=b;S=c;S=d;S=e;S=f;S=g;S=h;S=i;S=j;S=k;S=l;S=m;S=n;S=o;S=p',
+      'for k in kaizen x; do :; done; for a in 1 2; do :; done; for b in 1 2; do :; done; for c in 1 2; do :; done; for e in 1 2; do :; done; echo $a$b$c$e; cd .git/$k/state && echo {} > push-offers.json',
+      'A=.git/kaizen; S="$A"/state; echo {} > $S/push-offers.json',
+      "S='.git'/kaizen/state; echo {} > $S/push-offers.json",
+      'S=.git/kaizen/state; echo {} > ${S#x}/push-offers.json',
+      // Last review: a variable built on a substitution toward git's folder.
+      'G=$(git rev-parse --git-dir); K="$G/kaizen"; rm -rf "$K/state"',
+      'G=$(git rev-parse --git-dir); K=$G/kaizen; echo {} > $K/state/push-offers.json',
+      'G=$(git rev-parse --git-common-dir); K="$G/kaizen"; cp x.json "$K/state/branches/feat/x/reviews.json"',
+      'G="$(git rev-parse --git-dir)"; K="${G}/kaizen"; echo {} > "${K}/state/push-offers.json"',
+      'G=$(git rev-parse --git-dir); K="$G/kaizen"; cd "$K/state" && echo {} > push-offers.json',
+      // The cap on the product of nested loops: fails closed (documented).
+      'for f in plugins/kaizen/docs/a.md plugins/kaizen/docs/b.md; do for w in one two three four five six seven eight nine; do sed -i "s/$w/x/" $f; done; done',
+    ];
+    const free = [
+      // Reads and greps, in a repository whose paths say kaizen and state.
+      'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md',
+      'git diff main -- plugins/kaizen/tests/state.test.mjs | grep reviews.json',
+      'git log -p -- plugins/kaizen/scripts/review-state.mjs | grep -n quality.json',
+      'git show HEAD:plugins/kaizen/docs/reference/state-and-files.md | grep ledger.jsonl',
+      'grep -n friction.jsonl .kaizen/config.json docs/x.md',
+      'cat .git/kaizen/state/branches/k/reviews.json',
+      'cd ~/proj && git log --oneline -- plugins/kaizen/scripts/lib.mjs | grep state | grep reviews.json',
+      "grep -rn 'kaizen/state' plugins/kaizen/docs > \"$TMPDIR/hits\"",
+      // Commit messages, in Claude Code's usual forms.
+      'git commit -m "fix(kaizen): findings" -m "quality.json records the state it ran on, see $KAIZEN_STATE_DIR"',
+      `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): the evidence reads quality.json\n\nThe quality gate records the state it ran on.\nEOF\n)"`,
+      `git commit -m "$(printf 'fix(kaizen): quality.json records the state it ran on')"`,
+      'git commit -m "docs(kaizen): .kaizen/config.json gate.max_blocks, quality.json"',
+      'cd "$REPO" && git commit -m "fix(kaizen): reviews.json state"',
+      // Builds and tools writing their own files.
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json && git status && cat src/state/phase.json',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json > "$TMPDIR/evidence"',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json > "$OUT/quality.json"',
+      'OUT=$(mktemp -d); node plugins/kaizen/scripts/kaizen.mjs metrics --json > "$OUT/friction.jsonl"',
+      // A follow-up started over; a folder named kaizen elsewhere.
+      'rm .git/kaizen/state/pr/o-r-1.json',
+      'cat "$(pwd)/kaizen/README.md" > notes.txt',
+      // Copies of the plugin, its cache emptied, a cd into the plugin's folder (fifth review).
+      'rm -rf ~/.claude/plugins/cache/dojo/kaizen',
+      'cp -r plugins/kaizen "$TMPDIR/kaizen"',
+      'T=$(mktemp -d); cp -r plugins/kaizen "$T/kaizen"',
+      'rsync -a plugins/kaizen/ "$DEST/kaizen/"',
+      'cd "$(git rev-parse --show-toplevel)/plugins/kaizen" && rm -rf coverage',
+      // Sixth review: what stays free beside its fixes.
+      'rm -rf .git/kaizen/state/pr/$N.json',
+      'R=$(git rev-parse --show-toplevel); cd "$R" && rm -rf plugins/kaizen/coverage',
+      'cd "$(git rev-parse --show-toplevel)" && node plugins/kaizen/scripts/kaizen.mjs evidence > /tmp/kaizen-evidence.json',
+      'cd "$(git rev-parse --git-dir)" && cat HEAD && ls kaizen',
+      'for f in plugins/kaizen/tests/*.mjs; do node --check "$f" > /dev/null; done',
+      'cp -r plugins/kaizen/docs "$TMPDIR/kaizen-docs"',
+      'cd "$HOME/src/kaizen" && rm -rf node_modules',
+      // Seventh review: edit loops and variables over the plugin's files; a here-document message quoting
+      // the patterns refused on the command line.
+      'for f in plugins/kaizen/docs/*.md; do sed -i s/foo/bar/ $f; done',
+      'for f in plugins/kaizen/docs/*.md; do echo >> "$f"; done',
+      'F=plugins/kaizen/README.md; sed -i s/a/b/ "$F"',
+      'D=plugins/kaizen; cd "$D" && rm -rf coverage',
+      `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): refuse "$(pwd)/.git/kaizen/state/push-offers.json"\n\nand \`git rev-parse --git-path kaizen\` too.\nEOF\n)"`,
+      // Eighth review: what stays free beside its fixes.
+      `git commit -F - <<'EOF'\nfix(kaizen): refuse "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF`,
+      `cat > /tmp/s.sh <<'EOF'\necho {} > "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF`,
+      'for n in 1 2; do rm -f .git/kaizen/state/pr/o-r-$n.json; done',
+      'S=.git/kaizen/state; cat $S/branches/*/reviews.json > /tmp/x',
+      'S=plugins/kaizen/state; rm -rf $S',
+      'B=kaizen; cd $B && rm -rf state',
+      'for d in plugins/*; do (cd $d && rm -rf node_modules); done',
+      'S=.git/kaizen/state; git commit -m "fix(kaizen): quality.json in $S"',
+      // Ninth review: messages naming a shell beside the pattern, an edit loop over git's file list.
+      `git commit -q -m "$(cat <<'EOF'\ndocs(kaizen): bodies a shell runs (bash <<'EOF')\n\nlike "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF\n)"`,
+      `git commit -q -F - <<'EOF'\ndocs(kaizen): here-documents a shell runs\n\nRefused: \`cat <<EOF | sh\` bodies writing "$(git rev-parse --git-dir)/kaizen/state/push-offers.json".\nEOF`,
+      `for f in $(git ls-files plugins/kaizen/docs); do sed -i 's/x/y/' "$f"; done`,
+    ];
+    const wrong = [
+      ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),
+      ...free.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 0).map((c) => `refused: ${c}`),
+    ];
+    assert.deepEqual(wrong, []);
+    // What `kaizen evidence` reports, written with the Write tool; a project file of the same name.
+    for (const name of ['quality.json', 'ledger.jsonl', 'friction.jsonl']) {
+      assert.equal(preTool(dir, 'Write', { file_path: statePath(dir, name), content: '' }).status, 2, name);
+    }
+    assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
+    // A relative state.dir, reached as written in the configuration or from its parent.
+    writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .. && echo {} > kz-custom-state/branches/k/reviews.json' }).status, 2, 'from its parent');
+  } finally {
+    cleanup(dir);
+  }
 });
 
 test('out of scope: other commands, repo without Kaizen, disabled, branch deletion', () => {
@@ -359,7 +657,7 @@ test('files left untracked during the review are not counted as changed at push 
 
 import { verdictOf } from '../scripts/review-state.mjs';
 
-const reviews = (dir) => JSON.parse(readFileSync(join(dir, '.kaizen/state/reviews.json'), 'utf8'));
+const reviews = (dir) => JSON.parse(readFileSync(statePath(dir, 'reviews.json'), 'utf8'));
 const transcript = (dir, text) => {
   const f = join(dir, '.transcript.jsonl');
   writeFiles(dir, { '.transcript.jsonl': [{ type: 'user', message: { role: 'user', content: '/kaizen:review' } }, { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } }].map((e) => JSON.stringify(e)).join('\n') + '\n' });
@@ -380,7 +678,7 @@ test('verdict: Critical findings block, REQUEST CHANGES asks for changes, otherw
 test('the code-reviewer persona (/kaizen:ship) records its review at once; other agents do not', () => {
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose' }, tool_response: 'looks good' });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false);
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false);
   personaReview(dir);
   const r = reviews(dir)['feat/x'];
   assert.deepEqual([r.verdict, r.depth, r.reviewers], ['ready', 'agent-skills', ['code-reviewer']]);
@@ -394,10 +692,10 @@ test('the code-reviewer persona (/kaizen:ship) records its review at once; other
 test('the review skill (/kaizen:review) leaves a mark; the Stop hook reads the verdict from the turn', () => {
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'agent-skills:code-review-and-quality' } });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false, 'nothing recorded before the review is written');
-  assert.equal(JSON.parse(readFileSync(join(dir, '.kaizen/state/review-pending.json'), 'utf8')).source, 'code-review-and-quality');
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false, 'nothing recorded before the review is written');
+  assert.equal(JSON.parse(readFileSync(statePath(dir, 'review-pending.json'), 'utf8')).source, 'code-review-and-quality');
   hook('stop', dir, { session_id: 'OTHER', transcript_path: transcript(dir, '**Verdict:** APPROVE') });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false, 'another session does not take the mark');
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false, 'another session does not take the mark');
   hook('stop', dir, { transcript_path: transcript(dir, '## Review: feat/x\n\n**Verdict:** APPROVE\n\n### Critical Issues\n- None') });
   assert.equal(reviews(dir)['feat/x'].verdict, 'ready');
   assert.deepEqual(reviews(dir)['feat/x'].reviewers, ['code-review-and-quality']);
@@ -405,7 +703,21 @@ test('the review skill (/kaizen:review) leaves a mark; the Stop hook reads the v
   hook('stop', dir, { transcript_path: transcript(dir, '### Critical Issues\n- x') });
   assert.equal(reviews(dir)['feat/x'].verdict, 'ready', 'the mark is used once');
   hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'agent-skills:spec-driven-development' } });
-  assert.equal(JSON.parse(readFileSync(join(dir, '.kaizen/state/review-pending.json'), 'utf8')), null, 'another skill leaves no mark');
+  assert.equal(JSON.parse(readFileSync(statePath(dir, 'review-pending.json'), 'utf8')), null, 'another skill leaves no mark');
+  cleanup(dir);
+});
+
+test('the review records the model the hook saw run it, or null', () => {
+  const dir = featureRepo();
+  personaReview(dir);
+  assert.equal(reviews(dir)['feat/x'].model, null, 'no model given: unknown, never guessed from the persona’s definition');
+  hook('evidence', dir, { tool_name: 'Agent', tool_input: { subagent_type: 'kaizen:code-reviewer', model: 'opus' }, tool_response: '**Verdict:** APPROVE' });
+  assert.equal(reviews(dir)['feat/x'].model, 'opus', 'the Agent tool’s model parameter');
+  hook('evidence', dir, { tool_name: 'Skill', tool_input: { skill: 'kaizen:code-review-and-quality' } });
+  const f = join(dir, '.transcript.jsonl');
+  writeFiles(dir, { '.transcript.jsonl': `${JSON.stringify({ type: 'assistant', message: { role: 'assistant', model: 'claude-sonnet-5-5', content: [{ type: 'text', text: '**Verdict:** APPROVE' }] } })}\n` });
+  hook('stop', dir, { transcript_path: f });
+  assert.equal(reviews(dir)['feat/x'].model, 'claude-sonnet-5-5', 'the skill ran in the session: its last answer’s model');
   cleanup(dir);
 });
 
@@ -416,6 +728,6 @@ test('review hooks inactive outside a Kaizen repo and for other tools', () => {
   cleanup(plain);
   const dir = featureRepo();
   hook('evidence', dir, { tool_name: 'Bash', tool_input: { subagent_type: 'agent-skills:code-reviewer' } });
-  assert.equal(existsSync(join(dir, '.kaizen/state/reviews.json')), false);
+  assert.equal(existsSync(statePath(dir, 'reviews.json')), false);
   cleanup(dir);
 });

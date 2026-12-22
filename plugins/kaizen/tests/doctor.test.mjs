@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PLUGIN, REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
+import { PLUGIN, REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const check = (r, id) => r.json.checks.find((c) => c.id === id);
 
@@ -64,7 +64,7 @@ test('the heartbeat is only written in a Kaizen repo', () => {
 test('the heartbeat file is protected from direct writes', () => {
   const dir = featureRepo();
   const r = spawnSync(process.execPath, [REVIEW_GATE], {
-    input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: join(dir, '.kaizen', 'state', 'hooks-seen.json') }, cwd: dir }),
+    input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: statePath(dir, 'hooks-seen.json') }, cwd: dir }),
     encoding: 'utf8',
   });
   assert.equal(r.status, 2);

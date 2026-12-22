@@ -5,11 +5,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { GATE, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles } from './helpers.mjs';
+import { GATE, POST_EDIT, cleanup, cli, gitc, hook, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const stop = (dir, session = 'S1') => spawnSync(process.execPath, [GATE], { input: JSON.stringify({ cwd: dir, session_id: session }), encoding: 'utf8' });
 const edit = (dir, file, session = 'S1', tool = 'Edit') => hook(POST_EDIT, { cwd: dir, session_id: session, tool_name: tool, tool_input: { file_path: join(dir, file) } });
-const gate = (dir) => (existsSync(join(dir, '.kaizen/state/gate.json')) ? JSON.parse(readFileSync(join(dir, '.kaizen/state/gate.json'), 'utf8')) : null);
+const gate = (dir) => (existsSync(statePath(dir, 'gate.json')) ? JSON.parse(readFileSync(statePath(dir, 'gate.json'), 'utf8')) : null);
 const repoWithTest = (exitCode, extra = {}) => tempRepo({ '.kaizen/config.json': { verify: { test: `node -e "process.exit(${exitCode})"` }, gate: { max_blocks: 2 }, ...extra }, 'app.js': '1\n' });
 
 test('no code edited: the Stop hook runs nothing and lets the turn end', () => {
@@ -39,9 +39,29 @@ test('code edited and checks red: blocks (exit 2) up to max_blocks, then lets th
   cleanup(dir);
 });
 
+test('the gate’s last result on the branch outlives gate.json (quality.json, read by kaizen evidence)', () => {
+  const red = repoWithTest(1);
+  const quality = (dir) => JSON.parse(readFileSync(statePath(dir, 'quality.json'), 'utf8'));
+  edit(red, 'app.js');
+  stop(red);
+  assert.deepEqual([quality(red).last, quality(red).blocks], ['red', 1]);
+  stop(red);
+  stop(red);
+  assert.equal(gate(red), null, 'released');
+  assert.deepEqual([quality(red).last, quality(red).blocks], ['red', 2], 'released after max_blocks: still red');
+  cleanup(red);
+  const green = repoWithTest(0);
+  edit(green, 'app.js');
+  stop(green);
+  assert.equal(gate(green), null);
+  assert.equal(quality(green).last, 'green');
+  assert.match(quality(green).head, /^[0-9a-f]{40}$/);
+  cleanup(green);
+});
+
 test('models.enabled: from block escalate_after on, the report asks for an Opus subagent; the first escalation is logged', () => {
   const dir = repoWithTest(1, { gate: { max_blocks: 3 }, models: { enabled: true, escalate_after: 2 } });
-  const friction = () => readFileSync(join(dir, '.kaizen/state/friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const friction = () => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   edit(dir, 'app.js');
   const first = stop(dir);
   assert.equal(first.status, 2);
@@ -62,7 +82,7 @@ test('models off (the default): no escalation, whatever the number of blocks', (
   const dir = repoWithTest(1, { gate: { max_blocks: 3 }, models: { escalate_after: 1 } });
   edit(dir, 'app.js');
   for (let i = 0; i < 3; i++) assert.doesNotMatch(stop(dir).stderr, /Escalate/);
-  assert.ok(!readFileSync(join(dir, '.kaizen/state/friction.jsonl'), 'utf8').includes('escalated'));
+  assert.ok(!readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').includes('escalated'));
   cleanup(dir);
 });
 
@@ -105,7 +125,8 @@ test('gate off: the escape hatch, and the state is ignored by git', () => {
   cli(dir, ['gate', 'off']);
   assert.equal(stop(dir).status, 0);
   edit(dir, 'app.js');
-  assert.equal(execGit(dir, ['status', '--porcelain', '.kaizen/state']), '');
+  // The state lives under .git: nothing in the working tree, whatever git ignores or not.
+  assert.equal(execGit(dir, ['status', '--porcelain', '--ignored']), '');
   cleanup(dir);
 });
 const execGit = (dir, args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();

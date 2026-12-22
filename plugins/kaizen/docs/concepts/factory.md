@@ -18,7 +18,7 @@ as run by Kaizen's author: who does what, what each role may see, and how to bui
 | **Lead** | one agent you talk to (a chat bot, a terminal session) | your requests, the generator's summaries, the evaluator's reports | — | the work split into batches, the prompts, the decision to propose a merge |
 | **Generator** | Claude Code with Kaizen (and the agent-skills it embeds) | the project's code | the scenarios, the evaluator's reports | a branch, commits, a pull request with green CI |
 | **Evaluator** | Claude Code in a separate session | the product (a browser), the published data, the scenarios | the project's code | a report: a verdict per scenario and a satisfaction score |
-| **Orchestrator** | a loop script, and scheduled runs | — | — | the sequence of steps, the logs |
+| **Orchestrator** | a loop script, and scheduled runs | `kaizen status --json`, `kaizen evidence --json`, the logs | — | the sequence of steps, the logs; never a push, never code |
 
 The column that matters is **does not see**. The generator is judged on scenarios it never read; the
 evaluator judges a product whose code it never read. Neither can bend the other's work towards its own.
@@ -45,15 +45,37 @@ read, let alone edit ([The agent does not grade its own work](gates.md#the-agent
 4. **Generation.** The generator works in a worktree, with agent-skills' method (`/kaizen:spec`,
    `/kaizen:plan`, `/kaizen:build`, `/kaizen:review`) and Kaizen's gates. Its prompt carries a **defect
    report** written the way a user would experience the defects — never the scenarios themselves.
-5. **CI.** The pull request is opened; green CI is required, and `/kaizen:watch` drives it to "looks
-   ready".
-6. **Preview.** The PR's build is served locally against production data.
-7. **Evaluation.** The evaluator plays every scenario again, on the preview.
-8. **Decision.** Compared with the reference, the PR is **mergeable only if the score rises and no
+   The generator reviews and **pushes its own branch**, in Claude Code, so the review gate sees the push.
+5. **Evidence.** The orchestrator runs `node $K evidence --json` in the worktree: a PR is opened only
+   when it exits 0 — a review recorded, covering HEAD exactly, with no Critical finding. Otherwise the
+   generator gets another fix-and-review phase; `missing` says why.
+6. **CI.** The pull request is opened, the evidence in its body; green CI is required, and
+   `/kaizen:watch` drives it to "looks ready".
+7. **Preview.** The PR's build is served locally against production data.
+8. **Evaluation.** The evaluator plays every scenario again, on the preview.
+9. **Decision.** Compared with the reference, the PR is **mergeable only if the score rises and no
    scenario that was satisfied regresses**. The report is posted as a comment on the PR. The merge stays
    on your order (unless you delegated it for a given project).
-9. **After the merge.** The published product becomes the new reference; the remaining defects become the
-   next defect report.
+10. **After the merge.** The published product becomes the new reference; the remaining defects become the
+    next defect report; `/kaizen:learn harvest` keeps the lessons of the branch.
+
+## The orchestrator does not go around the generator
+
+The orchestrator sequences; it never does the generator's work. Each shortcut switches a gate off
+without anyone deciding it:
+
+- **No push for the generator.** Kaizen's review gate only sees pushes made in Claude Code: a branch
+  pushed by the orchestrator is a branch nobody checked was reviewed.
+- **No code, no spec, no test written between phases.** What the orchestrator changes is not reviewed,
+  not gated, not measured, and not charged to the work item.
+- **The method's commands, not home-made prompts.** Without `/kaizen:spec` and `/kaizen:plan` there is no
+  `SPEC.md` nor `tasks/`: the frozen contract has nothing to freeze, the learnings nothing to match.
+- **No PR without a ready evidence.** `kaizen evidence` exits 3 when the branch is not ready by Kaizen's
+  standards; the factory treats that as a failed step, never as a warning.
+
+How to drive it, phase by phase, with a minimal orchestrator script: [Headless](../guides/headless.md).
+The state the orchestrator reads (friction, cost, reviews) lives under git, so removing the generator's
+worktree keeps it ([where the state lives](../reference/state-and-files.md#where-the-state-lives)).
 
 ## Do it yourself
 
@@ -117,7 +139,9 @@ are for.
 - **A deny rule is a first layer.** See above: the boundary that holds is the one the generator's
   process cannot cross.
 - **Not in Kaizen.** The scenarios, the evaluator, the preview, the decision and the loop script are not
-  part of the plugin; this page describes how they fit together, not a feature to turn on.
+  part of the plugin; this page describes how they fit together, not a feature to turn on. Kaizen's part
+  of the contract is `kaizen evidence` (`kaizen.evidence/1`) and `kaizen status --json`
+  (`kaizen.status/1`): stable outputs the factory reads, not a factory.
 
 ## References
 

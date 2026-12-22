@@ -2,8 +2,9 @@
 // Repo root, configuration, YAML frontmatter (subset), stack detection.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -68,28 +69,301 @@ export const DEFAULT_CONFIG = {
     escalate_effort: 'high',
     build_fork: false,
   },
+  // Where the shared and per-branch state lives (lib.mjs stateDirs): null = under git's common directory.
+  // A folder of your own: absolute, ~/…, or relative to the main clone. KAIZEN_STATE_DIR (environment) does
+  // the same machine-wide, one sub-folder per repository. Changing it is a loosening (contract gate).
+  state: { dir: null },
 };
 
-// JSON state under .kaizen/state/ (ignored by git). Reading never creates the folder: hooks read it
-// on every command.
+// ---------------------------------------------------------------------------
+// State — three scopes, so a disposable worktree never takes the measure with it (1.5.0):
+//   shared    <git-common-dir>/kaizen/state/            every checkout of the repository
+//   branch    <shared>/branches/<branchKey>/              one folder per branch (git checks a branch out once)
+//   worktree  <git-dir>/kaizen/state/                     this checkout's sessions; git removes it with the worktree
+// `state.dir` (configuration: as is, absolute, ~/ or relative to the main clone) or KAIZEN_STATE_DIR
+// (environment: one sub-folder per repository) moves the shared and branch scopes. Each file's scope comes
+// from its name: callers only name the file. Kaizen ≤ 1.4's <worktree>/.kaizen/state/ is migrated on first use.
+// ---------------------------------------------------------------------------
+
+export const STATE_SCOPES = {
+  'friction.jsonl': 'shared',
+  'ledger.jsonl': 'shared',
+  'hooks-seen.json': 'shared',
+  pr: 'shared',
+  'reviews.json': 'branch',
+  'push-offers.json': 'branch',
+  'quality.json': 'branch',
+};
+const scopeOf = (name) => STATE_SCOPES[String(name).split(/[\\/]/)[0]] || 'worktree';
+
+// A folder name for a branch: safe on every file system (Windows forbids <>:"|?*), and never shared by two
+// branches that differ only by case or by a replaced character (the hash is of the exact name).
+export function branchKey(branch) {
+  const slug = String(branch).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'branch';
+  return `${slug}-${createHash('sha1').update(String(branch)).digest('hex').slice(0, 10)}`;
+}
+
+// Git's folders of a checkout, read once per process (the hooks run on every tool call).
+const gitDirsCache = new Map();
+function gitDirs(root) {
+  if (!gitDirsCache.has(root)) {
+    let out = null;
+    try {
+      out = execFileSync('git', ['rev-parse', '--git-dir', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(/\r?\n/);
+    } catch {}
+    // Outside git (never for Kaizen's callers, which take the root from git): null, the old layout.
+    gitDirsCache.set(root, out?.length === 2 ? { gitDir: resolve(root, out[0]), commonDir: resolve(root, out[1]) } : null);
+  }
+  return gitDirsCache.get(root);
+}
+
+// The checked-out branch, read from HEAD (no git process); null when detached. A reftable repository keeps
+// a stub HEAD (`refs/heads/.invalid`): git is asked then.
+export function headBranch(root) {
+  const g = gitDirs(root);
+  if (!g) return null;
+  try {
+    const name = /^ref: refs\/heads\/(.+?)\s*$/.exec(readFileSync(join(g.gitDir, 'HEAD'), 'utf8'))?.[1] || null;
+    if (name !== '.invalid') return name;
+    // The full name, not `--short` (`heads/x` when a tag is named x too).
+    return /^refs\/heads\/(.+)$/.exec(execFileSync('git', ['symbolic-ref', '--quiet', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim())?.[1] || null;
+  } catch {
+    return null;
+  }
+}
+
+// The folder a clone's relative paths start from: the main clone for `<clone>/.git`, the git folder itself
+// for a bare clone or a submodule — never a worktree, which goes away.
+const cloneHome = (commonDir) => (basename(commonDir) === '.git' ? dirname(commonDir) : commonDir);
+
+// The repository's name for KAIZEN_STATE_DIR: its origin URL (stable across fresh clones), else the main
+// clone's folder name with a hash of its place (two repositories named alike never share a folder).
+function repoSlug(commonDir) {
+  let url = null;
+  try {
+    const cfg = readFileSync(join(commonDir, 'config'), 'utf8');
+    url = /\[remote "origin"\][^[]*?\n\s*url\s*=\s*(.+)/.exec(cfg)?.[1]?.trim() || null;
+  } catch {}
+  const name = url
+    ? url.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/\.git$/i, '').replace(/:/g, '/')
+    : `${basename(cloneHome(commonDir))}-${createHash('sha1').update(resolve(commonDir)).digest('hex').slice(0, 8)}`;
+  return name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'repo';
+}
+
+function configuredStateDir(root, commonDir) {
+  let dir = null;
+  try {
+    dir = loadConfig(root).state?.dir || null;
+  } catch {}
+  if (typeof dir === 'string' && dir.trim()) {
+    const d = dir.trim();
+    if (/^~([\\/]|$)/.test(d)) return join(homedir(), d.slice(1));
+    if (isAbsolute(d)) return d;
+    // Relative: to the main clone (a bare clone's git folder), which outlives the worktrees.
+    return resolve(cloneHome(commonDir), d);
+  }
+  const env = process.env.KAIZEN_STATE_DIR;
+  if (env && env.trim()) return join(resolve(env.trim()), repoSlug(commonDir));
+  return null;
+}
+
+// The three folders of a checkout: { shared, branch, worktree, branchName, legacy }. Creates nothing,
+// except when it migrates Kaizen ≤ 1.4 state it finds (once per process and checkout).
+export function stateDirs(root) {
+  const legacy = join(root, '.kaizen', 'state');
+  const g = gitDirs(root);
+  if (!g) return { shared: legacy, branch: legacy, worktree: legacy, branchName: null, legacy };
+  const { gitDir, commonDir } = g;
+  const shared = configuredStateDir(root, commonDir) || join(commonDir, 'kaizen', 'state');
+  const worktree = join(gitDir, 'kaizen', 'state');
+  const branchName = headBranch(root);
+  const dirs = { shared, branch: branchName ? join(shared, 'branches', branchKey(branchName)) : worktree, worktree, branchName, legacy };
+  migrateLegacy(root, dirs);
+  return dirs;
+}
+
+// Absolute path of a state file (or of the `pr/` folder), from its scope.
+export function stateFile(root, name) {
+  const d = stateDirs(root);
+  return join(d[scopeOf(name)], name);
+}
+
+// The folder of a scope, created on demand (a .gitignore of its own, should state.dir sit in a working tree).
+export function stateDir(root, scope = 'worktree') {
+  const dir = stateDirs(root)[scope];
+  ensureDir(dir);
+  return dir;
+}
+
+function ensureDir(dir) {
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(join(dir, '.gitignore'))) {
+    try {
+      writeFileSync(join(dir, '.gitignore'), '*\n');
+    } catch {}
+  }
+}
+
+// JSON state. Reading never creates a folder: hooks read it on every command.
 export function readState(root, name, fallback) {
   try {
-    return JSON.parse(readFileSync(join(root, '.kaizen', 'state', name), 'utf8'));
+    return JSON.parse(readFileSync(stateFile(root, name), 'utf8'));
   } catch {
     return fallback;
   }
 }
 
-// The state folder, created on first write with a .gitignore of its own.
-export function stateDir(root) {
-  const dir = join(root, '.kaizen', 'state');
-  mkdirSync(dir, { recursive: true });
-  if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
-  return dir;
+// Atomic: a temporary file renamed over the target, so a reader never sees half a file. Windows may refuse
+// the rename while another process reads the target (EPERM): then a plain write.
+function writeAtomic(file, text) {
+  ensureDir(dirname(file));
+  const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+  } catch {
+    rmSync(tmp, { force: true });
+    writeFileSync(file, text);
+  }
 }
 
 export function writeState(root, name, value) {
-  writeFileSync(join(stateDir(root), name), `${JSON.stringify(value, null, 2)}\n`);
+  writeAtomic(stateFile(root, name), `${JSON.stringify(value, null, 2)}\n`);
+}
+
+// One line appended to a JSONL state file (friction, ledger).
+export function appendState(root, name, line) {
+  const file = stateFile(root, name);
+  ensureDir(dirname(file));
+  appendFileSync(file, line.endsWith('\n') ? line : `${line}\n`);
+}
+
+// --- Migration of Kaizen ≤ 1.4's <worktree>/.kaizen/state/ ----------------------------------------------
+// Each old entry is claimed by a rename to a unique name — the four Stop hooks run at once, and only one
+// rename succeeds — then moved to its scope: JSONL appended, branch maps split per branch (the newer `at`
+// wins), the rest kept where a newer Kaizen already wrote it. The emptied folder is removed.
+// A claim's age is the time written in its name (`<name>.migrating-<ms>-<pid>-<rand>`), never the file's
+// mtime: a rename keeps the mtime, and old state is older than any delay — another hook would take a live
+// claim over and append the same log twice.
+const migrated = new Set();
+const CLAIM = '.migrating-';
+const CLAIM_STALE_MS = 60 * 1000;
+const claimAge = (entry) => Date.now() - Number(/\.migrating-(\d+)-/.exec(entry)?.[1] || 0);
+
+function moveEntry(src, dst) {
+  ensureDir(dirname(dst));
+  try {
+    renameSync(src, dst);
+  } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+    cpSync(src, dst, { recursive: true });
+    rmSync(src, { recursive: true, force: true });
+  }
+}
+
+const newer = (a, b) => String(a?.at || '') >= String(b?.at || '');
+
+function migrateLegacy(root, dirs) {
+  const key = `${root}\0${dirs.shared}`;
+  if (migrated.has(key)) return;
+  migrated.add(key);
+  const old = dirs.legacy;
+  // Same folder (state.dir pointed at the old place): nothing to move.
+  if (!existsSync(old) || resolve(old) === resolve(dirs.shared) || resolve(old) === resolve(dirs.worktree)) return;
+  let entries;
+  try {
+    entries = readdirSync(old);
+  } catch {
+    return;
+  }
+  // A file someone committed (`git add -f`) is theirs: moving it would delete a tracked file.
+  let tracked = new Set();
+  try {
+    const out = execFileSync('git', ['ls-files', '-z', '--', '.kaizen/state'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    tracked = new Set(out.split('\0').filter(Boolean).map((p) => p.slice('.kaizen/state/'.length).split('/')[0]));
+  } catch {}
+  for (const entry of entries) {
+    if (entry === '.gitignore' || tracked.has(entry)) continue;
+    let name = entry;
+    if (entry.includes(CLAIM)) {
+      // A claim left by a hook that died mid-way: taken over after a minute.
+      if (claimAge(entry) < CLAIM_STALE_MS) continue;
+      name = entry.slice(0, entry.indexOf(CLAIM));
+    }
+    const claimed = join(old, `${name}${CLAIM}${Date.now()}-${process.pid}-${randomBytes(4).toString('hex')}`);
+    try {
+      renameSync(join(old, entry), claimed);
+    } catch {
+      continue; // another hook claimed it first
+    }
+    try {
+      migrateOne(dirs, name, claimed);
+    } catch (err) {
+      // Never lose state: put it back for the next attempt.
+      try {
+        renameSync(claimed, join(old, name));
+      } catch {}
+      process.stderr.write(`[kaizen] state migration: ${name}: ${err.message}\n`);
+    }
+  }
+  try {
+    if (readdirSync(old).every((e) => e === '.gitignore')) rmSync(old, { recursive: true, force: true });
+  } catch {}
+}
+
+function migrateOne(dirs, name, src) {
+  const scope = scopeOf(name);
+  const target = join(dirs[scope], name);
+  if (name.endsWith('.jsonl')) {
+    ensureDir(dirname(target));
+    const text = readFileSync(src, 'utf8');
+    if (text.trim()) appendFileSync(target, text.endsWith('\n') ? text : `${text}\n`);
+    // Appended: from here on, never put back (it would be appended again). A file that cannot be removed
+    // (Windows: open elsewhere) is emptied, so a later take-over appends nothing.
+    try {
+      rmSync(src, { force: true });
+    } catch {
+      try {
+        writeFileSync(src, '');
+      } catch {}
+    }
+    return;
+  }
+  if (name === 'reviews.json' || name === 'push-offers.json') {
+    let map = {};
+    try {
+      map = JSON.parse(readFileSync(src, 'utf8')) || {};
+    } catch {}
+    for (const [branch, entry] of Object.entries(map)) {
+      const file = join(dirs.shared, 'branches', branchKey(branch), name);
+      let current = {};
+      try {
+        current = JSON.parse(readFileSync(file, 'utf8')) || {};
+      } catch {}
+      if (!current[branch] || newer(entry, current[branch])) writeAtomic(file, `${JSON.stringify({ ...current, [branch]: entry }, null, 2)}\n`);
+    }
+    rmSync(src, { force: true });
+    return;
+  }
+  if (name === 'pr') {
+    for (const f of readdirSync(src)) if (!existsSync(join(target, f))) moveEntry(join(src, f), join(target, f));
+    rmSync(src, { recursive: true, force: true });
+    return;
+  }
+  if (name === 'hooks-seen.json' && existsSync(target)) {
+    let a = null;
+    let b = null;
+    try {
+      a = JSON.parse(readFileSync(src, 'utf8'));
+      b = JSON.parse(readFileSync(target, 'utf8'));
+    } catch {}
+    if (a && newer(a, b)) writeAtomic(target, `${JSON.stringify(a, null, 2)}\n`);
+    rmSync(src, { force: true });
+    return;
+  }
+  // Anything else: kept where a newer Kaizen already wrote it, moved otherwise.
+  if (existsSync(target)) rmSync(src, { recursive: true, force: true });
+  else moveEntry(src, target);
 }
 
 function readJson(file) {
@@ -124,6 +398,7 @@ export function mergeConfig(base = {}, local = {}) {
   merged.cost = { ...DEFAULT_CONFIG.cost, ...(base.cost || {}), ...(local.cost || {}) };
   merged.models = { ...DEFAULT_CONFIG.models, ...(base.models || {}), ...(local.models || {}) };
   merged.models.effort = { ...DEFAULT_CONFIG.models.effort, ...(base.models?.effort || {}), ...(local.models?.effort || {}) };
+  merged.state = { ...DEFAULT_CONFIG.state, ...(base.state || {}), ...(local.state || {}) };
   if (base.docs_root) merged.docs_root = base.docs_root;
   return merged;
 }
@@ -157,7 +432,7 @@ export function launchFor(command, config) {
 // written yet resolves through its nearest existing folder — found by halving, since every prefix of an
 // existing path exists: a few calls and no recursion, even for a path thousands of folders deep (a
 // recursive walk overflowed the stack there, and the gate let the command through).
-function realPath(p) {
+export function realPath(p) {
   const real = (q) => {
     try {
       return realpathSync.native(q);
@@ -545,16 +820,16 @@ export function diffBase(root, explicit) {
 
 // Friction log: each time a guard rail stops the work, and what lifts it (review recorded, push confirmed by the user).
 // `metrics` → friction reads it. Never throws: logging must never change what a gate decides.
-export const FRICTION = join('.kaizen', 'state', 'friction.jsonl');
+// Shared state (stateFile): the log outlives the worktree it was written in. Each event carries the branch
+// it was logged on (1.5.0; `kaizen evidence` counts a branch's events).
+export const FRICTION = 'friction.jsonl';
 
 export function logFriction(root, event) {
   try {
     // The secret gate runs in every repo: only a Kaizen repo keeps a log.
     if (!existsSync(join(root, '.kaizen', 'config.json'))) return;
-    const dir = join(root, '.kaizen', 'state');
-    mkdirSync(dir, { recursive: true });
-    if (!existsSync(join(dir, '.gitignore'))) writeFileSync(join(dir, '.gitignore'), '*\n');
-    appendFileSync(join(root, FRICTION), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+    const branch = event.branch ?? headBranch(root);
+    appendState(root, FRICTION, JSON.stringify({ at: new Date().toISOString(), ...event, ...(branch ? { branch } : {}) }));
   } catch {}
 }
 

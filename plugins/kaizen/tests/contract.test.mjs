@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { applyEdit, bashWrites, callsGateState, contractChange, contractOf, phaseForCommand, phaseOf, setPhase } from '../scripts/contract.mjs';
-import { DEFAULT_CONFIG, loadConfig } from '../scripts/lib.mjs';
-import { PLUGIN, POST_EDIT, cleanup, hook, tempRepo, writeFiles } from './helpers.mjs';
+import { DEFAULT_CONFIG, loadConfig, writeState } from '../scripts/lib.mjs';
+import { PLUGIN, POST_EDIT, cleanup, hook, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 const GATE = join(PLUGIN, 'scripts', 'contract-gate.mjs');
 const CONFIG = DEFAULT_CONFIG;
@@ -247,7 +247,7 @@ function expand(dir, command_name, session = 'S1') {
 function kaizenRepo(extra = {}) {
   return tempRepo({ '.kaizen/config.json': {}, 'SPEC.md': SPEC, 'tasks/todo.md': TODO, 'CONSTRAINTS.md': CONSTRAINTS, ...extra });
 }
-const friction = (dir) => readFileSync(join(dir, '.kaizen', 'state', 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const friction = (dir) => readFileSync(statePath(dir, 'friction.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
 test('hook: a criterion reworded while building is stopped once, then the same edit asks the user', () => {
   const dir = kaizenRepo();
@@ -332,7 +332,8 @@ test('hook: /kaizen:constraints stays open while it installs its tools; a typed 
     expand(dir, 'kaizen:constraints');
     hook(POST_EDIT, { cwd: dir, session_id: 'S1', tool_name: 'Edit', tool_input: { file_path: join(dir, 'package.json') } });
     assert.equal(edit(dir, 'CONSTRAINTS.md', '≥ 80%', '≥ 70%').code, 0, 'the constraints phase installs scripts and CI');
-    writeFiles(dir, { '.kaizen/state/phase.json': { repo: { phase: 'open', by: 'cli', at: new Date().toISOString() } } });
+    // What `contract open` from a terminal writes (the checkout's phase.json).
+    writeState(dir, 'phase.json', { repo: { phase: 'open', by: 'cli', at: new Date().toISOString() } });
     assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x', { session_id: 'S3' }).code, 0);
     expand(dir, 'kaizen:build', 'S3');
     assert.equal(edit(dir, 'SPEC.md', 'exact to the cent', 'x', { session_id: 'S3' }).code, 2);
@@ -352,6 +353,10 @@ test('hook: loosening a gate in .kaizen/config.json or config.local.json is the 
     assert.equal(write('config.local.json', JSON.stringify({ contract: { enabled: false } }), 'S2').code, 2);
     assert.equal(write('config.local.json', JSON.stringify({ weakening: { ignore: ['**'] } }), 'S3').code, 2);
     assert.equal(write('config.json', '{ "verify": ', 'S4').code, 2, 'unreadable configuration turns every gate off');
+    // Another state folder could hold a forged review: moving it is the user's call, either way.
+    r = write('config.local.json', JSON.stringify({ state: { dir: '/tmp/elsewhere' } }), 'S10');
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /state\.dir/);
     assert.equal(write('config.json', JSON.stringify({ verify: { test: 'npm test' }, contract: { frozen: ['tests/acceptance/**'] } }), 'S5').code, 0, 'tightening and other keys are free');
     assert.equal(bash(dir, 'echo {} > .kaizen/config.local.json', { session_id: 'S6' }).code, 2);
     assert.equal(bash(dir, 'x="$(rm .kaizen/config.local.json)"', { session_id: 'S7' }).code, 2, 'a substitution inside double quotes runs');

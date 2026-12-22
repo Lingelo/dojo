@@ -34,6 +34,7 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | "the last review found Critical issues" | fix them, then `/kaizen:review` again |
 | "the reviewed tree cannot be found (history rewritten?)" | the branch was rebased or amended after the review: review again |
 | `/kaizen:review` ran but nothing was recorded | the review must be agent-skills' (`/kaizen:review`, or the `kaizen:code-reviewer` persona through `/kaizen:ship`); check `node $K review status`, and that `kaizen doctor` shows `hooks` and `agent_skills` ✔ |
+| Headless, one `claude -p` reviews then pushes, and the push is stopped | the skill's review is recorded when the turn ends, after the push: review with the `kaizen:code-reviewer` persona (recorded at once), or push in the next `claude -p` ([headless guide](guides/headless.md)) |
 | You want to push without a review (hotfix, throwaway branch) | choose "Push without a review" when Claude asks, then confirm in Claude Code's prompt |
 | You do not want this rule | `"review": { "require_before_push": false }` |
 | A command that does not push is stopped (it says "push") | only a real `git … push` counts — a commit message, an `echo`, a `grep` or anything in single quotes does not; a `"$(git push)"` or a backticked push inside double quotes does run. If a command with no push is stopped, report it with the command |
@@ -106,7 +107,7 @@ it rather than let it through unchecked, as a hook killed by Claude Code's timeo
 2. The command must run as written (a generated one): run it yourself in a terminal.
 3. It keeps happening on ordinary commands: report it with the command
    ([Reporting a problem](#reporting-a-problem)) — an ordinary command reads in milliseconds. The stops are
-   counted as `unreadable` in `.kaizen/state/friction.jsonl` (`node $K metrics`, `friction.unreadable`).
+   counted as `unreadable` in the friction log (`node $K metrics`, `friction.unreadable`).
 
 ## `/kaizen:spec` or `/kaizen:build` is unknown
 
@@ -140,7 +141,8 @@ version. `/plugin marketplace update dojo`, then check `/plugin` shows `kaizen@d
 - **`needs-human` pending**: a decision waits for you (see the report). The PR is never declared ready
   while it is open: intended.
 - **`blocked-external`**: CI waits for a maintainer's approval (fork PR). Kaizen never approves it.
-- Start over: delete `.kaizen/state/pr/<owner>-<repo>-<n>.json`.
+- Start over: delete `pr/<owner>-<repo>-<n>.json` in the shared state folder (`node $K status --json`,
+  `state.shared`).
 
 ## The learnings are not reused
 
@@ -153,6 +155,38 @@ version. `/plugin marketplace update dojo`, then check `/plugin` shows `kaizen@d
 3. Add `files:` globs to the learnings about specific files: editing them brings the learning back.
 4. Does `CLAUDE.md` (or `AGENTS.md`) mention `docs/learnings/`? `/kaizen:setup` proposes the line.
 5. `/kaizen:learn prune`, starting with `learnings_never_cited_sample`.
+
+## `kaizen evidence` exits 3
+
+The branch does not look ready to a factory: `missing` (or the text output) says why, one reason per line.
+
+| Reason | What to do |
+|---|---|
+| `no review recorded for <branch>` | review the branch in Claude Code (`/kaizen:review`, or the persona headless), then run `evidence` again |
+| `N line(s) changed since the review` | the review does not cover HEAD: review again |
+| `the reviewed tree (…) cannot be found: history rewritten since the review?` | the branch was rebased or amended after the review: review again |
+| `the last review found Critical issues (verdict blocked)` | fix them, then review again |
+| `detached HEAD: no branch, so no review can be recorded` | check the branch out (`git switch <branch>`); a factory works on a named branch |
+
+The fields Kaizen does not know are `null` — never a guess: a `null` `review.model` means the hook could
+not see the reviewer's model (a review recorded by Kaizen ≤ 1.4, or a persona run without a `model`
+parameter); a `null` `cost` on the default branch means its tokens are `unattributed`, and a `null`
+`cost.usd` that the deprecated `review.cost_weights` units are in use
+([evidence](reference/cli.md#evidence---json---base-ref)).
+
+## Where is my state? Friction or cost disappeared
+
+Since 1.5.0 the state lives under git, not in the working tree
+([where the state lives](reference/state-and-files.md#where-the-state-lives)): `node $K status --json`
+prints the three folders (`state.shared`, `state.branch`, `state.worktree`), `node $K doctor` the `state` line.
+
+| Situation | What to do |
+|---|---|
+| Friction and cost of a removed worktree are missing | they are in the clone's shared folder: run `metrics`/`cost` from any worktree of the same clone. A fresh **clone** starts empty — set `state.dir` or `KAIZEN_STATE_DIR` to a folder that outlives it |
+| `doctor`: "file(s) left in .kaizen/state/ by an older Kaizen could not be moved" | a permission or a lock (Windows): fix it, then any Kaizen command finishes the move — nothing is overwritten, logs are appended |
+| `doctor`: the shared folder is inside the working tree | a relative `state.dir` that resolves into the repository: point it under `.git/` or outside the clone, so `git add .` never sees it |
+| A review made in one worktree is not seen in another | the review is per **branch**: two worktrees on the same branch share it, another branch never does |
+| Every gate seems asleep in a new worktree | `.kaizen/config.json` is not committed, so the worktree has none: commit it (`node $K doctor` says `config` ⚠) |
 
 ## Kaizen in other tools
 

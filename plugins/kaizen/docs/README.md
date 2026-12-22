@@ -26,6 +26,7 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 | Get unstuck | [Troubleshooting](troubleshooting.md) |
 | Compare Kaizen with other AI SDLCs | [Positioning](positioning.md) |
 | Run agents unattended, with hidden scenarios and a separate evaluator | [Kaizen inside a software factory](concepts/factory.md) |
+| Drive Kaizen from a script (`claude -p`), and know whether a branch is ready | [Headless](guides/headless.md) |
 
 ## Guides
 
@@ -33,6 +34,8 @@ documented in `agent-skills/` (its README and `docs/`). This documentation cover
 - [learn](guides/learn.md) — capture, harvest and prune learnings
 - [metrics](guides/metrics.md) — delivery, learnings reuse, friction and cost
 - [watch](guides/watch.md) — drive a pull request to "looks ready"
+- [headless](guides/headless.md) — drive the whole flow from an orchestrator (`claude -p`), check
+  `kaizen evidence` before the PR
 
 ## How it works
 

@@ -181,7 +181,9 @@ test('the README reference lists every CLI command and every hook', () => {
 
 test('documentation: one guide per skill, every page indexed, valid relative links', () => {
   const guides = readdirSync(join(PLUGIN, 'docs', 'guides')).map((f) => f.replace(/\.md$/, ''));
-  assert.deepEqual([...guides].sort(), [...skills].sort(), 'docs/guides/ holds exactly one guide per skill');
+  // One guide per skill, plus the guides of a way of running Kaizen that no skill covers (named here).
+  const TASK_GUIDES = ['headless'];
+  assert.deepEqual([...guides].sort(), [...skills, ...TASK_GUIDES].sort(), 'docs/guides/ holds exactly one guide per skill, plus the task guides');
   const index = readFileSync(join(PLUGIN, 'docs', 'README.md'), 'utf8');
   for (const f of walk(join(PLUGIN, 'docs'))) {
     const r = relative(join(PLUGIN, 'docs'), f).split('\\').join('/');

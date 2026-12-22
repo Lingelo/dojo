@@ -20,6 +20,8 @@ lives is [State and files](reference/state-and-files.md).
 | [Friction log](#friction-log) | every gate stop | yes | — |
 | [Metrics](#metrics) | `/kaizen:metrics`, `node $K metrics` | on request | — |
 | [PR follow-up](#pr-follow-up) | `/kaizen:watch` | on request | — |
+| [Evidence for a factory](#evidence-for-a-factory) | `node $K evidence`, `node $K status --json` | on request | — |
+| [State that survives worktrees](#state-that-survives-worktrees) | every hook and command | yes | — (`state.dir` moves it) |
 | [Models per phase](#models-per-phase) | `status`, `/kaizen:build`, the quality gate | **no** | `models.enabled: false` |
 | [Forked build](#forked-build) | `/kaizen:build-fork` | **no** | `models.build_fork: false` |
 | [Bounded checks](#bounded-checks) | every check Kaizen runs | yes | — |
@@ -65,8 +67,8 @@ changes `CONSTRAINTS.md` (its `Measured` section aside), is stopped once: Claude
 retried reaches Claude Code's prompt, where only you let it through. Ticking boxes, adding criteria and
 reading are free. Open while you are in `/kaizen:spec` or `/kaizen:plan` (`/kaizen:constraints` opens
 `CONSTRAINTS.md` only), frozen
-again by a build command or the first code edit; `node $K contract open` from a terminal for headless
-runs. More paths: `contract.frozen`. Off: `contract.enabled: false`. → [The frozen contract](concepts/gates.md#the-frozen-contract)
+again by a build command or the first code edit; `node $K contract open` from a terminal or the
+orchestrator for headless runs ([headless guide](guides/headless.md)). More paths: `contract.frozen`. Off: `contract.enabled: false`. → [The frozen contract](concepts/gates.md#the-frozen-contract)
 
 Whatever the phase, and even with the contract off, a change **Claude** makes to `.kaizen/config.json`
 or `config.local.json` that loosens a gate (turned off, a path ignored, a `verify` command changed,
@@ -112,14 +114,15 @@ checks that the guard runs (`floor_guard`). → [Doctor](concepts/gates.md#docto
 ## Cost ledger
 
 Each turn's new tokens — main session and subagents, per model and token type — are charged to the work
-item in progress (the branch's Jira key, else the branch) in `.kaizen/state/ledger.jsonl`, priced at
+item in progress (the branch's Jira key, else the branch) in `ledger.jsonl` (shared state), priced at
 Anthropic's list prices or `cost.prices`. `node $K cost` lists what each feature or fix cost.
 → [Cost](concepts/metrics.md#cost-work_items-kaizen-cost)
 
 ## Friction log
 
 Every time a gate stops the work, and what lifts it (blocked, released, escalated, refused, asked,
-confirmed…), is appended to `.kaizen/state/friction.jsonl`: the measure of what the guard rails cost.
+confirmed…), is appended to `friction.jsonl` (shared state), with the branch it happened on: the measure
+of what the guard rails cost.
 → [Friction](concepts/metrics.md#friction-friction)
 
 ## Metrics
@@ -133,6 +136,23 @@ the conversation; nothing is written unless you ask. → [Metrics](concepts/metr
 `/kaizen:watch` drives an open PR to "looks ready": feedback answered, CI repaired, the branch updated
 only when GitHub says it is behind, waiting between rounds without spending tokens (`node $K pr watch`).
 It never merges. Needs `gh`. → [the watch guide](guides/watch.md) · [`pr` commands](reference/cli.md#pull-requests-gh-required)
+
+## Evidence for a factory
+
+`node $K evidence --json` says whether the branch is ready by Kaizen's standards, in one stable JSON a
+factory reads before it accepts the pull request (`kaizen.evidence/1`): the review recorded and whether
+it covers HEAD exactly, the model that ran it, the quality gate's last result, weakening findings,
+friction, cost and cited learnings of the branch, `ready` and the `missing` reasons. Exit 0 ready, 3
+not. `node $K status --json` (`kaizen.status/1`) gives an orchestrator the next command and why.
+→ [the headless guide](guides/headless.md) · [`evidence`](reference/cli.md#evidence---json---base-ref)
+
+## State that survives worktrees
+
+The friction log, the cost ledger, the recorded reviews and the PR follow-up live under git's common
+directory (`.git/kaizen/state/`, one folder per branch for the reviews), shared by every worktree of the
+clone: removing a disposable worktree keeps the measure. Session state stays with its checkout. Kaizen
+≤ 1.4's `.kaizen/state/` is moved there on first use. A folder of your own: `state.dir`, or
+`KAIZEN_STATE_DIR` for every repository on the machine. → [Where the state lives](reference/state-and-files.md#where-the-state-lives)
 
 ## Models per phase
 

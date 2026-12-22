@@ -1,0 +1,18 @@
+{
+  "docs_root": "docs",
+  "language": "en",
+  "verify": {
+    "test": "node --test plugins/kaizen/tests/*.test.mjs"
+  },
+  "gate": {
+    "enabled": true,
+    "max_blocks": 3,
+    "timeout_seconds": 600,
+    "budget_seconds": 840,
+    "max_age_hours": 24,
+    "targeted": {}
+  },
+  "review": {
+    "require_before_push": true
+  }
+}

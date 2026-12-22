@@ -52,6 +52,10 @@ export function cleanup(dir) {
 
 export const POST_EDIT = join(PLUGIN, 'scripts', 'post-edit.mjs');
 
+// Where a state file of a test repo lives (lib.mjs stateFile: shared, per-branch or per-checkout scope).
+// A test that seeds `.kaizen/state/<file>` (Kaizen ≤ 1.4's place) exercises the migration on first use.
+export { stateFile as statePath } from '../scripts/lib.mjs';
+
 // Runs a hook script with a JSON payload on stdin, like Claude Code does.
 export function hook(script, payload, args = []) {
   const r = spawnSync(process.execPath, [script, ...args], { input: JSON.stringify(payload), encoding: 'utf8' });

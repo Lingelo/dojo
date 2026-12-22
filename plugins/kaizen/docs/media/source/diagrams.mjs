@@ -335,7 +335,7 @@ written.push(
     d.arrow(['w2.b', 'w3.t'], {});
     d.arrow(['w3.b', 'w4.t'], { tone: 'accent' });
     d.arrow(['w4.b', 'w5.t'], { tone: 'bad' });
-    d.legend(36, 622, LEGEND.filter(([k]) => k !== 'skill').concat([['state', 'state in .kaizen/state/']]));
+    d.legend(36, 622, LEGEND.filter(([k]) => k !== 'skill').concat([['state', 'state in .git/kaizen/state/']]));
   }),
 );
 
@@ -411,7 +411,7 @@ written.push(
     d.box('ready', 660, 396, 412, 192, 'state', '', null, { round: 12 });
     d.text(680, 424, 'looks-ready requires all of:', 'label');
     d.text(680, 452, '· mergeable = MERGEABLE, merge state CLEAN\n· checks finished and green\n· no open thread or comment, no human decision\n· branch up to date\n· PR quiet for ≥ 5 min (settle_seconds 300)\n· no review on its way (👀, "reviewing…")', 'small');
-    d.text(36, 620, 'Kaizen messages carry <!-- kaizen --> and are context, never feedback. State: .kaizen/state/pr/<owner>-<repo>-<n>.json (delete it to start over).', 'small');
+    d.text(36, 620, 'Kaizen messages carry <!-- kaizen --> and are context, never feedback. State: .git/kaizen/state/pr/<owner>-<repo>-<n>.json (delete it to start over).', 'small');
   }),
 );
 
@@ -459,7 +459,7 @@ written.push(
       ['/kaizen:learn', 'docs/learnings/<folder>/<slug>.md', 'post-edit hook → Claude, at spec, plan, edit'],
       ['/kaizen:setup · init', '.kaizen/config.json', 'every hook and the CLI'],
       ['/kaizen:setup', '.claude/settings.json', 'Claude Code: Kaizen for every clone'],
-      ['hooks · CLI', '.kaizen/state/ (git-ignored)', 'gates · watch · metrics · cost'],
+      ['hooks · CLI', '.git/kaizen/state/ (never versioned)', 'gates · watch · metrics · cost · evidence'],
       ['agent-skills', 'SPEC.md · tasks/ · CONSTRAINTS.md', 'Kaizen reads them (doctor, status, learnings)'],
     ];
     d.text(36, 88, 'WRITTEN BY', 'regionlabel');

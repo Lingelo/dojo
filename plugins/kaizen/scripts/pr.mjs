@@ -101,7 +101,7 @@ export function fetchPr(target) {
 }
 
 // ---------------------------------------------------------------------------
-// Local state (.kaizen/state/pr/<owner>-<name>-<n>.json)
+// Local state (pr/<owner>-<name>-<n>.json in the shared state: lib.mjs stateDir(root, 'shared'))
 // ---------------------------------------------------------------------------
 
 export function statePath(stateRoot, t) {

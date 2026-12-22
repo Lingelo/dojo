@@ -7,7 +7,7 @@
 //   --stop      (Stop): the turn that loaded the review skill has ended — its last message is the review;
 //               the verdict is read from it and the reviewed tree recorded.
 //   --heartbeat (SessionStart): records that Claude Code runs Kaizen's hooks in this repo
-//               (`.kaizen/state/hooks-seen.json`), read by `kaizen doctor`.
+//               (`hooks-seen.json`, shared state), read by `kaizen doctor`.
 // Always exit 0: these hooks observe, they block nothing. Inactive outside a Kaizen repo.
 
 import { readFileSync } from 'node:fs';
@@ -24,18 +24,19 @@ if (mode === 'evidence' && !/^(Agent|Task|Skill)$/.test(String(input.tool_name |
 
 // Text of a tool response or of the transcript's last assistant message.
 const textOf = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(textOf).join('\n') : v && typeof v === 'object' ? textOf(v.text ?? v.content ?? v.result ?? '') : '');
-function lastAssistantText(file) {
+// The turn's last answer: its text (the review) and the model that wrote it (null when not said).
+function lastAssistant(file) {
   try {
     const lines = readFileSync(file, 'utf8').trim().split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const e = JSON.parse(lines[i]);
       if (e.type === 'assistant' || e.message?.role === 'assistant') {
         const t = textOf((e.message?.content || []).filter((c) => c.type === 'text'));
-        if (t.trim()) return t;
+        if (t.trim()) return { text: t, model: e.message?.model || null };
       }
     }
   } catch {}
-  return '';
+  return { text: '', model: null };
 }
 
 try {
@@ -50,11 +51,17 @@ try {
   if (mode === 'heartbeat') state.recordHeartbeat(root, { session, source: input.source || null });
   else if (mode === 'evidence') {
     const source = state.reviewSourceOf(input.tool_name, input.tool_input);
-    if (source === 'code-reviewer') state.recordReview(root, { verdict: state.verdictOf(textOf(input.tool_response)), source, session });
+    // The persona's model: the Agent tool's `model` parameter when Claude gave one; its definition's model is
+    // not proof of what ran (`kaizen evidence` says null rather than guess).
+    const model = typeof input.tool_input?.model === 'string' ? input.tool_input.model : null;
+    if (source === 'code-reviewer') state.recordReview(root, { verdict: state.verdictOf(textOf(input.tool_response)), source, session, model });
     else if (source) state.markPendingReview(root, { session, source });
   } else if (mode === 'stop') {
     const p = state.takePendingReview(root, session);
-    if (p && input.transcript_path) state.recordReview(root, { verdict: state.verdictOf(lastAssistantText(input.transcript_path)), source: p.source, session });
+    if (p && input.transcript_path) {
+      const last = lastAssistant(input.transcript_path);
+      state.recordReview(root, { verdict: state.verdictOf(last.text), source: p.source, session, model: last.model });
+    }
   }
 } catch (err) {
   process.stderr.write(`[kaizen] review-hooks: ${err.message}\n`);
