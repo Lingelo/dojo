@@ -22,6 +22,7 @@
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
+//   node kaizen.mjs criteria [--json] [--run]    the criteria and their verify commands; --run runs them (exit 1 if one fails)
 //   node kaizen.mjs evidence [--json] [--base <ref>]   what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 //   node kaizen.mjs pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …   PR follow-up (pr.mjs)
 
@@ -33,6 +34,7 @@ import { computeMetrics, parseSince, workItems } from './metrics.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
 import { evidence, formatEvidence } from './evidence.mjs';
+import { criteriaReport, formatCriteria, runCriteria } from './criteria.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
@@ -396,6 +398,16 @@ try {
       }
       for (const [kind, v] of Object.entries(workItems(root, from, config)?.by_kind || {})) out(`  · ${kind}: median ${v.cost_median} over ${v.items} item(s)`);
       break;
+    }
+    case 'criteria': {
+      // Executable criteria (1.6.0): list them, or run every `verify` and record the results (criteria.json).
+      const unknown = Object.keys(flags).filter((f) => !['json', 'run'].includes(f));
+      if (unknown.length || sub) die(`criteria: ${sub ? `unexpected argument "${sub}"` : `unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')}`} (usage: criteria [--json] [--run])`);
+      const root = requireRepo();
+      const config = loadConfig(root);
+      const r = flags.run ? runCriteria(root, config) : criteriaReport(root, config);
+      out(flags.json ? r : formatCriteria(r, { ran: Boolean(flags.run) }));
+      process.exit(flags.run && r.criteria.some((c) => c.status === 'fail') ? 1 : 0);
     }
     case 'evidence': {
       // What a factory checks before it accepts the PR: kaizen.evidence/1. Exit 0 ready, 3 not ready.

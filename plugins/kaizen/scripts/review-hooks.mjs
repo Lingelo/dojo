@@ -56,6 +56,9 @@ try {
     const model = typeof input.tool_input?.model === 'string' ? input.tool_input.model : null;
     if (source === 'code-reviewer') state.recordReview(root, { verdict: state.verdictOf(textOf(input.tool_response)), source, session, model });
     else if (source) state.markPendingReview(root, { session, source });
+    // The doubt and security practices a critical change calls for (1.6.0).
+    const practice = state.practiceOf(input.tool_name, input.tool_input);
+    if (practice) state.recordPractice(root, practice, { session });
   } else if (mode === 'stop') {
     const p = state.takePendingReview(root, session);
     if (p && input.transcript_path) {

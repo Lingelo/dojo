@@ -32,7 +32,8 @@ const PUSH = /\bpush\b/;
 const maybePush = (f) => PUSH.test(f) && /git/i.test(f);
 // The files only the hooks write: what the gates decide on, and since 1.5.0 what `kaizen evidence` reports
 // to a factory (the quality result, the friction and cost logs and the ledger's cursor).
-const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits|quality|ledger-cursor)\.json|(friction|ledger)\.jsonl|review-hooks\.mjs/;
+// 1.6.0: the criteria's recorded run (a forged `pass` would make a critical branch ready) and the practices.
+const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits|quality|ledger-cursor|criteria|practices)\.json|(friction|ledger)\.jsonl|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
 // A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too. The cheap
@@ -290,8 +291,8 @@ try {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(
       '[kaizen] Kaizen\'s gate state (reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
-        'gate-offers.json, session-edits.json, quality.json, the friction and cost logs) is only written by the hooks, and the frozen contract is only opened by the user. ' +
-        'To read the state: `review status`, `contract status`, `evidence`, `metrics`, `cost`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
+        'gate-offers.json, session-edits.json, quality.json, criteria.json, practices.json, the friction and cost logs) is only written by the hooks and the CLI, and the frozen contract is only opened by the user. ' +
+        'To read the state: `review status`, `contract status`, `criteria`, `evidence`, `metrics`, `cost`; to record the criteria: `criteria --run`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
         'To change the contract: the user types /kaizen:spec (or confirms your change in Claude Code\'s prompt).\n',
     );
     process.exit(2);
@@ -309,7 +310,20 @@ try {
 
   const { checkPush } = await import('./review-state.mjs');
   const res = checkPush(root);
-  if (res.allowed) process.exit(0);
+  // Risk critical (1.6.0): reviewed and covering HEAD, the push still goes to the person — every time, no
+  // first stop (the review is done; what is left is theirs to read).
+  if (res.allowed && res.confirm) {
+    logFriction(root, { gate: 'push', kind: 'critical_confirm', branch: res.branch, source: 'claude' });
+    askUser(
+      `[kaizen] ${res.branch}: ${res.reason}. Push it?`,
+      'The person pushes the reviewed branch themselves (risk critical)',
+      '[kaizen] Risk critical: if the person declined, leave the branch as it is and tell them it is reviewed and ready for them to push.',
+    );
+  }
+  if (res.allowed) {
+    if (res.exploration) logFriction(root, { gate: 'push', kind: 'exploration_unreviewed', branch: res.branch, lines: res.branch_lines, source: 'claude' });
+    process.exit(0);
+  }
 
   const { pushReasonKey } = await import('./lib.mjs');
   const { pushOffer, askQuestion } = await import('./review-state.mjs');

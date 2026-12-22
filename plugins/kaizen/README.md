@@ -202,6 +202,7 @@ node $K contract status | open | close         # the frozen contract; open/close
 node $K learnings search <words…> | validate | list [--retire] | stats
 node $K metrics [--since 90d] [--no-github]
 node $K cost [item | current] [--since 90d]    # what each feature or fix cost
+node $K criteria [--json] [--run]              # the criteria and their verify commands; --run runs and records them (exit 1 if one fails)
 node $K evidence [--json] [--base <ref>]       # what a factory checks before the PR (kaizen.evidence/1; exit 0 ready, 3 not)
 node $K pr snapshot|watch|mark|threads|reply|resolve|comment|update-branch|overlap …
 ```

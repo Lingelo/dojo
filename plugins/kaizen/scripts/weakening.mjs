@@ -17,6 +17,8 @@
 //   ci_step_removed     fewer check commands (test, lint, typecheck, coverage…) in a CI file
 //   failure_ignored     `|| true` (or `|| exit 0`, `; true`) added to a check command in CI, package.json,
 //                       a Makefile or a task runner
+//   risk_lowered        a spec's `Risk:` tier lowered (critical → routine…), its line removed while the default
+//                       is lower, or a lower one added to an existing spec (1.6.0)
 //
 // Not covered, and said in the docs: an assertion made weaker (toEqual → toBeTruthy), a test emptied but
 // kept, a script changed to `echo ok`, suppression comments (agent-skills' floor guard).
@@ -25,6 +27,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { TIERS, isSpecFile, readRisk, tierRank } from './agentskills.mjs';
 import { git, globToRegex } from './lib.mjs';
 
 const CODE_EXT = /\.(m?[jt]sx?|c[jt]s|py|go|java|kts?|scala|groovy|cs|fs|vb|rs|rb|php|swift|exs?|erl|clj|dart|c|cc|cpp|h|hpp|m|mm|lua|r|jl|feature)$/i;
@@ -299,6 +302,24 @@ export function findWeakening(files, config) {
         if (lost > 0) add('assertions_removed', p, at(first(f.removed, isAssert), true), `${lost} assertion(s) fewer`);
       }
       continue;
+    }
+    // A spec's risk tier lowered (1.6.0): less human reading for the same change. A new spec declares its
+    // tier, it lowers nothing; a line removed falls back to risk.default, a line added replaces it.
+    if (isSpecFile(p) && f.status !== 'added' && f.status !== 'deleted') {
+      // An invalid value is applied as critical by the gates (agentskills.mjs riskOf): read the same way.
+      const tierOfLine = (text) => {
+        const r = readRisk(text);
+        return r.declared || (r.invalid !== null ? 'critical' : null);
+      };
+      const tierIn = (list) => list.map((l) => ({ l, t: tierOfLine(l.text) })).filter((x) => x.t).pop();
+      const was = tierIn(f.removed);
+      const now = tierIn(f.added);
+      const def = TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine';
+      if (was || now) {
+        const from = was ? was.t : def;
+        const to = now ? now.t : def;
+        if (tierRank(to) < tierRank(from)) add('risk_lowered', p, now ? at(now.l) : at(was.l, true), `Risk ${from} → ${to}${now ? '' : ' (line removed: risk.default)'}`);
+      }
     }
     if (/\.(md|mdx|txt|rst)$/i.test(p)) continue;
     const ci = isCiFile(p, config);

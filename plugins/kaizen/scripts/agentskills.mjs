@@ -167,6 +167,45 @@ function readConstraints(root) {
   };
 }
 
+// --- The spec in effect and its risk tier (1.6.0) -----------------------------------------------------
+
+// The spec the work is graded on: the active delta spec the plan was generated from, else the only active
+// delta spec, else SPEC.md / docs/SPEC.md. Shared by evidence, status, the push gate, criteria and metrics.
+export function specInEffect(as) {
+  const active = (as.deltas || []).filter((d) => d.active);
+  const fromPlan = active.find((d) => d.path === as.plan?.source);
+  if (fromPlan) return fromPlan.path;
+  if (active.length === 1) return active[0].path;
+  return as.spec?.path || null;
+}
+
+// How much human reading a change needs (Anthropic, "The path to an AI-native SDLC", December 2026):
+// exploration → the result; routine → the test results and the remarks; critical → every step.
+export const TIERS = ['exploration', 'routine', 'critical'];
+export const tierRank = (t) => TIERS.indexOf(t);
+
+// The tier a spec's text declares: its header's `Risk:` line (before the first `## `, as `Status:`; bold,
+// quoted, or a YAML frontmatter's `risk:`), first word, any case. { declared, invalid }: a value that is no
+// tier is kept as written in `invalid`, never mapped to one.
+export function readRisk(text) {
+  if (text === null || text === undefined) return { declared: null, invalid: null };
+  const raw = labelled(String(text).replace(/\r\n?/g, '\n').split(/^## /m)[0], 'Risk');
+  if (!raw) return { declared: null, invalid: null };
+  const value = unquote(raw).replace(/[*_`"']/g, '').trim();
+  const word = (value.split(/\s+/)[0] || '').toLowerCase().replace(/[^a-z-]/g, '');
+  return TIERS.includes(word) ? { declared: word, invalid: null } : { declared: null, invalid: value };
+}
+
+// The tier in effect: the spec in effect's own line (a delta spec states its own: no inheritance), else
+// `risk.default` (routine when it is no tier). An invalid line is applied as critical by the gates: fail
+// closed; `evidence` reports it as null. { tier, declared, invalid, spec, default }.
+export function riskOf(root, config, as = readAgentSkills(root)) {
+  const spec = specInEffect(as);
+  const def = TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine';
+  const r = spec ? readRisk(read(root, spec)) : { declared: null, invalid: null };
+  return { tier: r.invalid ? 'critical' : r.declared || def, declared: r.declared, invalid: r.invalid, spec, default: def };
+}
+
 // Everything agent-skills wrote in `root`; fields absent when their file is.
 export function readAgentSkills(root) {
   const out = {};

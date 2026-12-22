@@ -13,6 +13,7 @@
 // Accepted limit: these gates stop forgetfulness and drift, not an agent set on bypassing them (the
 // PreToolUse hook does refuse direct writes to these state files).
 
+import { riskOf } from './agentskills.mjs';
 import { changedLines, defaultBranch, diffBase, git, loadConfig, logFriction, readState, worktreeTree, writeState } from './lib.mjs';
 
 export const VERDICTS = ['ready', 'concerns', 'blocked'];
@@ -112,6 +113,32 @@ export function recordReview(root, { verdict, source, session = null, model = nu
   return entry;
 }
 
+// --- Practices a critical change calls for (1.6.0), seen run by the same hook -----------------------------
+// agent-skills' doubt skill (`/kaizen:doubt` loads it) and its security skill or persona (`/kaizen:security`).
+// Recorded per branch (`practices.json`): what ran, never what Claude says it did. `status` recommends the
+// missing ones at risk critical.
+const PRACTICES = [
+  { practice: 'doubt', tool: /^Skill$/, name: /^((kaizen|agent-skills):)?doubt-driven-development$/ },
+  { practice: 'security', tool: /^Skill$/, name: /^((kaizen|agent-skills):)?security-and-hardening$/ },
+  { practice: 'security', tool: /^(Agent|Task)$/, name: /^((kaizen|agent-skills):)?security-auditor$/ },
+];
+export function practiceOf(toolName, toolInput = {}) {
+  const name = String(toolInput.skill || toolInput.name || toolInput.command || toolInput.subagent_type || '').replace(/^\//, '');
+  const hit = PRACTICES.find((p) => p.tool.test(String(toolName)) && p.name.test(name));
+  return hit ? { practice: hit.practice, source: name } : null;
+}
+
+export function recordPractice(root, { practice, source }, { session = null } = {}) {
+  const branch = currentBranch(root);
+  if (!branch) return null;
+  const state = readJson(root, 'practices.json', {});
+  state[practice] = { at: new Date().toISOString(), head: git(root, ['rev-parse', 'HEAD'], { allowFail: true }), source, session };
+  writeJson(root, 'practices.json', state);
+  return state[practice];
+}
+
+export const practicesOf = (root) => readJson(root, 'practices.json', {});
+
 // --- Heartbeat: proof that Claude Code runs Kaizen's hooks here -----------------------------------
 
 export function recordHeartbeat(root, { session = null, source = null } = {}) {
@@ -138,9 +165,17 @@ function decidePush(root, config) {
   const lines = branchLines(root, config, ref);
   if (!lines) return { allowed: true, reason: 'no code change on the branch' };
 
-  const max = Number(config.review.max_unreviewed_lines ?? 80);
+  // The tier sets the ceiling (1.6.0): exploration × risk.exploration_factor, critical 0 — a review covering
+  // HEAD exactly, then the person confirms the push (`confirm`, the hook's prompt), reviewed or not.
+  const { tier } = riskOf(root, config);
+  const ceiling = Number(config.review.max_unreviewed_lines ?? 80);
+  const factor = Math.max(1, Number(config.risk?.exploration_factor) || 1);
+  const max = tier === 'critical' ? 0 : tier === 'exploration' ? Math.round(ceiling * factor) : ceiling;
   const rec = readJson(root, 'reviews.json', {})[branch];
-  if (!rec) return { allowed: false, branch, reason: 'no review recorded for this branch', branch_lines: lines };
+  if (!rec && tier === 'exploration' && lines <= max) {
+    return { allowed: true, branch, risk: tier, exploration: true, reason: `risk exploration: ${lines} line(s) on the branch, within ${max} (review.max_unreviewed_lines × risk.exploration_factor) — no review required`, branch_lines: lines };
+  }
+  if (!rec) return { allowed: false, branch, risk: tier, reason: `no review recorded for this branch${tier === 'exploration' ? ` (risk exploration: ${lines} lines on the branch, beyond ${max})` : ''}`, branch_lines: lines };
   // Only what is pushed counts: a file the review read while untracked (a plan, a spec) and HEAD never
   // contained shows up as a full deletion between the reviewed tree and HEAD — it is not part of the push.
   const since = changedLines(root, rec.tree, ref, config.pr.ignore, { onlyIn: ref });
@@ -149,9 +184,11 @@ function decidePush(root, config) {
     return { allowed: false, branch, reason: 'the last review returned ⛔ and nothing changed since', review: rec, unreviewed_lines: 0 };
   }
   if (since > max) {
-    return { allowed: false, branch, reason: `${since} lines changed since the review (ceiling ${max})`, review: rec, unreviewed_lines: since };
+    return { allowed: false, branch, risk: tier, reason: `${since} lines changed since the review (ceiling ${max}${tier === 'critical' ? ': risk critical, the review covers HEAD exactly' : tier === 'exploration' ? ', risk exploration' : ''})`, review: rec, unreviewed_lines: since };
   }
-  return { allowed: true, branch, reason: `review ${rec.verdict} (${(rec.reviewers || []).join(', ') || rec.depth})`, review: rec, unreviewed_lines: since };
+  const reviewed = `review ${rec.verdict} (${(rec.reviewers || []).join(', ') || rec.depth})`;
+  if (tier === 'critical') return { allowed: true, confirm: true, branch, risk: tier, reason: `${reviewed}, covers HEAD; risk critical: the person confirms every push`, review: rec, unreviewed_lines: since };
+  return { allowed: true, branch, risk: tier, reason: reviewed, review: rec, unreviewed_lines: since };
 }
 
 // In two steps: the first unreviewed push of a commit is stopped so Claude asks the user a

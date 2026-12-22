@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, globToRegex, readState, writeState, PHASES } from './lib.mjs';
-import { isSpecFile, specFiles } from './agentskills.mjs';
+import { TIERS, isSpecFile, readRisk, specFiles, tierRank } from './agentskills.mjs';
 
 const posix = (p) => String(p).split('\\').join('/').replace(/^\.\//, '');
 
@@ -52,6 +52,27 @@ function items(lines) {
   return out.map(norm).filter(Boolean);
 }
 
+// Criteria (a spec's, a task list's): as items(), but the `verify:` line right under a criterion — indented,
+// not a list item, the command in single backticks (1.6.0) — is taken out of its text: { text, verify }.
+// A second `verify:` line under the same criterion is text.
+export const VERIFY_LINE = /^\s{2,}verify:\s*`([^`]+)`\s*$/i;
+function criteriaOf(lines, task = null) {
+  const out = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const v = VERIFY_LINE.exec(line);
+    const last = out[out.length - 1];
+    if (v && last && last.verify === null) {
+      last.verify = v[1].trim();
+      continue;
+    }
+    const continuation = /^\s{2,}\S/.test(line) && !/^\s*(?:[-*+]|\d+[.)])\s/.test(line);
+    if (continuation && last) last.raw += ` ${line.trim()}`;
+    else out.push({ raw: line, verify: null, task });
+  }
+  return out.map((e) => ({ text: norm(e.raw), verify: e.verify, task: e.task })).filter((e) => e.text);
+}
+
 const CRITERIA = /^(success|acceptance)\s+criteria\b/i;
 
 function specItems(lines) {
@@ -61,7 +82,7 @@ function specItems(lines) {
     if (!h || !CRITERIA.test(h[2].replace(/[*_`]/g, '').trim())) continue;
     let j = i + 1;
     while (j < lines.length && !(/^(#{1,6})\s/.exec(lines[j]) && /^(#{1,6})\s/.exec(lines[j])[1].length <= h[1].length)) j++;
-    found.push(...items(lines.slice(i + 1, j)));
+    found.push(...criteriaOf(lines.slice(i + 1, j)));
     i = j - 1;
   }
   return found;
@@ -70,21 +91,32 @@ function specItems(lines) {
 // A block label: **Label:**, **Label**:, or a heading. Its text, without the markup.
 const LABEL = /^\s*(?:\*\*([^*]+?):?\*\*:?|#{1,6}\s+(.+?)\s*#*\s*$)/;
 
+// The acceptance criteria of a task list, each with its task's number (`## Task 6: …`, null outside one).
 function taskItems(lines) {
+  const block = [];
   const found = [];
   let inBlock = false;
   let seen = false;
+  let task = null;
+  const flush = () => found.push(...criteriaOf(block.splice(0), task));
   for (const line of lines) {
     const label = LABEL.exec(line);
     if (label && (label[2] !== undefined || /^\s*\*\*[^*]+?(:\*\*|\*\*:)/.test(line))) {
+      flush();
+      if (label[2] !== undefined) {
+        const n = /^Task\s+(\d+)\b/i.exec(label[2].replace(/[*_`]/g, '').trim());
+        if (n) task = Number(n[1]);
+        else if (/^#{1,2}\s/.test(line)) task = null;
+      }
       inBlock = /^acceptance criteria\b/i.test((label[1] ?? label[2]).replace(/[*_`:]/g, '').trim());
       seen ||= inBlock;
       const inline = inBlock && label[1] !== undefined ? line.slice(label[0].length).trim() : '';
-      if (inline) found.push(...items([inline]));
+      if (inline) block.push(inline);
       continue;
     }
-    if (inBlock) found.push(...items([line]));
+    if (inBlock) block.push(line);
   }
+  flush();
   return seen ? found : null;
 }
 
@@ -108,11 +140,17 @@ export function contractOf(rel, text, config) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   if (kind === 'spec') {
     const found = lines.some((l) => /^#{1,6}\s/.test(l) && CRITERIA.test(l.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim()));
-    return found ? { kind, items: specItems(lines) } : null;
+    // The tier is part of a spec's contract (1.6.0): the one it declares, else risk.default — so stating the
+    // default changes nothing, and an invalid value is a value of its own.
+    const r = readRisk(text);
+    const risk = r.declared || (r.invalid !== null ? `invalid: ${r.invalid}` : TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine');
+    if (!found && !r.declared && r.invalid === null) return null;
+    const checks = found ? specItems(lines) : [];
+    return { kind, items: checks.map((c) => c.text), checks, risk };
   }
   if (kind === 'tasks') {
-    const found = taskItems(lines);
-    return found ? { kind, items: found } : null;
+    const checks = taskItems(lines);
+    return checks ? { kind, items: checks.map((c) => c.text), checks } : null;
   }
   if (kind === 'constraints') return { kind, items: constraintItems(lines) };
   return { kind, items: items(lines) };
@@ -138,6 +176,27 @@ export function contractChange(rel, before, after, config) {
   const now = contractOf(rel, after, config) || { kind: was.kind, items: [] };
   const removed = minus(was.items, now.items);
   const added = minus(now.items, was.items);
+  // A criterion's `verify` removed or changed (1.6.0); one added raises the bar and is free. A criterion
+  // gone is already in `removed`.
+  const pool = [...(now.checks || [])];
+  for (const c of was.checks || []) {
+    const i = pool.findIndex((n) => n.text === c.text);
+    if (i < 0) continue;
+    const [n] = pool.splice(i, 1);
+    if (c.verify && n.verify !== c.verify) {
+      removed.push(`${c.text} — verify: \`${c.verify}\``);
+      if (n.verify) added.push(`${n.text} — verify: \`${n.verify}\``);
+    }
+  }
+  // A spec's tier changed while building, raised or lowered: the contract changes (lowering is also a
+  // weakening, weakening.mjs risk_lowered). A spec whose contract disappears falls back to the default.
+  if (was.kind === 'spec') {
+    const after = now.risk ?? (TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine');
+    if (was.risk !== after) {
+      removed.push(`Risk: ${was.risk}`);
+      added.push(`Risk: ${after}`);
+    }
+  }
   const strict = was.kind === 'constraints' || was.kind === 'frozen';
   if (!removed.length && !(strict && added.length)) return null;
   return { kind: was.kind, removed, added };
@@ -218,6 +277,11 @@ export function configLoosening(a, b, commands = (c) => c.verify || {}) {
   added('weakening.ignore', a.weakening?.ignore, b.weakening?.ignore);
   // The gates read their records (reviews, push offers) from the state folder: another folder could hold a
   // forged review, so any move is a loosening.
+  // Risk tiers (1.6.0): a lower default, a larger exploration ceiling, a hint gone.
+  const tierOf = (t) => (TIERS.includes(t) ? t : 'routine');
+  if (tierRank(tierOf(b.risk?.default)) < tierRank(tierOf(a.risk?.default))) out.push(`risk.default: ${JSON.stringify(a.risk?.default ?? null)} → ${JSON.stringify(b.risk?.default ?? null)}`);
+  higher('risk.exploration_factor', a.risk?.exploration_factor, b.risk?.exploration_factor);
+  dropped('risk.hints', a.risk?.hints, b.risk?.hints);
   if ((a.state?.dir ?? null) !== (b.state?.dir ?? null)) out.push(`state.dir: ${JSON.stringify(a.state?.dir ?? null)} → ${JSON.stringify(b.state?.dir ?? null)}`);
   const [was, now] = [commands(a), commands(b)];
   for (const [k, v] of Object.entries(was)) {

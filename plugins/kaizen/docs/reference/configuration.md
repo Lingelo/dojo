@@ -44,7 +44,8 @@ Your own edits are never checked.
     "enabled": true, "design": "opus", "build": "sonnet", "review": "opus",
     "effort": { "design": "medium", "plan": "high", "build": "medium", "watch": "low", "learn": "low", "metrics": "low", "review": "medium", "security": "high" },
     "escalate_after": 2, "escalate_to": "opus", "escalate_effort": "high", "build_fork": false
-  }
+  },
+  "risk": { "default": "routine", "exploration_factor": 5, "hints": ["(^|/)auth/", "payment|billing"] }
 }
 ```
 
@@ -175,6 +176,25 @@ unsupported one runs at the highest level below it
 `in a fresh session: claude --model sonnet --effort medium`; with `build_fork` too, `or in this session:
 /kaizen:build-fork`. For documentation or a mechanical refactor, `/effort low` before `/kaizen:build` is
 enough.
+
+### `risk`
+
+[Risk tiers](../concepts/gates.md#risk-tiers): how much human reading a change needs. The tier is the
+spec's decision — a `Risk: exploration | routine | critical` line in the header of the spec in effect —
+and this key only covers a spec without one (or no spec at all).
+
+| Key | Default | Role |
+|---|---|---|
+| `risk.default` | `"routine"` | the tier of a spec with no `Risk:` line, and of a repository with no spec; a value that is no tier is read as `routine` |
+| `risk.exploration_factor` | `5` | at `exploration`, the push needs no review while the branch's unreviewed lines stay within `review.max_unreviewed_lines` × this factor (80 × 5 = 400 by default) |
+| `risk.hints` | authentication, passwords and secrets, cryptography and keys, payment, personal data | case-insensitive regular expressions tested on repository-relative paths: when the tier is not `critical` and the branch changes a matching file, `status` warns and Claude is reminded once per session and file — never a reclassification. An invalid expression is skipped |
+
+The defaults, in `scripts/lib.mjs`, match `auth/`, `login.ts`, `password`, `credentials.json`, `secrets.mjs`,
+`crypto`, `jwt/`, `payment`, `billing`, `checkout`, `refund`, `pii/`, `gdpr`… but not `author.js`. Set your
+own list to replace them (`"hints": [...]` replaces the whole list; keep the defaults you want). A change
+**Claude** makes that lowers `risk.default`, raises `risk.exploration_factor` or removes a hint is a
+loosening: stopped once, then your call. No tier turns off the secret scan, no-weakening, the frozen
+contract or the quality gate.
 
 ### `state`
 
