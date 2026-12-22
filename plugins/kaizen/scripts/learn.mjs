@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { SCHEMA } from './learnings.mjs';
-import { docsRoot, git, parseFrontmatter, readState, stateFile, writeState } from './lib.mjs';
+import { docsRoot, git, parseFrontmatter, readState, realPath, stateFile, writeState } from './lib.mjs';
 import { parseSince, readFriction } from './metrics.mjs';
 
 export const SUGGEST_SCHEMA = 'kaizen.learn-suggest/1';
@@ -305,12 +305,15 @@ export function decide(root, ids, { outcome, learning = null, reason = null, sin
   if (outcome === 'written') {
     // A learning of this repository: a Markdown file under <docs_root>/learnings/, relative to the root.
     const dir = join(docsRoot(root), 'learnings');
-    const abs = learning ? (isAbsolute(learning) ? resolve(learning) : resolve(root, learning)) : null;
-    const rel = abs ? relative(dir, abs) : '';
+    // Both sides as real paths: an absolute --learning may come through a link (macOS /var) or a short name
+    // (Windows RUNNER~1) while the root comes from git — compared as written, a real learning was refused.
+    const abs = learning ? realPath(isAbsolute(learning) ? resolve(learning) : resolve(root, learning)) : null;
+    const rel = abs ? relative(realPath(dir), abs) : '';
     if (!abs || !rel || rel.startsWith('..') || isAbsolute(rel) || !/\.md$/i.test(abs) || !existsSync(abs)) {
-      throw new Error(`learn decide: --outcome written needs --learning <path> of the learning written, a .md under ${relative(root, dir).split('\\').join('/') || '.'}/${learning ? ` (${learning}: ${existsSync(abs) ? 'not a learning' : 'not found'})` : ''}`);
+      throw new Error(`learn decide: --outcome written needs --learning <path> of the learning written, a .md under ${relative(root, dir).split('\\').join('/') || '.'}/${learning ? ` (${learning}: ${abs && existsSync(abs) ? 'not a learning' : 'not found'})` : ''}`);
     }
-    learning = relative(root, abs).split('\\').join('/');
+    // Recorded under the repository's own name of the learnings folder, whatever path reached it.
+    learning = relative(root, join(dir, rel)).split('\\').join('/');
   }
   if (outcome === 'dropped' && !(typeof reason === 'string' && reason.trim())) throw new Error('learn decide: --outcome dropped needs --reason "<why it is not durable>"');
   const known = new Map(suggestions(root, { since, withCommits: false, includeDecided: true }).candidates.map((c) => [c.id, c]));

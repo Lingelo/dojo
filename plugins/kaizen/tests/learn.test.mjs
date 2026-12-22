@@ -3,12 +3,12 @@
 // `status` and `evidence` say about them.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { failureLine, failureSignature, normalizeLine } from '../scripts/learn.mjs';
 import { findingsOf, verdictOf } from '../scripts/review-state.mjs';
-import { appendState } from '../scripts/lib.mjs';
+import { appendState, realPath } from '../scripts/lib.mjs';
 import { GATE, POST_EDIT, REVIEW_GATE, cleanup, cli, gitc, hook, personaReview, statePath, tempRepo, writeFiles } from './helpers.mjs';
 
 const BRANCH = 'feat/SHOP-7-totals';
@@ -252,7 +252,9 @@ test('the inbox: a report written as a user saw it is a candidate, a scenario is
   const dir = repo();
   try {
     const inbox = cli(dir, ['status', '--json']).json.state.inbox;
-    assert.equal(inbox, statePath(dir, 'inbox'));
+    // Both sides as real paths: the CLI starts from git's top level (macOS /private/var, Windows long names),
+    // the test from its temp folder (/var, RUNNER~1). The inbox does not exist yet: realPath resolves its parent.
+    assert.equal(realPath(inbox), realPath(statePath(dir, 'inbox')));
     mkdirSync(inbox, { recursive: true });
     writeFileSync(join(inbox, '001-total.md'), `---\ntitle: The cart total is one cent off after a refund\nbranch: ${BRANCH}\nfiles:\n  - src/totals.js\n---\nI refunded one item of three and the total showed 19.99 instead of 20.00.\n`);
     writeFileSync(join(inbox, '002-slow.md'), 'Search takes ten seconds\n\nTyping in the search box freezes the page for ten seconds, it is slow.\n');
@@ -301,6 +303,26 @@ test('learn decide: a decided candidate is no longer suggested; outcome, learnin
     assert.equal(cli(dir, ['learn', 'suggest', '--bogus']).code, 2);
     assert.match(cli(dir, ['learn', 'suggest']).stdout, /No learning candidate since 90d \(2 decided\)/);
   } finally {
+    cleanup(dir);
+  }
+});
+
+// macOS' /var → /private/var and Windows' RUNNER~1: the root comes from git, a factory may name the learning
+// through a link or a short name. The same comparison on every platform, through a link of the test's own.
+test('learn decide: an absolute learning path through a symbolic link is the same learning, recorded relative to the root', () => {
+  const dir = repo();
+  const link = `${dir}-link`;
+  try {
+    symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : 'dir');
+    seed(dir, [{ gate: 'contract', kind: 'asked', file: 'SPEC.md' }]);
+    const [a] = suggest(dir).candidates;
+    writeFiles(dir, { 'docs/learnings/workflow/spec-gap.md': '---\ntitle: x\n---\n', 'README.md': '# x\n' });
+    assert.equal(cli(dir, ['learn', 'decide', a.id, '--outcome', 'written', '--learning', join(link, 'README.md')]).code, 2, 'outside the learnings, through the link too');
+    assert.equal(cli(dir, ['learn', 'decide', a.id, '--outcome', 'written', '--learning', join(link, 'docs', 'learnings', 'workflow', 'spec-gap.md')]).code, 0);
+    const decisions = JSON.parse(readFileSync(statePath(dir, 'learn-candidates.json'), 'utf8'));
+    assert.equal(decisions[a.id].learning, 'docs/learnings/workflow/spec-gap.md');
+  } finally {
+    cleanup(link);
     cleanup(dir);
   }
 });
