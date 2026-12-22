@@ -117,19 +117,26 @@ function gitDirs(root) {
   return gitDirsCache.get(root);
 }
 
-// The checked-out branch, read from HEAD (no git process); null when detached.
+// The checked-out branch, read from HEAD (no git process); null when detached. A reftable repository keeps
+// a stub HEAD (`refs/heads/.invalid`): git is asked then.
 export function headBranch(root) {
   const g = gitDirs(root);
   if (!g) return null;
   try {
-    return /^ref: refs\/heads\/(.+?)\s*$/.exec(readFileSync(join(g.gitDir, 'HEAD'), 'utf8'))?.[1] || null;
+    const name = /^ref: refs\/heads\/(.+?)\s*$/.exec(readFileSync(join(g.gitDir, 'HEAD'), 'utf8'))?.[1] || null;
+    if (name !== '.invalid') return name;
+    return execFileSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
   } catch {
     return null;
   }
 }
 
+// The folder a clone's relative paths start from: the main clone for `<clone>/.git`, the git folder itself
+// for a bare clone or a submodule — never a worktree, which goes away.
+const cloneHome = (commonDir) => (basename(commonDir) === '.git' ? dirname(commonDir) : commonDir);
+
 // The repository's name for KAIZEN_STATE_DIR: its origin URL (stable across fresh clones), else the main
-// clone's folder name.
+// clone's folder name with a hash of its place (two repositories named alike never share a folder).
 function repoSlug(commonDir) {
   let url = null;
   try {
@@ -138,7 +145,7 @@ function repoSlug(commonDir) {
   } catch {}
   const name = url
     ? url.replace(/^[a-z+]+:\/\//i, '').replace(/^[^@/]+@/, '').replace(/\.git$/i, '').replace(/:/g, '/')
-    : basename(basename(commonDir) === '.git' ? dirname(commonDir) : commonDir);
+    : `${basename(cloneHome(commonDir))}-${createHash('sha1').update(resolve(commonDir)).digest('hex').slice(0, 8)}`;
   return name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '') || 'repo';
 }
 
@@ -151,8 +158,8 @@ function configuredStateDir(root, commonDir) {
     const d = dir.trim();
     if (/^~([\\/]|$)/.test(d)) return join(homedir(), d.slice(1));
     if (isAbsolute(d)) return d;
-    // Relative: to the main clone, which outlives the worktrees.
-    return resolve(basename(commonDir) === '.git' ? dirname(commonDir) : root, d);
+    // Relative: to the main clone (a bare clone's git folder), which outlives the worktrees.
+    return resolve(cloneHome(commonDir), d);
   }
   const env = process.env.KAIZEN_STATE_DIR;
   if (env && env.trim()) return join(resolve(env.trim()), repoSlug(commonDir));
@@ -234,9 +241,13 @@ export function appendState(root, name, line) {
 // Each old entry is claimed by a rename to a unique name — the four Stop hooks run at once, and only one
 // rename succeeds — then moved to its scope: JSONL appended, branch maps split per branch (the newer `at`
 // wins), the rest kept where a newer Kaizen already wrote it. The emptied folder is removed.
+// A claim's age is the time written in its name (`<name>.migrating-<ms>-<pid>-<rand>`), never the file's
+// mtime: a rename keeps the mtime, and old state is older than any delay — another hook would take a live
+// claim over and append the same log twice.
 const migrated = new Set();
 const CLAIM = '.migrating-';
 const CLAIM_STALE_MS = 60 * 1000;
+const claimAge = (entry) => Date.now() - Number(/\.migrating-(\d+)-/.exec(entry)?.[1] || 0);
 
 function moveEntry(src, dst) {
   ensureDir(dirname(dst));
@@ -264,19 +275,21 @@ function migrateLegacy(root, dirs) {
   } catch {
     return;
   }
+  // A file someone committed (`git add -f`) is theirs: moving it would delete a tracked file.
+  let tracked = new Set();
+  try {
+    const out = execFileSync('git', ['ls-files', '-z', '--', '.kaizen/state'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    tracked = new Set(out.split('\0').filter(Boolean).map((p) => p.slice('.kaizen/state/'.length).split('/')[0]));
+  } catch {}
   for (const entry of entries) {
-    if (entry === '.gitignore') continue;
+    if (entry === '.gitignore' || tracked.has(entry)) continue;
     let name = entry;
     if (entry.includes(CLAIM)) {
       // A claim left by a hook that died mid-way: taken over after a minute.
-      try {
-        if (Date.now() - statSync(join(old, entry)).mtimeMs < CLAIM_STALE_MS) continue;
-      } catch {
-        continue;
-      }
+      if (claimAge(entry) < CLAIM_STALE_MS) continue;
       name = entry.slice(0, entry.indexOf(CLAIM));
     }
-    const claimed = join(old, `${name}${CLAIM}${process.pid}-${randomBytes(4).toString('hex')}`);
+    const claimed = join(old, `${name}${CLAIM}${Date.now()}-${process.pid}-${randomBytes(4).toString('hex')}`);
     try {
       renameSync(join(old, entry), claimed);
     } catch {
@@ -304,7 +317,15 @@ function migrateOne(dirs, name, src) {
     ensureDir(dirname(target));
     const text = readFileSync(src, 'utf8');
     if (text.trim()) appendFileSync(target, text.endsWith('\n') ? text : `${text}\n`);
-    rmSync(src, { force: true });
+    // Appended: from here on, never put back (it would be appended again). A file that cannot be removed
+    // (Windows: open elsewhere) is emptied, so a later take-over appends nothing.
+    try {
+      rmSync(src, { force: true });
+    } catch {
+      try {
+        writeFileSync(src, '');
+      } catch {}
+    }
     return;
   }
   if (name === 'reviews.json' || name === 'push-offers.json') {

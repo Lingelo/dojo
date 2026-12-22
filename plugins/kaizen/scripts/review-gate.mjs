@@ -30,7 +30,9 @@ const { armReadBudget, flatCommand } = await import('./shell.mjs');
 const flat = flatCommand(command);
 const PUSH = /\bpush\b/;
 const maybePush = (f) => PUSH.test(f) && /git/i.test(f);
-const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits)\.json|review-hooks\.mjs/;
+// The files only the hooks write: what the gates decide on, and since 1.5.0 what `kaizen evidence` reports
+// to a factory (the quality result, the friction and cost logs and the ledger's cursor).
+const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits|quality|ledger-cursor)\.json|(friction|ledger)\.jsonl|review-hooks\.mjs/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
 // A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too. The cheap
@@ -41,10 +43,13 @@ const isBash = !input.tool_name || input.tool_name === 'Bash';
 // Where the state lives (lib.mjs stateDirs, 1.5.0): `.git/kaizen/state/` and its `branches/` (the common
 // directory's, even from a linked worktree), Kaizen ≤ 1.4's `.kaizen/state/` (a file forged there would be
 // migrated in), and a `state.dir` / KAIZEN_STATE_DIR of the user's, checked below once the root is known.
-// The flattened command drops backslashes: `kaizen\state` reads `kaizenstate`.
+// The flattened command drops backslashes (`kaizen\state` reads `kaizenstate`) and `$` (`$KAIZEN_STATE_DIR`
+// reads `KAIZEN_STATE_DIR`). The words apart count too when git names the folder — `cd .git/kaizen && cd
+// state && … reviews.json`, `cd "$(git rev-parse --git-dir)" && cd kaizen/…` — each tested on its own:
+// linear tests, no backtracking between them (a grep in a folder named kaizen names no git folder).
 const stateWrite = input.tool_name === 'Bash'
-  ? TAMPER.test(flat) && /\.kaizen|kaizen[\\/]?state|review-hooks\.mjs/.test(flat)
-  : /(^|[\\/])\.?kaizen[\\/]state[\\/]/.test(filePath) && TAMPER.test(filePath);
+  ? TAMPER.test(flat) && (/\.kaizen|kaizen[\\/]?state|kaizen_state_dir|review-hooks\.mjs/i.test(flat) || (/\bgit\b/i.test(flat) && /\bkaizen\b/i.test(flat) && /\bstate\b/i.test(flat)))
+  : /(^|[\\/])\.?kaizen[\\/]state[\\/]/i.test(filePath) && TAMPER.test(filePath);
 const maybeCustomState = !stateWrite && TAMPER.test(input.tool_name === 'Bash' ? flat : filePath);
 const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
   && (/-gate\.mjs/.test(flat) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(flat) || (/\bcontract\b/.test(flat) && /\bopen\b/.test(flat)));
@@ -64,13 +69,25 @@ function askUser(reason, safe, context = null) {
 if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(flat))) process.exit(0);
 
 // A gate state file inside the folders this checkout's state really uses (a custom state.dir included).
+// For Bash, a custom folder is also recognized as written in the configuration (`../kz-state`, `~/kz`) or
+// by its last segment (`$HOME/kz`, a `cd` to its parent first): the command is text, not resolved paths.
 async function inStateDirs(root) {
-  const { resolve, sep } = await import('node:path');
-  const { stateDirs } = await import('./lib.mjs');
+  const { basename, resolve, sep } = await import('node:path');
+  const { loadConfig, stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
   const dirs = [d.shared, d.worktree];
   const norm = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-  if (input.tool_name === 'Bash') return dirs.some((x) => flat.includes(flatCommand(x)) || flat.includes(x.split(sep).join('/')));
+  if (input.tool_name === 'Bash') {
+    if (dirs.some((x) => flat.includes(flatCommand(x)) || flat.includes(x.split(sep).join('/')))) return true;
+    let custom = null;
+    try {
+      custom = loadConfig(root).state?.dir || null;
+    } catch {}
+    const words = [];
+    if (typeof custom === 'string' && custom.trim()) words.push(custom.trim(), custom.trim().replace(/^[~.][\\/]+/, ''), basename(d.shared));
+    if (!custom && process.env.KAIZEN_STATE_DIR) words.push(basename(resolve(process.env.KAIZEN_STATE_DIR.trim())), basename(d.shared));
+    return words.some((w) => w.length >= 3 && flat.includes(flatCommand(w)));
+  }
   const file = norm(resolve(input.cwd || root, filePath));
   return dirs.some((x) => file.startsWith(norm(resolve(x)) + sep));
 }
@@ -91,8 +108,8 @@ try {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(
       '[kaizen] Kaizen\'s gate state (reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
-        'gate-offers.json, session-edits.json) is only written by the hooks, and the frozen contract is only opened by the user. ' +
-        'To read the state: `review status`, `contract status`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
+        'gate-offers.json, session-edits.json, quality.json, the friction and cost logs) is only written by the hooks, and the frozen contract is only opened by the user. ' +
+        'To read the state: `review status`, `contract status`, `evidence`, `metrics`, `cost`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
         'To change the contract: the user types /kaizen:spec (or confirms your change in Claude Code\'s prompt).\n',
     );
     process.exit(2);

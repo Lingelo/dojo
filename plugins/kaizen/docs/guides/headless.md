@@ -106,7 +106,7 @@ set -euo pipefail
 REPO=$(cd "$1" && pwd); BRANCH=$2; REQUEST=$(cat "$3"); TITLE=$(head -n 1 "$3")
 K=${KAIZEN_CLI:?set KAIZEN_CLI to the path of Kaizen scripts/kaizen.mjs}
 GATES='The spec and plan gates are approved in advance: do not ask questions; decide, and write each decision with its trade-off in the spec'"'"'s "Decisions" section.'
-WT=$(mktemp -d)/wt
+JOB=$(mktemp -d); WT=$JOB/wt   # the job's files sit beside the worktree, never in it
 LOG="${TMPDIR:-/tmp}/factory-$(printf %s "$BRANCH" | tr '/' '-').log"
 
 git -C "$REPO" fetch -q origin
@@ -127,12 +127,12 @@ phase "/kaizen:review"
 phase "Push the branch: git push -u origin $BRANCH. Do not open the pull request."
 
 # The factory refuses a PR without a ready evidence: exit 3 = not ready, the reasons in .missing.
-if ! node "$K" evidence --json >"$WT/evidence.json"; then
-  echo "not ready:"; node -e 'for (const m of require(process.argv[1]).missing) console.log(" - " + m)' "$WT/evidence.json"
+if ! node "$K" evidence --json >"$JOB/evidence.json"; then
+  echo "not ready:"; node -e 'for (const m of require(process.argv[1]).missing) console.log(" - " + m)' "$JOB/evidence.json"
   exit 3
 fi
-{ echo "Built unattended by Claude Code with Kaizen."; echo; echo '```json'; cat "$WT/evidence.json"; echo '```'; } >"$WT/body.md"
-gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$WT/body.md"
+{ echo "Built unattended by Claude Code with Kaizen."; echo; echo '```json'; cat "$JOB/evidence.json"; echo '```'; } >"$JOB/body.md"
+gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file "$JOB/body.md"
 phase "/kaizen:watch"
 node "$K" cost "$BRANCH"
 ```

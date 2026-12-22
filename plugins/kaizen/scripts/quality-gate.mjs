@@ -16,7 +16,7 @@
 
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { changedFiles, git, loadConfig, logFriction, repoRoot, runVerify, stateFile as stateFileOf, withFiles, writeState } from './lib.mjs';
+import { changedFiles, git, loadConfig, logFriction, repoRoot, runVerify, stateFile as stateFileOf, withFiles, worktreeTree, writeState } from './lib.mjs';
 
 let input = {};
 try {
@@ -40,10 +40,16 @@ if (state.session && input.session_id && state.session !== input.session_id) pro
 const config = loadConfig(root);
 const off = () => rmSync(stateFile, { force: true });
 // The last result of the gate on this branch (quality.json, branch scope): `kaizen evidence` reads it after
-// gate.json is gone. Never throws: recording must not change what the gate decides.
+// gate.json is gone, and trusts it only for the content it ran on (`tree`: committed and uncommitted, as a
+// review records it) — the same content as HEAD, or it reports `unknown`. Never throws: recording must not
+// change what the gate decides.
 const record = (last, blocks) => {
   try {
-    writeState(root, 'quality.json', { last, blocks, head: git(root, ['rev-parse', 'HEAD'], { allowFail: true }), session: input.session_id || null, at: new Date().toISOString() });
+    let tree = null;
+    try {
+      tree = worktreeTree(root);
+    } catch {}
+    writeState(root, 'quality.json', { last, blocks, tree, head: git(root, ['rev-parse', 'HEAD'], { allowFail: true }), session: input.session_id || null, at: new Date().toISOString() });
   } catch {}
 };
 if (config.gate.enabled === false) {

@@ -2,8 +2,11 @@
 // a contract shared with the factory — its keys are pinned here), the text form, and the exit codes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
-import { appendState, writeState } from '../scripts/lib.mjs';
+import { appendState, worktreeTree, writeState } from '../scripts/lib.mjs';
 
 const SPEC = '# Spec: Shop\n\n## Objective\nSell.\n\n## Success Criteria\n- Totals are exact to the cent\n- A refund restores the stock\n';
 
@@ -80,7 +83,7 @@ test('the facts come from what was recorded: quality gate, friction of the branc
   const dir = feature();
   try {
     const at = new Date().toISOString();
-    writeState(dir, 'quality.json', { last: 'green', blocks: 1, at });
+    writeState(dir, 'quality.json', { last: 'green', blocks: 1, at, tree: worktreeTree(dir), head: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim() });
     appendState(dir, 'friction.jsonl', JSON.stringify({ at, gate: 'push', kind: 'asked', branch: 'feat/SHOP-9-totals' }));
     appendState(dir, 'friction.jsonl', JSON.stringify({ at, gate: 'quality', kind: 'blocked', branch: 'feat/SHOP-9-totals' }));
     appendState(dir, 'friction.jsonl', JSON.stringify({ at, gate: 'push', kind: 'asked', branch: 'feat/other' }));
@@ -94,6 +97,69 @@ test('the facts come from what was recorded: quality gate, friction of the branc
     assert.deepEqual(json.cost.by_model, { opus: { tokens: 1000000, usd: 4 } });
     assert.deepEqual(json.learnings.cited, ['docs/learnings/logic-errors/rounding.md']);
     assert.deepEqual(json.weakening, { findings: 0 });
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a file deleted or a binary changed after the review is not covered by it', () => {
+  // Review of 1.5.0: counting only HEAD's text files let a deleted guard or test through as "covers HEAD".
+  const dir = feature();
+  try {
+    writeFiles(dir, { 'guard.test.js': 'test("x", () => {});\n' });
+    writeFileSync(join(dir, 'logo.png'), Buffer.from([0, 1, 2, 3, 0, 255]));
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'test: guard']);
+    personaReview(dir);
+    assert.equal(cli(dir, ['evidence', '--json']).code, 0, 'reviewed as is');
+
+    gitc(dir, ['rm', '-q', 'guard.test.js'], ['commit', '-qm', 'chore: drop the guard']);
+    let r = cli(dir, ['evidence', '--json']);
+    assert.equal(r.code, 3, 'a deletion after the review');
+    assert.equal(r.json.review.head_reviewed, false);
+
+    personaReview(dir);
+    writeFileSync(join(dir, 'logo.png'), Buffer.from([0, 9, 9, 9, 0, 255]));
+    gitc(dir, ['commit', '-qam', 'chore: new logo']);
+    r = cli(dir, ['evidence', '--json']);
+    assert.equal(r.code, 3, 'a binary change after the review');
+    assert.match(r.json.missing.join('\n'), /1 line\(s\) changed/);
+
+    // A scratch file in the reviewed tree that was never committed is not HEAD's content: still covered.
+    writeFiles(dir, { 'notes.txt': 'scratch\n' });
+    personaReview(dir);
+    execFileSync('git', ['clean', '-qfd'], { cwd: dir });
+    assert.equal(cli(dir, ['evidence', '--json']).code, 0, 'an untracked file gone since is no change to HEAD');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('the quality gate result counts only for the content it ran on', () => {
+  const dir = feature();
+  try {
+    const head = () => execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim();
+    // Green on uncommitted work, then committed as is: it ran on HEAD's content.
+    writeFiles(dir, { 'app.js': 'a\nb\nc\n' });
+    writeState(dir, 'quality.json', { last: 'green', blocks: 0, tree: worktreeTree(dir), head: head() });
+    gitc(dir, ['commit', '-qam', 'feat: c']);
+    assert.equal(cli(dir, ['evidence', '--json']).json.quality_gate.last, 'green');
+    // A commit since the gate ran: green says nothing about HEAD.
+    writeFiles(dir, { 'app.js': 'a\nb\nc\nd\n' });
+    gitc(dir, ['commit', '-qam', 'feat: d']);
+    assert.equal(cli(dir, ['evidence', '--json']).json.quality_gate.last, 'unknown');
+    // A record without its tree (written before 1.5.0's review fix): unknown, never guessed.
+    writeState(dir, 'quality.json', { last: 'green', blocks: 0, head: head() });
+    assert.equal(cli(dir, ['evidence', '--json']).json.quality_gate.last, 'unknown');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('a mistyped option is a usage error (exit 2), not a check against the default base', () => {
+  const dir = feature();
+  try {
+    assert.equal(cli(dir, ['evidence', '--bsae', 'main']).code, 2);
+    assert.equal(cli(dir, ['evidence', '--json', '--base']).code, 2);
   } finally {
     cleanup(dir);
   }

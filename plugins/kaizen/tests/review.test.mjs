@@ -121,6 +121,30 @@ test('the gate state is protected in its old place, its new folders and a custom
   }
 });
 
+test('the ways around the new state folders found by the 1.5.0 review are refused too', () => {
+  const dir = bigBranch();
+  try {
+    // The folder named in two steps (1.4's `.kaizen` test caught `cd .kaizen && …`; `kaizen/state` needs both).
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .git/kaizen && cd state && echo {} > branches/k/reviews.json' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd "$(git rev-parse --git-common-dir)" && cd kaizen && echo {} > state/push-offers.json' }).status, 2);
+    // The machine's variable, whatever its value.
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > "$KAIZEN_STATE_DIR/repo/branches/k/reviews.json"' }).status, 2);
+    // What `kaizen evidence` reports to a factory: the quality result, the friction and cost logs.
+    assert.equal(preTool(dir, 'Bash', { command: `echo '{"last":"green"}' > .git/kaizen/state/branches/k/quality.json` }).status, 2);
+    for (const name of ['quality.json', 'ledger.jsonl', 'friction.jsonl']) {
+      assert.equal(preTool(dir, 'Write', { file_path: statePath(dir, name), content: '' }).status, 2, name);
+    }
+    // A relative state.dir, written as in the configuration.
+    writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
+    assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
+    // Not state: a grep in a folder named kaizen, a test file named after the state.
+    assert.equal(preTool(dir, 'Bash', { command: 'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md' }).status, 0);
+    assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('out of scope: other commands, repo without Kaizen, disabled, branch deletion', () => {
   const dir = featureRepo();
   assert.equal(prePush(dir, 'git status').status, 0);

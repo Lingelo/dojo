@@ -3,8 +3,8 @@
 // worktree's own git directory; Kaizen ≤ 1.4's `.kaizen/state/` migrated on first use.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { CLI, cleanup, cli, gitc, personaReview, tempRepo, writeFiles } from './helpers.mjs';
@@ -134,11 +134,51 @@ test('concurrent hooks migrate each old file once', async () => {
   const main = tempRepo(CONFIG);
   try {
     const at = new Date().toISOString();
-    const log = Array.from({ length: 50 }, (_, i) => JSON.stringify({ at, gate: 'push', kind: 'asked', n: i })).join('\n');
+    const log = Array.from({ length: 2000 }, (_, i) => JSON.stringify({ at, gate: 'push', kind: 'asked', n: i })).join('\n');
     writeFiles(main, { '.kaizen/state/friction.jsonl': `${log}\n` });
+    const hourAgo = new Date(Date.now() - 3600 * 1000);
+    utimesSync(join(main, '.kaizen', 'state', 'friction.jsonl'), hourAgo, hourAgo);
     const run = () => new Promise((done) => spawn(process.execPath, [CLI, 'status', '--json'], { cwd: main, stdio: 'ignore' }).on('exit', done));
-    await Promise.all([run(), run(), run(), run()]);
-    assert.equal(lines(stateFile(main, 'friction.jsonl')).length, 50, 'no line duplicated, none lost');
+    await Promise.all(Array.from({ length: 6 }, run));
+    assert.equal(lines(stateFile(main, 'friction.jsonl')).length, 2000, 'no line duplicated, none lost');
+  } finally {
+    cleanup(main);
+  }
+});
+
+test('a live claim on an old file is not taken over: it is dated by its name, not by the file', () => {
+  // The race the 1.5.0 review measured, made deterministic: a hook has just claimed a log (a rename keeps
+  // the file's mtime, an hour old) and not appended it yet. Another hook must leave it alone, or the log is
+  // appended twice.
+  const main = tempRepo(CONFIG);
+  try {
+    const claim = `friction.jsonl.migrating-${Date.now()}-99999-abcd1234`;
+    writeFiles(main, { [`.kaizen/state/${claim}`]: `${JSON.stringify({ at: new Date().toISOString(), gate: 'push', kind: 'asked' })}\n` });
+    const hourAgo = new Date(Date.now() - 3600 * 1000);
+    utimesSync(join(main, '.kaizen', 'state', claim), hourAgo, hourAgo);
+    assert.equal(cli(main, ['status', '--json']).code, 0);
+    assert.ok(existsSync(join(main, '.kaizen', 'state', claim)), 'the live claim is still its owner’s');
+    assert.equal(existsSync(stateFile(main, 'friction.jsonl')), false, 'nothing appended by another hook');
+    // Abandoned for more than a minute (by its name): taken over, appended once.
+    const stale = `friction.jsonl.migrating-${Date.now() - 120 * 1000}-99999-abcd1234`;
+    renameSync(join(main, '.kaizen', 'state', claim), join(main, '.kaizen', 'state', stale));
+    assert.equal(cli(main, ['status', '--json']).code, 0);
+    assert.equal(lines(stateFile(main, 'friction.jsonl')).length, 1);
+    assert.equal(existsSync(join(main, '.kaizen', 'state')), false);
+  } finally {
+    cleanup(main);
+  }
+});
+
+test('a state file someone committed is left where it is', () => {
+  const main = tempRepo(CONFIG);
+  try {
+    writeFiles(main, { '.kaizen/state/reviews.json': { main: { verdict: 'ready', at: '2020-01-01T00:00:00Z', tree: 'x' } } });
+    gitc(main, ['add', '-f', '.kaizen/state/reviews.json'], ['commit', '-qm', 'chore: a committed state file']);
+    assert.equal(cli(main, ['status', '--json']).code, 0);
+    assert.ok(existsSync(join(main, '.kaizen', 'state', 'reviews.json')), 'a tracked file is never deleted by the migration');
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: main, encoding: 'utf8' }), '');
+    assert.equal(readState(main, 'reviews.json', {}).main, undefined, 'and its entries are not imported');
   } finally {
     cleanup(main);
   }
@@ -161,6 +201,12 @@ test('state.dir moves the shared and branch scopes; KAIZEN_STATE_DIR does it per
     const dirs = stateDirs(other);
     assert.equal(dirs.shared, join(machine, 'github.com-acme-shop'), 'one sub-folder per repository, named after its origin');
     assert.equal(stateDirs(main).shared, custom, 'the repository’s own state.dir wins over the machine’s variable');
+    const local = tempRepo(CONFIG);
+    try {
+      assert.match(basename(stateDirs(local).shared), new RegExp(`^${basename(local)}-[0-9a-f]{8}$`), 'without origin: the folder name and a hash of its place, never another repository’s of the same name');
+    } finally {
+      cleanup(local);
+    }
     cleanup(machine);
   } finally {
     if (saved === undefined) delete process.env.KAIZEN_STATE_DIR;
@@ -168,6 +214,26 @@ test('state.dir moves the shared and branch scopes; KAIZEN_STATE_DIR does it per
     cleanup(main);
     cleanup(other);
     cleanup(custom);
+  }
+});
+
+test('a relative state.dir starts from the clone, never from a disposable worktree — a bare clone’s included', () => {
+  const src = tempRepo({ ...CONFIG, '.kaizen/config.json': { docs_root: 'docs', state: { dir: 'kz-state' } } });
+  const bare = join(mkdtempSync(join(tmpdir(), 'kaizen-bare-')), 'shop.git');
+  try {
+    gitc(dirname(bare), ['clone', '-q', '--bare', src, bare]);
+    const wt = join(dirname(bare), 'job');
+    gitc(bare, ['worktree', 'add', '-q', '-b', 'feat/job', wt]);
+    assert.equal(real(stateDirs(wt).shared), real(join(bare, 'kz-state')), 'inside the bare clone, which outlives its worktrees');
+    const linked = worktree(src, 'feat/linked');
+    try {
+      assert.equal(real(stateDirs(linked).shared), real(join(src, 'kz-state')), 'beside the main clone');
+    } finally {
+      cleanup(join(linked, '..'));
+    }
+  } finally {
+    cleanup(src);
+    cleanup(dirname(bare));
   }
 });
 

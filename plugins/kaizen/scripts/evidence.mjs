@@ -16,7 +16,7 @@ import { loadLearnings } from './learnings.mjs';
 import { readFriction } from './metrics.mjs';
 import { currentBranch } from './review-state.mjs';
 import { collectChanges, findWeakening } from './weakening.mjs';
-import { changedLines, defaultBranch, git, loadConfig, readState } from './lib.mjs';
+import { defaultBranch, git, loadConfig, readState } from './lib.mjs';
 
 export const EVIDENCE_SCHEMA = 'kaizen.evidence/1';
 
@@ -37,6 +37,26 @@ function specInEffect(as) {
   if (fromPlan) return fromPlan.path;
   if (active.length === 1) return active[0].path;
   return as.spec?.path || null;
+}
+
+// Lines changed between a recorded tree (what a review read, what the quality gate ran on) and HEAD —
+// stricter than the push gate's count: a binary change counts as 1, and a file deleted since counts too.
+// Over the files of HEAD and of the commit the record was made on: a scratch file that was in the tree but
+// never committed is not HEAD's content. null when the tree is gone (history rewritten, garbage-collected).
+function linesSince(root, tree, thenHead) {
+  if (!tree) return null;
+  const out = git(root, ['diff', '--numstat', '-z', '--no-renames', tree, 'HEAD'], { allowFail: true });
+  if (out === null) return null;
+  const files = (ref) => (git(root, ['ls-tree', '-r', '-z', '--name-only', ref], { allowFail: true }) || '').split('\0').filter(Boolean);
+  const kept = new Set(files('HEAD'));
+  if (thenHead && git(root, ['cat-file', '-e', `${thenHead}^{commit}`], { allowFail: true }) !== null) for (const f of files(thenHead)) kept.add(f);
+  let total = 0;
+  for (const rec of out.split('\0').filter(Boolean)) {
+    const [a, d, ...rest] = rec.split('\t');
+    if (!kept.has(rest.join('\t'))) continue;
+    total += a === '-' ? 1 : Number(a) + Number(d);
+  }
+  return total;
 }
 
 const text = (root, rel) => {
@@ -67,7 +87,7 @@ export function evidence(root, { base: explicit = null } = {}) {
   const rec = branch ? readState(root, 'reviews.json', {})[branch] || null : null;
   let headReviewed = false;
   if (rec && head) {
-    const since = changedLines(root, rec.tree, 'HEAD', [], { onlyIn: 'HEAD' });
+    const since = linesSince(root, rec.tree, rec.head);
     headReviewed = since === 0;
     if (since === null) missing.push(`the reviewed tree (${String(rec.tree).slice(0, 7)}) cannot be found: history rewritten since the review? Run /kaizen:review again`);
     else if (since > 0) missing.push(`${since} line(s) changed since the review (reviewed ${String(rec.head || '').slice(0, 7)}, HEAD ${head.slice(0, 7)}): run /kaizen:review again`);
@@ -82,12 +102,15 @@ export function evidence(root, { base: explicit = null } = {}) {
     if (unproven) missing.push(`risk critical: ${unproven} success criterion/criteria without a passing verify command`);
   }
 
-  // Quality gate: the gate on now with blocks is red; else its last recorded result on the branch.
+  // Quality gate: the gate on now with blocks is red; else its last recorded result on the branch — if it
+  // ran on HEAD's content. A result from before the last commits (or from an older branch of the same name)
+  // says nothing about HEAD: `unknown`.
   const gate = readState(root, 'gate.json', null);
   const q = readState(root, 'quality.json', null);
+  const onHead = q && head && linesSince(root, q.tree, q.head) === 0;
   const quality_gate = gate?.active && gate.blocks
     ? { last: 'red', blocks: gate.blocks }
-    : { last: ['green', 'red'].includes(q?.last) ? q.last : 'unknown', blocks: Number(q?.blocks) || 0 };
+    : { last: onHead && ['green', 'red'].includes(q.last) ? q.last : 'unknown', blocks: Number(q?.blocks) || 0 };
 
   // Weakening: the same heuristics as the commit hook and `weakening scan --base`.
   let weakening = { findings: null };

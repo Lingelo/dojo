@@ -185,9 +185,10 @@ never moves ([State and files](state-and-files.md#where-the-state-lives)).
 
 | Key | Default | Role |
 |---|---|---|
-| `state.dir` | `null` | a folder of your own, used as is: absolute, `~/…`, or relative to the main clone's root. For a factory whose clones are themselves disposable. Best in `config.local.json` (a path is a machine's) |
+| `state.dir` | `null` | a folder of your own, used as is: absolute, `~/…`, or relative to the main clone's root (a bare clone's git folder; never a worktree). For a factory whose clones are themselves disposable. Best in `config.local.json` (a path is a machine's) |
 
 The environment variable `KAIZEN_STATE_DIR` does the same for every repository on the machine, one
-sub-folder per repository (named after its `origin` URL — `github.com-acme-shop` — or the main clone's
-folder name); `state.dir` wins over it. A change of `state.dir` that **Claude** makes is a loosening (the
+sub-folder per repository (named after its `origin` URL — `github.com-acme-shop` — or, without one, the main clone's
+folder name and a hash of its place); `state.dir` wins over it. Set it in the environment of the process
+that starts Claude Code and runs `node $K` (the orchestrator, a shell profile), the same for both. A change of `state.dir` that **Claude** makes is a loosening (the
 gates read their records from that folder): stopped once, then your call.

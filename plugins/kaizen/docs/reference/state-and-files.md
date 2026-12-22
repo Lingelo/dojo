@@ -73,8 +73,11 @@ working tree.
 **Migration from Kaizen ≤ 1.4.** The first Kaizen command or hook that finds a `.kaizen/state/` in the
 working tree moves its files to their scope — the JSONL logs appended to what is already there, the
 reviews and push offers split per branch (the newer one wins), the others kept where a newer Kaizen already
-wrote them — then removes the folder. Each file is claimed by a rename first, so the four Stop hooks
-running at once never move it twice; a file that cannot be moved is put back and `doctor` says so.
+wrote them — then removes the folder. Each file is claimed by a rename first, to a name that carries the
+time of the claim, so the four Stop hooks running at once never move it twice (a claim is taken over only a
+minute after that time: its hook died). A file that cannot be moved is put back and `doctor` says so; a log
+already appended is never put back (emptied if it cannot be removed). A file someone committed
+(`git add -f`) is left where it is.
 
 Deleting a folder is harmless: Kaizen forgets the work in progress, the reviews recorded (the next push
 asks for one) and the cost history. Writes of JSON state are atomic (a temporary file renamed over the
@@ -83,7 +86,7 @@ old one).
 | File | Scope | Written by | Content | Lifetime |
 |---|---|---|---|---|
 | `gate.json` | checkout | `post-edit.mjs`, Stop hook | active, session, since, blocks, files edited, last failure | until green, `gate off`, `max_blocks` or `gate.max_age_hours` |
-| `quality.json` | branch | Stop hook `quality-gate.mjs` | the gate's last result on the branch: last (`green`, `red`, `unknown` when the budget skipped a check), blocks, head, session, at — read by `kaizen evidence` | replaced |
+| `quality.json` | branch | Stop hook `quality-gate.mjs` | the gate's last result on the branch: last (`green`, `red`, `unknown` when the budget skipped a check), blocks, tree (the content it checked), head, session, at — read by `kaizen evidence` | replaced |
 | `reviews.json` | branch | review hooks | `{ <branch>: { head, tree, verdict, source, depth, model, session, at } }` | replaced |
 | `review-pending.json` | checkout | PostToolUse on Skill | agent-skills' review skill was loaded this turn: read by the Stop hook | until that Stop |
 | `push-offers.json` | branch | review hook | `{ <branch>: { head, at } }`: the commit you were asked about | 30 min, used by the next push of that commit |
@@ -99,9 +102,14 @@ old one).
 | `pr/<owner>-<repo>-<n>.json` | shared | `pr snapshot`, `pr mark` | threads, comments, checks handled, started_at, budget, last head | delete to start over |
 
 Writes to `reviews.json`, `review-pending.json`, `push-offers.json`, `hooks-seen.json`, `phase.json`,
-`gate-offers.json` and `session-edits.json` — in any of these folders, the old `.kaizen/state/` and a
-custom `state.dir` included — and direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook:
-only the hooks write them.
+`gate-offers.json`, `session-edits.json`, `quality.json`, `ledger-cursor.json`, `friction.jsonl` and
+`ledger.jsonl` in these folders (the old `.kaizen/state/`, `.git/kaizen/state/`, a `state.dir` or
+`$KAIZEN_STATE_DIR`), and direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the
+hooks write them. With the Write and Edit tools the path is resolved; a Bash command is read as text — the
+folder named in the command, in two steps (`cd .git/kaizen && cd state`), as the configuration writes it
+(`../kz-state`) or by its last segment. A command that never names the folder (`find .git -name
+reviews.json -exec …`, a glob) is not seen: a guard rail against forgetfulness; the hard stops are on the
+forge ([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)).
 
 ## Outside the repository
 
