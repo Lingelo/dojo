@@ -64,10 +64,10 @@ export function reviewSourceOf(toolName, toolInput = {}) {
 
 // French too (1.7.0): a review written in the user's language says "Aucun." — read as a Critical finding, it
 // blocked the push (found by the reviewer evaluation, evals/reviewer/).
-const NONE_WORDS = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
-// "None — nothing blocks the merge.": a none-word, then an explanation — unless the explanation takes it back.
-const NONE_EXPLAINED = /^(none|nothing|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?))?\s*[—–:,;(-]\s*(?!.*\b(but|however|except|although|though|yet|mais|sauf|cependant|toutefois|hormis|sinon)\b)/i;
-const NONE = { test: (s) => NONE_WORDS.test(s) || NONE_EXPLAINED.test(s) };
+// The whole line says "nothing", and nothing else: "None — nothing blocks the merge." still counts as a
+// finding (fail-closed). Reading the explanation was tried and dropped in the second review of 1.7.0:
+// "Nothing, at any point, escapes name before the query" is a finding that starts with a none-word.
+const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
 // The verdict of an agent-skills review, from its text: a Critical finding blocks (same as a ⛔ review),
 // "REQUEST CHANGES" asks for changes, anything else approves.
 export function verdictOf(text) {

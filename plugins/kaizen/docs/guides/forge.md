@@ -183,7 +183,11 @@ commit is another HEAD, and a detached HEAD has no branch state:
           fetch-depth: 0
       - run: git switch --quiet -C "$GITHUB_HEAD_REF"
       - name: The PR does not move Kaizen's state or configuration
-        run: git diff --quiet "origin/$GITHUB_BASE_REF"...HEAD -- .kaizen/config.json .kaizen/config.local.json || { echo "this PR changes Kaizen's configuration: a person reviews it"; exit 1; }
+        run: |
+          if ! git diff --quiet "origin/$GITHUB_BASE_REF"...HEAD -- .kaizen/config.json .kaizen/config.local.json; then
+            echo "this PR changes Kaizen's configuration, a person reviews it"
+            exit 1
+          fi
       - run: node "$KAIZEN/plugins/kaizen/scripts/kaizen.mjs" evidence --base "origin/$GITHUB_BASE_REF"
 ```
 

@@ -110,15 +110,25 @@ test('a review written in French: "Aucun." is no finding, and no blocked verdict
   assert.equal(verdictOf('### Critical Issues\n- Aucun test ne couvre le remboursement\n'), 'blocked', 'a finding that starts with "Aucun" is still one');
 });
 
-test('one reader for the verdict and the findings: a numbered Critical list blocks; "None — why" is none, "None, but…" is not (review of 1.7.0)', () => {
+test('one reader for the verdict and the findings: a numbered Critical list blocks; a none-word followed by anything still counts (reviews of 1.7.0)', () => {
   const numbered = '### Critical Issues\n1. `a.js:3` SQL injection in the search\n### Required Changes\nNone\n**Verdict:** APPROVE\n';
   assert.equal(findingsOf(numbered).critical, 1);
   assert.equal(verdictOf(numbered), 'blocked', 'never ready beside findings.critical = 1');
   assert.equal(verdictOf('### Critical Issues\n1) the refund double-credits\n'), 'blocked');
   assert.equal(verdictOf('**[Critical]** — the token is logged\n'), 'blocked');
-  const explained = '### Critical Issues\n- None — nothing blocks the merge.\n- No issues found: the diff is docs only.\n- Aucun (la PR ne touche que la doc)\n';
-  assert.deepEqual([findingsOf(explained).critical, verdictOf(explained)], [0, 'ready']);
-  for (const back of ['- None — but the token is logged', '- Nothing, except that the refund double-credits', '- Aucun, mais le jeton est journalisé']) {
+  const plain = '### Critical Issues\n- None.\n- No issues found\n- Aucun\n';
+  assert.deepEqual([findingsOf(plain).critical, verdictOf(plain)], [0, 'ready']);
+  for (const back of [
+    '- None — nothing blocks the merge.', // fail-closed: the explanation is not read
+    '- None — but the token is logged',
+    '- Nothing, except that the refund double-credits',
+    '- Aucun, mais le jeton est journalisé',
+    // Second review of 1.7.0: a finding that starts with a none-word, then points at code.
+    '1. Nothing, at any point, escapes name before the SQL query (src/db.js:12)',
+    '- Nothing (no check at all) stops a path traversal in upload.js:40',
+    '- None — `escape()` is skipped on the search path',
+    '- Nothing: the handler at api/upload.ts accepts ../ paths',
+  ]) {
     assert.equal(verdictOf(`### Critical Issues\n${back}\n`), 'blocked', back);
   }
 });
