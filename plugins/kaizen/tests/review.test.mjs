@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 function prePush(dir, command = 'git push -u origin feat/x') {
@@ -118,6 +118,32 @@ test('the gate state is protected in its old place, its new folders and a custom
   } finally {
     cleanup(dir);
     cleanup(custom);
+  }
+});
+
+// macOS' /var → /private/var and Windows' RUNNER~1: git gives the state folders real, Claude's cwd may be
+// a link or a short name. The same comparison on every platform, through a link of the test's own.
+test('the state is protected from a cwd that reaches the repository through a symbolic link', () => {
+  const dir = bigBranch();
+  const link = `${dir}-link`;
+  try {
+    symlinkSync(dir, link, process.platform === 'win32' ? 'junction' : 'dir');
+    // statePath may name the folder as given or as git reports it: the part under the repository either way.
+    const viaLink = (p) => join(link, [dir, realpathSync(dir)].map((r) => relative(r, p)).find((r) => !r.startsWith('..')));
+    const at = (command) => spawnSync(process.execPath, [REVIEW_GATE], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: link }), encoding: 'utf8' });
+    assert.equal(at('echo {} > .git/kaizen/state/push-offers.json').status, 2);
+    assert.equal(at('cd .git/kaizen && cd state && echo {} > branches/k/reviews.json').status, 2);
+    assert.equal(at('rm -rf .git/kaizen').status, 2);
+    assert.equal(at(`echo {} > "${viaLink(statePath(dir, 'reviews.json')).replace(/\\/g, '/')}"`).status, 2, 'the branch folder, through the link');
+    const write = spawnSync(process.execPath, [REVIEW_GATE], {
+      input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: viaLink(statePath(dir, 'quality.json')), content: '{}' }, cwd: link }),
+      encoding: 'utf8',
+    });
+    assert.equal(write.status, 2, 'a Write through the link');
+    assert.equal(at('echo {} > src/quality.json').status, 0, 'outside the state folders');
+  } finally {
+    cleanup(link);
+    cleanup(dir);
   }
 });
 

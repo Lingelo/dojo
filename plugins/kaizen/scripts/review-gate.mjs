@@ -105,10 +105,16 @@ const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absol
 async function writesState(root) {
   const { isAbsolute, join, relative, resolve, sep } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
-  const { stateDirs } = await import('./lib.mjs');
+  const { realPath, stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
   const cwd = resolve(input.cwd || root);
-  const norm = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
+  // Both sides compared as real paths: the state folders come from git (macOS /private/var, Windows long
+  // names), the paths the reader resolves from the session's cwd, which may be a symbolic link (/var) or an
+  // 8.3 short name (RUNNER~1) — compared as written, nothing would ever match and every write went through.
+  const norm = (p) => {
+    const x = realPath(resolve(p));
+    return process.platform === 'win32' ? x.toLowerCase() : x;
+  };
   const dirs = [...new Set([d.shared, d.branch, d.worktree, d.legacy].map(norm))];
   let gits = [];
   try {

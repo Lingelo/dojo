@@ -432,7 +432,7 @@ export function launchFor(command, config) {
 // written yet resolves through its nearest existing folder — found by halving, since every prefix of an
 // existing path exists: a few calls and no recursion, even for a path thousands of folders deep (a
 // recursive walk overflowed the stack there, and the gate let the command through).
-function realPath(p) {
+export function realPath(p) {
   const real = (q) => {
     try {
       return realpathSync.native(q);
