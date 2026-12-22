@@ -159,7 +159,8 @@ tokens with a known model); `cost current` says what the turns are charged to ri
 
 What Kaizen can prove about the current branch, for a [software factory](../concepts/factory.md) to check
 before it accepts the pull request ([headless guide](../guides/headless.md)). Read-only. Exit **0** when
-`ready`, **3** when not, **2** on an error. Without `--json`, the same facts as lines, one `✘` per
+`ready`, **3** when not, **2** on an error — an unknown option, or a `--base` that is empty or names no
+commit (an unset `$BASE` in a script never falls back silently). Without `--json`, the same facts as lines, one `✘` per
 missing condition.
 
 `--json` prints `kaizen.evidence/1`, a contract shared with the factory: these keys, in this order, are
@@ -187,7 +188,7 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | `base` | `--base`, else `origin/<default branch>` when it exists, else the default branch |
 | `risk` | `null` until risk levels exist |
 | `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: `0` and `criteria`: `[]` until criteria can carry a command |
-| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`, a binary change counts, a file deleted since counts (stricter than the push gate's `review.max_unreviewed_lines`); a file that was in the reviewed tree but never committed is not HEAD's content; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings`: `null` (not counted yet) |
+| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings`: `null` (not counted yet) |
 | `quality_gate` | `red` while the gate is on with blocks; else its last result on the branch (`quality.json`) **if it ran on HEAD's content** (the tree it checked, committed or not, is HEAD's): `green`, `red` (blocked or released); `unknown` when it never ran, the budget skipped a check, or commits came after it; `blocks` of that episode |
 | `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
 | `friction` | the events logged on this branch, by `<gate>.<kind>` |

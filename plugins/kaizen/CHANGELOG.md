@@ -13,9 +13,10 @@ stops at a PR that looks ready: no orchestration, no hidden scenario, no merge d
   contract ([cli](docs/reference/cli.md#evidence---json---base-ref)): the spec in effect and its criteria
   count, the review (recorded, covers HEAD, sha, date, model), the quality gate's last result, the
   weakening findings against the base, the branch's friction by kind, its cost per model, the learnings
-  cited. `ready` is true only when the review covers HEAD — not one line since, a binary change or a file
-  deleted since included (and, at `risk: critical`, every criterion has a passing `verify`); `missing` says
-  why not. Exit 0 ready, **3** not ready, 2 on a mistyped option. What Kaizen does not know is
+  cited. `ready` is true only when the review covers HEAD — not one line since, a binary change, an empty
+  file or a file deleted since included (and, at `risk: critical`, every criterion has a passing `verify`);
+  `missing` says why not. Exit 0 ready, **3** not ready, 2 on a mistyped option or a `--base` that is empty
+  or names no commit. What Kaizen does not know is
   `null`, never a guess: `risk`, `criteria` and `learnings.candidates` stay `null`/empty in 1.5.0,
   `review.findings` is `null` (the count is not recorded).
 - **`status --json` is a contract** (`schema: "kaizen.status/1"`): the next command and its reasons for an
@@ -55,9 +56,11 @@ stops at a PR that looks ready: no orchestration, no hidden scenario, no merge d
   opens another's. Outside git, the old `.kaizen/state/` is kept.
 - **Friction events carry their branch**, so one branch's friction can be read from the shared log.
 - **`init` no longer creates `.kaizen/state/`**: the state folders are made on first write.
-- The review gate's state protection covers the new folders (named in one or two steps), a custom
-  `state.dir` (as written in the configuration too) and `$KAIZEN_STATE_DIR`, and the files `evidence`
-  reports: `quality.json`, the friction and cost logs, the ledger's cursor.
+- The review gate's state protection covers the new folders, a custom `state.dir` and
+  `$KAIZEN_STATE_DIR`, the files `evidence` reports (`quality.json`, the friction and cost logs, the
+  ledger's cursor) and whole folders (`rm -rf .git/kaizen`). In them it reads what a Bash command
+  **writes** (the shell reader's paths, resolved) rather than the words it contains: a commit message or a
+  grep naming the files is never refused, reading them is free. The old `.kaizen/state/` keeps 1.4's test.
 - `KAIZEN_STATE_DIR` without an `origin`: the sub-folder is the clone's name plus a hash of its place, so
   two repositories named alike never share one. A relative `state.dir` in a bare clone starts from the
   bare clone, never from the worktree.

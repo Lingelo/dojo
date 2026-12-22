@@ -40,21 +40,31 @@ function specInEffect(as) {
 }
 
 // Lines changed between a recorded tree (what a review read, what the quality gate ran on) and HEAD —
-// stricter than the push gate's count: a binary change counts as 1, and a file deleted since counts too.
-// Over the files of HEAD and of the commit the record was made on: a scratch file that was in the tree but
-// never committed is not HEAD's content. null when the tree is gone (history rewritten, garbage-collected).
+// stricter than the push gate's count: a binary change, an empty file or a mode change counts as 1, and a
+// file deleted since counts too. Only a scratch file — in the recorded tree, but in none of HEAD, the commit
+// the record was made on, or the commits since — is left out: it was never HEAD's content. When that commit
+// is gone (amended, a fresh clone), nothing is left out: when in doubt, not covered. null when the tree
+// itself is gone (history rewritten, garbage-collected).
 function linesSince(root, tree, thenHead) {
   if (!tree) return null;
   const out = git(root, ['diff', '--numstat', '-z', '--no-renames', tree, 'HEAD'], { allowFail: true });
   if (out === null) return null;
-  const files = (ref) => (git(root, ['ls-tree', '-r', '-z', '--name-only', ref], { allowFail: true }) || '').split('\0').filter(Boolean);
-  const kept = new Set(files('HEAD'));
-  if (thenHead && git(root, ['cat-file', '-e', `${thenHead}^{commit}`], { allowFail: true }) !== null) for (const f of files(thenHead)) kept.add(f);
+  const records = out.split('\0').filter(Boolean);
+  if (!records.length) return 0;
+  const list = (args) => (git(root, args, { allowFail: true }) || '').split('\0').filter(Boolean);
+  const known = thenHead && git(root, ['cat-file', '-e', `${thenHead}^{commit}`], { allowFail: true }) !== null;
+  const kept = known
+    ? new Set([
+        ...list(['ls-tree', '-r', '-z', '--name-only', 'HEAD']),
+        ...list(['ls-tree', '-r', '-z', '--name-only', thenHead]),
+        ...list(['log', '--no-renames', '--name-only', '--format=', '-z', `${thenHead}..HEAD`]),
+      ])
+    : null;
   let total = 0;
-  for (const rec of out.split('\0').filter(Boolean)) {
+  for (const rec of records) {
     const [a, d, ...rest] = rec.split('\t');
-    if (!kept.has(rest.join('\t'))) continue;
-    total += a === '-' ? 1 : Number(a) + Number(d);
+    if (kept && !kept.has(rest.join('\t'))) continue;
+    total += a === '-' ? 1 : Math.max(1, Number(a) + Number(d));
   }
   return total;
 }

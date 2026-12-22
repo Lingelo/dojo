@@ -134,18 +134,26 @@ test('the ways around the new state folders found by the 1.5.0 review are refuse
     for (const name of ['quality.json', 'ledger.jsonl', 'friction.jsonl']) {
       assert.equal(preTool(dir, 'Write', { file_path: statePath(dir, name), content: '' }).status, 2, name);
     }
-    // A relative state.dir, written as in the configuration.
+    // A whole folder: removed, copied over.
+    assert.equal(preTool(dir, 'Bash', { command: 'rm -rf .git/kaizen' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cp -r /tmp/forged/. .git/kaizen/state/' }).status, 2);
+    // A relative state.dir, reached as written in the configuration or from its parent.
     writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
     assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
-    assert.equal(preTool(dir, 'Bash', { command: 'cd .. && echo {} > kz-custom-state/branches/k/reviews.json' }).status, 2, 'by its last segment');
-    assert.equal(preTool(dir, 'Bash', { command: 'grep reviews.json docs/kz-custom-state-notes.md' }).status, 0, 'a name that only contains it');
-    // Not state: a grep in a folder named kaizen, a test file named after the state.
-    assert.equal(preTool(dir, 'Bash', { command: 'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md' }).status, 0);
-    for (const read of [
+    assert.equal(preTool(dir, 'Bash', { command: 'cd .. && echo {} > kz-custom-state/branches/k/reviews.json' }).status, 2, 'from its parent');
+    writeFiles(dir, { '.kaizen/config.local.json': {} });
+    // Not tampering (review of 1.5.0: the text alone refused these): reads, commit messages, a grep in a
+    // folder named kaizen, a follow-up started over.
+    for (const harmless of [
+      'grep -n quality.json plugins/kaizen/docs/reference/state-and-files.md',
       'git diff main -- plugins/kaizen/tests/state.test.mjs | grep reviews.json',
       'git log -p -- plugins/kaizen/scripts/review-state.mjs | grep -n quality.json',
       'git show HEAD:plugins/kaizen/docs/reference/state-and-files.md | grep ledger.jsonl',
-    ]) assert.equal(preTool(dir, 'Bash', { command: read }).status, 0, read);
+      'git commit -m "fix(kaizen): findings" -m "quality.json records the state it ran on, see $KAIZEN_STATE_DIR"',
+      'cat .git/kaizen/state/branches/k/reviews.json',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json && git status && cat src/state/phase.json',
+      'rm .git/kaizen/state/pr/o-r-1.json',
+    ]) assert.equal(preTool(dir, 'Bash', { command: harmless }).status, 0, harmless);
     assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
   } finally {
     cleanup(dir);

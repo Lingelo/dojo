@@ -129,6 +129,18 @@ test('a file deleted or a binary changed after the review is not covered by it',
     personaReview(dir);
     execFileSync('git', ['clean', '-qfd'], { cwd: dir });
     assert.equal(cli(dir, ['evidence', '--json']).code, 0, 'an untracked file gone since is no change to HEAD');
+
+    // Reviewed uncommitted, then committed, then deleted (second review of 1.5.0): a change to HEAD.
+    writeFiles(dir, { 't.test.js': 'test("t", () => {});\n' });
+    personaReview(dir);
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'test: t'], ['rm', '-q', 't.test.js'], ['commit', '-qm', 'chore: drop t']);
+    r = cli(dir, ['evidence', '--json']);
+    assert.equal(r.code, 3, 'a reviewed file deleted after being committed');
+    // An empty file added after the review counts too.
+    personaReview(dir);
+    writeFiles(dir, { 'empty.txt': '' });
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'chore: empty']);
+    assert.equal(cli(dir, ['evidence', '--json']).code, 3, 'an empty file is a change');
   } finally {
     cleanup(dir);
   }
@@ -160,6 +172,8 @@ test('a mistyped option is a usage error (exit 2), not a check against the defau
   try {
     assert.equal(cli(dir, ['evidence', '--bsae', 'main']).code, 2);
     assert.equal(cli(dir, ['evidence', '--json', '--base']).code, 2);
+    assert.equal(cli(dir, ['evidence', '--json', '--base', '']).code, 2, 'an unset $BASE');
+    assert.equal(cli(dir, ['evidence', '--json', '--base', 'no-such-ref']).code, 2, 'a base that is not there');
   } finally {
     cleanup(dir);
   }
@@ -191,7 +205,8 @@ test('--base, the text form and the exit code without --json; detached HEAD is n
     assert.equal(d.code, 3);
     assert.equal(d.json.branch, null);
     assert.match(d.json.missing.join('\n'), /detached HEAD/);
-    assert.equal(cli(dir, ['evidence', '--base', 'no-such-ref', '--json']).json.weakening.findings, null, 'no base: not analysed');
+    gitc(dir, ['checkout', '-q', '--orphan', 'feat/orphan'], ['commit', '-qm', 'chore: unrelated history']);
+    assert.equal(cli(dir, ['evidence', '--json']).json.weakening.findings, null, 'no merge base with main: not analysed');
   } finally {
     cleanup(dir);
   }

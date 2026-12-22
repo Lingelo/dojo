@@ -106,7 +106,7 @@ set -euo pipefail
 REPO=$(cd "$1" && pwd); BRANCH=$2; REQUEST=$(cat "$3"); TITLE=$(head -n 1 "$3")
 K=${KAIZEN_CLI:?set KAIZEN_CLI to the path of Kaizen scripts/kaizen.mjs}
 GATES='The spec and plan gates are approved in advance: do not ask questions; decide, and write each decision with its trade-off in the spec'"'"'s "Decisions" section.'
-JOB=$(mktemp -d); WT=$JOB/wt   # the job's files sit beside the worktree, never in it
+JOB=$(mktemp -d); WT=$JOB/wt   # the job's files (evidence, PR body) beside the worktree, never in it; kept as its record
 LOG="${TMPDIR:-/tmp}/factory-$(printf %s "$BRANCH" | tr '/' '-').log"
 
 git -C "$REPO" fetch -q origin

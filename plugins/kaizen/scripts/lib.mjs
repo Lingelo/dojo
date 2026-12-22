@@ -125,7 +125,8 @@ export function headBranch(root) {
   try {
     const name = /^ref: refs\/heads\/(.+?)\s*$/.exec(readFileSync(join(g.gitDir, 'HEAD'), 'utf8'))?.[1] || null;
     if (name !== '.invalid') return name;
-    return execFileSync('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+    // The full name, not `--short` (`heads/x` when a tag is named x too).
+    return /^refs\/heads\/(.+)$/.exec(execFileSync('git', ['symbolic-ref', '--quiet', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim())?.[1] || null;
   } catch {
     return null;
   }

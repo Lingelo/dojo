@@ -402,8 +402,10 @@ try {
       // A factory reads the exit code: a mistyped flag (`--bsae`) must not pass for a check against the default base.
       const unknown = Object.keys(flags).filter((f) => !['json', 'base'].includes(f));
       if (unknown.length) die(`evidence: unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')} (usage: evidence [--json] [--base <ref>])`);
-      if (flags.base === true) die('evidence: --base needs a ref (usage: evidence [--json] [--base <ref>])');
+      if (flags.base === true || flags.base === '') die('evidence: --base needs a ref (usage: evidence [--json] [--base <ref>])');
       const root = requireRepo();
+      // An unset $BASE or a ref that is not there: a usage error, never a silent default or an unread base.
+      if (typeof flags.base === 'string' && git(root, ['rev-parse', '--verify', '--quiet', `${flags.base}^{commit}`], { allowFail: true }) === null) die(`evidence: --base ${flags.base}: no such commit`);
       const e = evidence(root, { base: typeof flags.base === 'string' ? flags.base : null });
       out(flags.json ? e : formatEvidence(e));
       process.exit(e.ready ? 0 : 3);

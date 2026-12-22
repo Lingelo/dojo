@@ -43,11 +43,14 @@ const off = () => rmSync(stateFile, { force: true });
 // gate.json is gone, and trusts it only for the content it ran on (`tree`: committed and uncommitted, as a
 // review records it) — the same content as HEAD, or it reports `unknown`. Never throws: recording must not
 // change what the gate decides.
+// The tree costs a `git add -A` on a copy of the index: skipped when the checks left less than two minutes
+// of the hook's 900 s (no tree: `evidence` says `unknown`), so it never makes the hook miss its decision.
+const started = Date.now();
 const record = (last, blocks) => {
   try {
     let tree = null;
     try {
-      tree = worktreeTree(root);
+      if (Date.now() - started < 780 * 1000) tree = worktreeTree(root);
     } catch {}
     writeState(root, 'quality.json', { last, blocks, tree, head: git(root, ['rev-parse', 'HEAD'], { allowFail: true }), session: input.session_id || null, at: new Date().toISOString() });
   } catch {}
@@ -86,11 +89,11 @@ if (!failed.length) {
 const max = Number(config.gate.max_blocks ?? 3);
 const blocks = (state.blocks || 0) + 1;
 const checks = failed.map((r) => r.name);
-// Released (max_blocks reached) or blocked: red either way.
-record('red', Math.min(blocks, max));
+// Released (max_blocks reached) or blocked: red either way, recorded once the decision is written.
 if (blocks > max) {
   off();
   logFriction(root, { gate: 'quality', kind: 'released', checks });
+  record('red', max);
   process.stderr.write(
     `[kaizen] Quality gate: ${failed.length} check(s) still red after ${max} attempts — letting you finish.\n` +
       'Tell the user explicitly what is still red and why, without claiming the work is verified.\n',
@@ -99,6 +102,7 @@ if (blocks > max) {
 }
 writeState(root, 'gate.json', { ...state, blocks, last_failure: new Date().toISOString() });
 logFriction(root, { gate: 'quality', kind: 'blocked', checks });
+record('red', blocks);
 
 const escalateAfter = Number(config.models?.escalate_after);
 const escalate = config.models?.enabled === true && escalateAfter > 0 && blocks >= escalateAfter;
