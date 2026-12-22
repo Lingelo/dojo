@@ -1,66 +1,68 @@
-# Implementation Plan: Kaizen 1.6.0 — risk tiers and executable criteria
+# Implementation Plan: Kaizen 1.7.0 — the loop that learns, a measured reviewer, the stops at the forge
 
-Source spec: SPEC-risk-and-criteria.md
+Source spec: SPEC-learning-loop-and-forge.md
 
-> Step 1's plan (SPEC-kaizen-factory.md, Tasks 1–5 of tasks/todo.md) is in this file's git history; its
-> tasks stay in tasks/todo.md, done. This plan adds Tasks 6–12.
+> Step 2's plan (SPEC-risk-and-criteria.md, Tasks 6–12 of tasks/todo.md) and step 1's (Tasks 1–5) are in
+> this file's git history; their tasks stay in tasks/todo.md, done. This plan adds Tasks 13–18.
 
 ## Overview
 
-One resolver in `agentskills.mjs` gives the spec in effect, its tier and its criteria (with their `verify`);
-every consumer reads it — the push gate, the frozen contract, no-weakening, `status`, `evidence`, `criteria`,
-the post-edit hook, `metrics`. The runs of `kaizen criteria --run` and the practices seen by the review hook
-are recorded facts in the branch scope, protected like the reviews. Test first at each step.
+The hooks record a little more in the append-only friction log (a failure signature, the review's findings,
+the files of a weakening stop); one module (`learn.mjs`) turns that log, the review history and the inbox
+into candidates, and records the decisions; `status`, `evidence` and the `learn` skill read it. The
+reviewer evaluation is a harness beside the end-to-end evals, sharing their `claude -p` launcher and the
+review parser. The forge guide and the freeze policy are documentation. `metrics` gains two read-only
+measures. Test first at each step.
 
 ## Architecture Decisions
 
-- `specInEffect` moves from `evidence.mjs` to `agentskills.mjs`; `riskOf(root, config)` returns
-  `{ tier, declared, spec, invalid }`; `readRisk(text)` reads one file's header (shared with the contract and
-  no-weakening, which read a file's text, not the repository).
-- The criteria reader stays `contract.mjs` `contractOf` (the frozen contract's reading, the one `evidence`
-  already counts): it now returns `checks: [{ text, verify }]` beside `items`, and `risk` for a spec.
-- `criteria.mjs` (new): ids, statuses from `criteria.json`, the run (`lib.mjs` `runBounded`).
-- The push decision stays in `review-state.mjs` `decidePush`: the tier sets the ceiling and `confirm`; the
-  hook (`review-gate.mjs`) only turns `confirm` into Claude Code's prompt.
-- `criteria.json`, `practices.json` join `STATE_SCOPES` (branch) and `TAMPER` (list entries: `shell.mjs`
-  stays frozen).
-- Learnings: `docs/learnings/logic-errors/skill-allowed-tools-body-mismatch.md` — no skill body changes
-  here (`criteria` is called by nobody's skill), so no `allowed-tools` change; checked again in Task 12.
+- `findingsOf(text)` lives in `review-state.mjs` beside `verdictOf`: the hook, `evidence` and the harness read
+  a review one way.
+- `learn.mjs` (new): `suggestions(root, { since, withCommits })`, `decide(root, ids, outcome)`, the inbox
+  reader; `learn-candidates.json` joins `STATE_SCOPES` (shared). The inbox folder is `stateDir(root,
+  'shared')/inbox`; its protection is a `TAMPER` list entry (`shell.mjs` stays frozen).
+- `evals/reviewer/harness.mjs` (new): case loading, scoring, judge parsing, compare, build-from-repo, run;
+  the CLI (`kaizen evals reviewer …`) dispatches to it. `evals/run.mjs` exports its launcher (environment
+  stripping shared).
+- `metrics.mjs`: `prsFromGitHub` reads `headRefName`, `mergeCommit`, `author`, `reviews`; two functions
+  `costPerChange` and `waits`; `fake-gh.mjs` answers `pr list` and `api …/actions/…`.
+- Learnings: `docs/learnings/logic-errors/skill-allowed-tools-body-mismatch.md` — the `learn` skill's body
+  gains `node "$K" learn suggest|decide` (covered by `Bash(node:*)`) and keeps `AskUserQuestion` for the
+  `multiSelect`: its `allowed-tools` already lists both; checked again in Task 18.
 
 ## Task List
 
-### Phase 1: The tier
-- [x] Task 6: resolver, configuration, friction carries the tier, `evidence.risk`
-- [x] Task 7: push gate by tier, practices recorded, state protection
-- [x] Task 8: the tier in the frozen contract, `risk_lowered`, configuration loosening
+### Phase 1: The loop that learns
+- [ ] Task 13: the hooks record a signature, the findings, the files; `findingsOf`; `quality.cleared`
+- [ ] Task 14: `learn suggest` / `learn decide`, the inbox and its protection, `status`, `evidence`, the skill
 
-### Checkpoint: Tier
-- [x] `node --test plugins/kaizen/tests/risk.test.mjs` and the full suite green
+### Checkpoint: Learning loop
+- [ ] `node --test plugins/kaizen/tests/learn.test.mjs` and the full suite green
 
-### Phase 2: Executable criteria
-- [x] Task 9: `verify:` in the contract reader, `kaizen criteria`, `criteria.json`, `evidence.criteria`
-- [x] Task 10: `status` (tier, hints, practices) and the post-edit reminders
+### Phase 2: The measured reviewer
+- [ ] Task 15: harness (cases, scoring, judge, compare, run), shipped dojo cases
+- [ ] Task 16: `kaizen evals reviewer build-from-repo`
 
-### Checkpoint: Criteria
-- [x] `node --test plugins/kaizen/tests/criteria.test.mjs` and the full suite green
+### Checkpoint: Reviewer
+- [ ] `node --test plugins/kaizen/tests/reviewer-eval.test.mjs` and the full suite green
 
-### Phase 3: Measure and release
-- [x] Task 11: `metrics.by_risk`
-- [x] Task 12: documentation, 1.6.0, CLAUDE.md
+### Phase 3: Measure, forge, release
+- [ ] Task 17: `metrics.cost_per_change` and `metrics.waits`
+- [ ] Task 18: freeze policy, forge guide, documentation, 1.7.0, CLAUDE.md
 
 ### Checkpoint: Complete
-- [ ] Every success criterion of SPEC-risk-and-criteria.md passes (`node $K criteria --run` after the push)
-- [ ] Review recorded (code-reviewer persona); pushed by Claude; PR to feat/kaizen-in-a-factory
+- [ ] Every success criterion of SPEC-learning-loop-and-forge.md passes (`node $K criteria --run` after the push)
+- [ ] Review recorded (code-reviewer persona); pushed by Claude; PR to feat/risk-and-executable-criteria
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |------|--------|------------|
 | The live 1.4.1 hooks keep their state in `.kaizen/state/`; the worktree's CLI migrates it away | High | Never run the worktree's CLI in the worktree before the push; tests use temp repos |
-| Critical push denied in headless runs (nobody answers the prompt) | Med | Documented in the headless guide: route the prompt to a person or the person pushes |
-| `verify:` line read as a criterion by an older reader | Med | Indented non-bullet line: the 1.5 reader folds it into the item; tests cover both |
-| Weakening gate on edited test expectations (`risk: null` → tier) | Low | Assertions replaced, never removed |
-| `metrics` slower (one more git read per change) | Low | One `git cat-file --batch` for every change |
+| The live 1.4.1 review gate refuses Bash commands naming its state files or `review-hooks.mjs` | Med | Read/Write tools for those files; no heredoc holding the names |
+| A shipped case's diff trips the secret gate or the absolute-path contract | Med | No case from `secrets.mjs`; the contract test runs over the cases |
+| `gh` fields not checked against the live API | Med | Missing field → no data, never a crash; documented as unverified |
+| A test file in a bug case gives the bug away | Med | Built from the fix's non-test files; a test asserts it for every shipped case |
 
 ## Open Questions
 
