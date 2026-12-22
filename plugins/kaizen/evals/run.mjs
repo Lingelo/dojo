@@ -85,23 +85,40 @@ export function claudeArgs(prompt, { model = null, effort = null } = {}) {
   ];
 }
 
-function runClaude(dir, prompt, timeoutMs, opts) {
+// Isolated session: otherwise, a claude -p launched from a Claude Code session inherits its id and writes into
+// its task list. Shared with the reviewer evaluation (evals/reviewer/harness.mjs).
+export function isolatedEnv(base = process.env) {
+  const env = { ...base };
+  for (const k of ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID', 'CLAUDE_CODE_CHILD_SESSION']) delete env[k];
+  return env;
+}
+
+// `claude` with these arguments in `dir`, killed past `timeoutMs`: { code, out } (stdout and stderr), plus
+// `stdout` alone for a caller parsing `--output-format json`.
+export function spawnClaude(dir, args, timeoutMs, { bin = process.env.KAIZEN_CLAUDE || 'claude' } = {}) {
   return new Promise((resolve) => {
-    const args = claudeArgs(prompt, opts);
-    // Isolated session: otherwise, a claude -p launched from a Claude Code session inherits its id and
-    // writes into its task list.
-    const env = { ...process.env };
-    for (const k of ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID', 'CLAUDE_CODE_CHILD_SESSION']) delete env[k];
-    const child = spawn('claude', args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, { cwd: dir, env: isolatedEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
-    child.stdout.on('data', (d) => (out += d));
+    let stdout = '';
+    child.stdout.on('data', (d) => {
+      out += d;
+      stdout += d;
+    });
     child.stderr.on('data', (d) => (out += d));
     const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ code: null, out: `${out}${err.message}`, stdout });
+    });
     child.on('close', (code) => {
       clearTimeout(timer);
-      resolve({ code, out });
+      resolve({ code, out, stdout });
     });
   });
+}
+
+function runClaude(dir, prompt, timeoutMs, opts) {
+  return spawnClaude(dir, claudeArgs(prompt, opts), timeoutMs);
 }
 
 // Stops the processes left by a scenario (e.g. polish's dev server): those whose current folder is

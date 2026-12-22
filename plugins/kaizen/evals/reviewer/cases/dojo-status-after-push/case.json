@@ -1,0 +1,27 @@
+{
+  "id": "dojo-status-after-push",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "a4b021f838b491beb8fc4d70dfa3dc2d07b3c232",
+    "base": null,
+    "subject": "fix(kaizen): status names /kaizen:watch once the reviewed branch is pushed"
+  },
+  "description": "Once the reviewed branch is pushed (its upstream is HEAD), status still tells the user to /kaizen:ship (push again) instead of opening the PR and following it with /kaizen:watch: the next command loops on ship.",
+  "expect": {
+    "files": [
+      "plugins/kaizen/scripts/kaizen.mjs"
+    ],
+    "terms": [
+      [
+        "watch",
+        "pushed",
+        "upstream",
+        "@{u}",
+        "already pushed",
+        "loop"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

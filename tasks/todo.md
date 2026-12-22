@@ -330,13 +330,13 @@ run the persona through `claude -p --agent kaizen:code-reviewer`; `kaizen evals 
 shipped cases from dojo's `fix` commits and healthy changes.
 
 **Acceptance criteria:**
-- [ ] Scoring, judge parsing, summary and compare are right on fixed review texts
+- [x] Scoring, judge parsing, summary and compare are right on fixed review texts
   verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
-- [ ] Every shipped case is valid, no bug case's diff touches a test file
+- [x] Every shipped case is valid, no bug case's diff touches a test file
   verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs plugins/kaizen/tests/evals.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs plugins/kaizen/tests/evals.test.mjs`
 
 **Dependencies:** Task 13 (`findingsOf`)
 
@@ -352,11 +352,11 @@ non-test files) and from bug-track learnings, clean cases from changes not follo
 skipped list, never an overwrite.
 
 **Acceptance criteria:**
-- [ ] A temp repo with a fix, a revert, a bug learning and a healthy change gives the expected cases and skips
+- [x] A temp repo with a fix, a revert, a bug learning and a healthy change gives the expected cases and skips
   verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
 
 **Dependencies:** Task 15
 

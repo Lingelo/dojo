@@ -40,11 +40,11 @@ measures. Test first at each step.
 - [x] `node --test plugins/kaizen/tests/learn.test.mjs` and the full suite green
 
 ### Phase 2: The measured reviewer
-- [ ] Task 15: harness (cases, scoring, judge, compare, run), shipped dojo cases
-- [ ] Task 16: `kaizen evals reviewer build-from-repo`
+- [x] Task 15: harness (cases, scoring, judge, compare, run), shipped dojo cases
+- [x] Task 16: `kaizen evals reviewer build-from-repo`
 
 ### Checkpoint: Reviewer
-- [ ] `node --test plugins/kaizen/tests/reviewer-eval.test.mjs` and the full suite green
+- [x] `node --test plugins/kaizen/tests/reviewer-eval.test.mjs` and the full suite green
 
 ### Phase 3: Measure, forge, release
 - [ ] Task 17: `metrics.cost_per_change` and `metrics.waits`

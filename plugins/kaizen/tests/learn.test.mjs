@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { failureLine, failureSignature, normalizeLine } from '../scripts/learn.mjs';
-import { findingsOf } from '../scripts/review-state.mjs';
+import { findingsOf, verdictOf } from '../scripts/review-state.mjs';
 import { appendState } from '../scripts/lib.mjs';
 import { GATE, POST_EDIT, REVIEW_GATE, cleanup, cli, gitc, hook, personaReview, statePath, tempRepo, writeFiles } from './helpers.mjs';
 
@@ -99,6 +99,15 @@ test("findingsOf reads agent-skills' review template: sections, labels, None not
   const labels = findingsOf('**Critical:** secrets logged in clear\n- Required: no timeout on the call\nCritical: None\n');
   assert.deepEqual([labels.critical, labels.required], [1, 1]);
   assert.deepEqual([findingsOf('').critical, findingsOf(null).nit], [0, 0]);
+});
+
+test('a review written in French: "Aucun." is no finding, and no blocked verdict (found by the reviewer evaluation)', () => {
+  const fr = '### Critical Issues\n- Aucun.\n### Required Changes\n- Rien à signaler\n- [a.js:3] le total perd un centime\nCritical: Aucune\n';
+  const f = findingsOf(fr);
+  assert.deepEqual([f.critical, f.required], [0, 1]);
+  assert.equal(verdictOf(fr), 'ready');
+  assert.equal(verdictOf('### Critical Issues\n- Néant\n'), 'ready');
+  assert.equal(verdictOf('### Critical Issues\n- Aucun test ne couvre le remboursement\n'), 'blocked', 'a finding that starts with "Aucun" is still one');
 });
 
 test('the review hook records the findings and the reviewed head; evidence reports the Critical and Required count', () => {

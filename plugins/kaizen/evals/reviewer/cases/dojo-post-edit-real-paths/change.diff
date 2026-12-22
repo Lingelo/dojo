@@ -1,0 +1,57 @@
+diff --git a/plugins/kaizen/scripts/lib.mjs b/plugins/kaizen/scripts/lib.mjs
+index be17e52..2826506 100644
+--- a/plugins/kaizen/scripts/lib.mjs
++++ b/plugins/kaizen/scripts/lib.mjs
+@@ -2,9 +2,9 @@
+ // Repo root, configuration, YAML frontmatter (subset), stack detection.
+ 
+ import { execFileSync, spawnSync } from 'node:child_process';
+-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
++import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
++import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
+ // ---------------------------------------------------------------------------
+@@ -90,19 +90,6 @@ export function loadConfig(root) {
+   return merged;
+ }
+ 
+-function realPath(p) {
+-  try {
+-    return realpathSync.native(p);
+-  } catch {
+-    const parent = dirname(p);
+-    return parent === p ? p : join(realPath(parent), basename(p));
+-  }
+-}
+-export function repoRelative(root, file, cwd = root) {
+-  const abs = isAbsolute(file) ? file : join(cwd, file);
+-  return relative(realPath(root), realPath(abs)).split(sep).join('/');
+-}
+-
+ export function docsRoot(root, config = loadConfig(root)) {
+   const value = config.docs_root || 'docs';
+   if (isAbsolute(value)) throw new Error(`docs_root must be relative to the repo: "${value}"`);
+diff --git a/plugins/kaizen/scripts/post-edit.mjs b/plugins/kaizen/scripts/post-edit.mjs
+index ffb78c3..14b70d3 100644
+--- a/plugins/kaizen/scripts/post-edit.mjs
++++ b/plugins/kaizen/scripts/post-edit.mjs
+@@ -25,12 +25,12 @@ const NOT_CODE = /\.(md|mdx|txt|rst|adoc)$|(^|[\\/])\.kaizen[\\/]|(^|[\\/])(CHAN
+ try {
+   const { createHash } = await import('node:crypto');
+   const { existsSync } = await import('node:fs');
+-  const { isAbsolute, join } = await import('node:path');
+-  const { loadConfig, readState, repoRelative, repoRoot, writeState } = await import('./lib.mjs');
++  const { isAbsolute, join, relative } = await import('node:path');
++  const { loadConfig, readState, repoRoot, writeState } = await import('./lib.mjs');
+   const root = repoRoot(input.cwd || process.cwd());
+   if (!root || !existsSync(join(root, '.kaizen', 'config.json'))) process.exit(0);
+-  const relFile = repoRelative(root, file, input.cwd || root);
+-  if (!relFile || relFile.startsWith('..') || isAbsolute(relFile)) process.exit(0);
++  const relFile = relative(root, isAbsolute(file) ? file : join(input.cwd || root, file)).split('\\').join('/');
++  if (relFile.startsWith('..')) process.exit(0);
+ 
+   if (PLANNING.test(relFile)) {
+     const text = existsSync(join(root, relFile)) ? readFileSync(join(root, relFile), 'utf8') : '';

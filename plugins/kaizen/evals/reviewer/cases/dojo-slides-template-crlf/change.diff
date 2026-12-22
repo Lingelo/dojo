@@ -1,0 +1,13 @@
+diff --git a/plugins/slide-studio/scripts/slides.mjs b/plugins/slide-studio/scripts/slides.mjs
+index 396c5e6..c52f4b2 100644
+--- a/plugins/slide-studio/scripts/slides.mjs
++++ b/plugins/slide-studio/scripts/slides.mjs
+@@ -46,7 +46,7 @@ export const LAYOUTS = {
+ };
+ 
+ // ---------------------------------------------------------------- template → deck (no browser)
+-const SAMPLE = /<!-- slide:([\w-]+) -->\r?\n([\s\S]*?)<!-- \/slide -->(?:\r?\n)?/g;
++const SAMPLE = /<!-- slide:([\w-]+) -->\n([\s\S]*?)<!-- \/slide -->\n?/g;
+ 
+ /** Split the template into head, one sample per layout, tail. */
+ export function parseTemplate(html) {

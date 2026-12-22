@@ -208,6 +208,7 @@ node $K contract status | open | close         # the frozen contract; open/close
 node $K learn suggest [--json] [--since 90d]   # learning candidates from the gates' friction, the reviews and the inbox (never written)
 node $K learn decide <id…> --outcome written --learning <path> | --outcome dropped --reason "…"
 node $K learnings search <words…> | validate | list [--retire] | stats
+node $K evals reviewer list | run [--model m] [--repeat n] [--judge m] | compare <a.json> <b.json> | build-from-repo   # the reviewer measured on real past bugs (run: real model calls)
 node $K metrics [--since 90d] [--no-github]
 node $K cost [item | current] [--since 90d]    # what each feature or fix cost
 node $K criteria [--json] [--run]              # the criteria and their verify commands; --run runs and records them (exit 1 if one fails)

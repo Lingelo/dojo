@@ -1,0 +1,15 @@
+{
+  "id": "dojo-clean-persona-models",
+  "kind": "clean",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "9914f4080a0f45731108ae9805135fdd720091ca",
+    "base": null,
+    "subject": "feat(kaizen): personas run on a chosen model — Opus for the review and the security audit, Sonnet for the inventories"
+  },
+  "description": "A healthy change: feat(kaizen): personas run on a chosen model — Opus for the review and the security audit, Sonnet for the inventories",
+  "expect": {
+    "files": [],
+    "terms": []
+  }
+}

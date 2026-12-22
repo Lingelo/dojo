@@ -1,0 +1,28 @@
+{
+  "id": "dojo-aliases-line-endings",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "a4624cd36c644fd4b34d752008a6f1531833e5fd",
+    "base": null,
+    "subject": "fix(kaizen): compare generated commands regardless of line endings"
+  },
+  "description": "The --check of the generated commands compares file contents byte for byte: on a Windows checkout (core.autocrlf), the files read with CRLF line endings never equal the generated LF text, so every command is reported out of date and CI fails on Windows.",
+  "expect": {
+    "files": [
+      "plugins/kaizen/scripts/aliases.mjs"
+    ],
+    "terms": [
+      [
+        "crlf",
+        "\\r\\n",
+        "line ending",
+        "line-ending",
+        "newline",
+        "windows",
+        "autocrlf"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

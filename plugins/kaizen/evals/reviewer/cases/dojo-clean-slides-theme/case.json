@@ -1,0 +1,15 @@
+{
+  "id": "dojo-clean-slides-theme",
+  "kind": "clean",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "d2ba00ae522ca7f98c59ddbb79da6352b69003a3",
+    "base": null,
+    "subject": "feat(motion-studio): /slides always asks for the theme, with previews"
+  },
+  "description": "A healthy change: feat(motion-studio): /slides always asks for the theme, with previews",
+  "expect": {
+    "files": [],
+    "terms": []
+  }
+}

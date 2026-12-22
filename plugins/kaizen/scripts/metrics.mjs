@@ -12,7 +12,7 @@ import { costByKind, itemCosts, pricingOf, readLedger } from './ledger.mjs';
 import { FRICTION, stateFile, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
 
 const DAY = 86400 * 1000;
-const FIX_RE = /^(fix|hotfix|revert)(\(|!|:)|^Revert "/i;
+export const FIX_RE = /^(fix|hotfix|revert)(\(|!|:)|^Revert "/i;
 
 function median(xs) {
   if (!xs.length) return null;

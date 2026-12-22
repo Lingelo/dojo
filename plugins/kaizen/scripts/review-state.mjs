@@ -62,7 +62,9 @@ export function reviewSourceOf(toolName, toolInput = {}) {
   return null;
 }
 
-const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?))(\s+(found|identified|noted|so far))?\.?$/i;
+// French too (1.7.0): a review written in the user's language says "Aucun." — read as a Critical finding, it
+// blocked the push (found by the reviewer evaluation, evals/reviewer/).
+const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
 // The verdict of an agent-skills review, from its text: a Critical finding blocks (same as a ⛔ review),
 // "REQUEST CHANGES" asks for changes, anything else approves.
 export function verdictOf(text) {
