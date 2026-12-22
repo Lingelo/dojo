@@ -313,7 +313,9 @@ try {
   // Risk critical (1.6.0): reviewed and covering HEAD, the push still goes to the person — every time, no
   // first stop (the review is done; what is left is theirs to read).
   if (res.allowed && res.confirm) {
-    logFriction(root, { gate: 'push', kind: 'critical_confirm', branch: res.branch, source: 'claude' });
+    // Bypass mode has nobody to ask: askUser refuses, and the event says so rather than "confirm".
+    const kind = input.permission_mode === 'bypassPermissions' ? 'critical_refused' : 'critical_confirm';
+    logFriction(root, { gate: 'push', kind, branch: res.branch, source: 'claude' });
     askUser(
       `[kaizen] ${res.branch}: ${res.reason}. Push it?`,
       'The person pushes the reviewed branch themselves (risk critical)',

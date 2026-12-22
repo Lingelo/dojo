@@ -75,7 +75,7 @@ Say in the spec prompt which tier the request is, or let `risk.default` apply. T
 person at the keyboard:
 
 - **`critical` is never pushed unattended.** Even reviewed, its push asks the person, and
-  `--permission-mode bypassPermissions` has nobody to ask: phase 5 is refused (exit 2, `critical_confirm`
+  `--permission-mode bypassPermissions` has nobody to ask: phase 5 is refused (exit 2, `critical_refused`
   in the friction log). Route the question to a person (`--permission-prompt-tool`), or stop the job at
   the reviewed branch and let a person read it and push it — that push is the decision the tier asks for.
 - **`critical` needs proven criteria.** `evidence` is ready only when every success criterion of the spec

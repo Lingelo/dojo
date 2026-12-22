@@ -121,7 +121,9 @@ test('critical: reviewed and covering HEAD, every push still asks the person; by
     assert.ok(asks(push(dir)), 'every time, not once');
     assert.equal(push(dir, { permission_mode: 'bypassPermissions' }).code, 2, 'nobody to ask: refused');
     assert.ok(events(dir).some((e) => e.kind === 'critical_confirm' && e.risk === 'critical'));
-    assert.equal(cli(dir, ['metrics', '--no-github']).json.friction.push.critical_confirm, 3, 'metrics counts each confirmation asked');
+    const pushed = cli(dir, ['metrics', '--no-github']).json.friction.push;
+    assert.equal(pushed.critical_confirm, 2, 'metrics counts each confirmation asked');
+    assert.equal(pushed.critical_refused, 1, 'bypass mode: refused, not asked');
     writeFiles(dir, { 'a.js': '1\n2\n3\n4\n' });
     gitc(dir, ['commit', '-qam', 'feat: one more']);
     r = push(dir);

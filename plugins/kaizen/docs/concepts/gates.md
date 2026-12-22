@@ -110,7 +110,7 @@ At a push (any spelling above, `HEAD:main`…), the PreToolUse hook decides, fir
 | the reviewed tree cannot be found (history rewritten) | stopped |
 | last review `blocked` and nothing changed since | stopped |
 | more lines changed since the review than the ceiling — `review.max_unreviewed_lines` (80); × `risk.exploration_factor` at `exploration`; **0** at `critical` | stopped |
-| risk `critical`, reviewed, covering HEAD | **Claude Code's prompt asks you**, every push (refused in bypass mode; logged `critical_confirm`) |
+| risk `critical`, reviewed, covering HEAD | **Claude Code's prompt asks you**, every push (logged `critical_confirm`; refused in bypass mode, logged `critical_refused`) |
 | otherwise | allowed |
 
 **Skipping the review is yours.** The first push of a commit is stopped and Claude asks you, the review

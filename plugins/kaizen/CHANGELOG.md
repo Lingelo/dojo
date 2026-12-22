@@ -35,7 +35,8 @@ The rigour follows the risk, and the criteria carry their proof. A spec declares
   criteria still without a `verify` command (required at `critical`), once per content.
 - **`metrics.by_risk`** ([metrics](docs/concepts/metrics.md#per-risk-tier-by_risk)): throughput, rework,
   change failure rate and friction per tier (`unknown` when no spec declares one, `null` rates when there
-  is nothing to divide). `friction.push` gains `critical_confirm` and `exploration_unreviewed`.
+  is nothing to divide). `friction.push` gains `critical_confirm`, `critical_refused` (bypass mode) and
+  `exploration_unreviewed`.
 - **Friction events carry the tier** in effect when they were logged (`risk`).
 
 ### Changed
@@ -50,7 +51,8 @@ The rigour follows the risk, and the criteria carry their proof. A spec declares
   hinted files, practices recorded); new keys only.
 
 ### Fixed
-- The changelog's 1.5.0 heading had been pasted over a duplicate `[1.4.1]` heading; the duplicate is gone.
+- The changelog carried a stray block: the former `[Unreleased]` entry (the factory page, already listed
+  under 1.5.0) fused onto a duplicate `[1.4.1]` heading. Removed; nothing it said is lost.
 
 ### Upgrade
 - Nothing to do: without a `Risk:` line every spec is `routine` — 1.5.0's gates — and a criterion without
