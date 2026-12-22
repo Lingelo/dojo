@@ -59,8 +59,10 @@ stops at a PR that looks ready: no orchestration, no hidden scenario, no merge d
 - The review gate's state protection covers the new folders, a custom `state.dir` and
   `$KAIZEN_STATE_DIR`, the files `evidence` reports (`quality.json`, the friction and cost logs, the
   ledger's cursor) and whole folders (`rm -rf .git/kaizen`). In them it reads what a Bash command
-  **writes** (the shell reader's paths, resolved) rather than the words it contains: a commit message or a
-  grep naming the files is never refused, reading them is free. The old `.kaizen/state/` keeps 1.4's test.
+  **writes** (the shell reader's paths, each tested on its own, variables and substitutions included)
+  rather than the words it contains: a commit message or a grep naming the files is never refused, reading
+  them is free (but `ls "$(git rev-parse --git-dir)/kaizen"`). The old `.kaizen/state/` keeps 1.4's test.
+  Every case probed by the reviews of this release is pinned by a test matrix (refused / free).
 - `KAIZEN_STATE_DIR` without an `origin`: the sub-folder is the clone's name plus a hash of its place, so
   two repositories named alike never share one. A relative `state.dir` in a bare clone starts from the
   bare clone, never from the worktree.

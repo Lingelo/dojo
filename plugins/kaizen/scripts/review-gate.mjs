@@ -70,26 +70,33 @@ function askUser(reason, safe, context = null) {
 if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(flat))) process.exit(0);
 
 // Does this tool call write in the folders this checkout's state really uses (a custom state.dir included)?
-// Write/Edit: the file's path. Bash: every path the command writes or removes —
-// - in a state folder: the hooks' files (TAMPER), or anything without an extension, a folder, existing or
-//   not (`mkdir -p …/branches/<key> && cp forged …/branches/<key>/`); not `pr/<n>.json`, deleted to start
-//   a follow-up over, nor `gate.json` (`kaizen gate off` exists);
-// - a state folder itself, or a folder above one inside git's own (`rm -rf .git/kaizen`), never the
-//   working tree (`cp -r t/. .` is no tampering);
-// - a path the reader cannot expand — `$S/…`, `~/…`, `$KAIZEN_STATE_DIR/…` — in a command that names
-//   `kaizen` (or KAIZEN_STATE_DIR, which the flattened command spells without `$`): the hooks' files or a
-//   folder. A variable is only set in the same command (the Bash tool keeps no shell state), so a project
-//   file of the same name written through `$OUT` elsewhere is not concerned.
-// A `cd`/`pushd` the reader cannot follow — into `$(git rev-parse --git-dir)`, backticks, `$VAR` or `~` —
-// leaves the next paths relative to the wrong folder: only then, a state file's name with `kaizen` and
-// `state` as path segments is refused on the text (a commit message has no such `cd`).
-const SEGMENT = (w) => new RegExp(`(^|[\\s/\\\\;&|()<>=])${w}($|[\\s/\\\\;&|()<>])`, 'i');
-const CD_SUBST = /(^|[\s;&|(])(cd|pushd)\s+["']?[$`~]/;
+// Write/Edit: the file's path. Bash: each path the shell reader says the command writes or removes, tested
+// on its own — never on the whole command, where a commit scope `(kaizen)` or `plugins/kaizen/` would count:
+// - resolved: in a state folder, the hooks' files (TAMPER) or anything without an extension, a folder,
+//   existing or not (`mkdir -p …/branches/<key> && cp …`) — not `pr/<n>.json`, deleted to start a follow-up
+//   over, nor `gate.json` (`kaizen gate off` exists); a state folder itself; a folder above one inside git's
+//   own (`rm -rf .git/kaizen`), never the working tree (`cp -r t/. .`);
+// - not expandable by the reader (`$…`, backticks, `~`): the hooks' files or a folder, when the word itself
+//   goes through a `kaizen` segment (`"$G/kaizen"`, `` `git rev-parse --git-dir`/kaizen/state/… ``) or
+//   KAIZEN_STATE_DIR, or starts with a variable this command sets to a path through `kaizen` or `.git`
+//   (`S=.git/kaizen/state; … "$S/reviews.json"`; the Bash tool keeps no shell state between calls);
+// - after a `cd`/`pushd` the reader cannot follow, into git's folder or Kaizen's (`cd "$(git rev-parse
+//   --git-dir)"`, `cd ~/…/.git/kaizen/state`): the paths it resolved against the wrong folder, when they go
+//   through `kaizen` (or, the cd target being in Kaizen's folder, any of the hooks' files or folder).
+// A redirection into `"$(…)/kaizen/state/…"` is dropped by the reader: a substitution followed by Kaizen's
+// folder (`)/kaizen`, `)/kaizen/state` as a whole word, or `)/kaizen/state/…`) is refused on the text — the
+// one text test, which no commit scope `(kaizen)` and no `"$(pwd)/kaizen/README"` matches. A read such as
+// `ls "$(git rev-parse --git-dir)/kaizen"` is refused with it: `kaizen status --json` names the folders.
+const KAIZEN_SEGMENT = /(^|[\\/])kaizen([\\/]|$)/i;
+const SUBST_THEN_KAIZEN = /[)`][\\/]+kaizen([\\/]+state)?[\\/]*([\s;&|<>]|$)|[)`][\\/]+kaizen[\\/]+state[\\/]/i;
+const UNEXPANDED = /[$`]|(^|[\\/])~([\\/]|$)/;
+const TOWARD_STATE = /kaizen|\.git\b|git\s+rev-parse/i;
 async function writesState(root) {
-  const { resolve, sep } = await import('node:path');
+  const { relative, resolve, sep } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
   const { stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
+  const cwd = resolve(input.cwd || root);
   const norm = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
   const dirs = [...new Set([d.shared, d.branch, d.worktree, d.legacy].map(norm))];
   let gits = [];
@@ -98,17 +105,33 @@ async function writesState(root) {
   } catch {}
   const inGit = (x) => gits.some((g) => x === g || x.startsWith(g + sep));
   const folderOrState = (p) => TAMPER.test(p) || !/\.[a-z0-9]+$/i.test(p);
-  const unexpanded = (p) => /\$|(^|[\\/])~([\\/]|$)/.test(p);
-  const isProtected = (p) => {
-    // A state file's name needs `kaizen` in the command; a folder, the state folder spelled out in it.
-    if (unexpanded(p)) return TAMPER.test(p) ? /kaizen/i.test(flat) : folderOrState(p) && /kaizen[\\/]*state|git[\\/]+kaizen|kaizen_state_dir/i.test(flat);
+  const resolved = (p) => {
     const x = norm(p);
     return dirs.some((dir) => x === dir || (x.startsWith(dir + sep) && folderOrState(x.slice(dir.length))) || (dir.startsWith(x + sep) && inGit(x)));
   };
-  if (input.tool_name !== 'Bash') return isProtected(resolve(input.cwd || root, filePath));
-  const { bashWritesIn } = await import('./shell.mjs');
-  if (bashWritesIn(command, input.cwd || root, isProtected).length) return true;
-  return CD_SUBST.test(command) && TAMPER.test(flat) && SEGMENT('kaizen').test(flat) && SEGMENT('state').test(flat);
+  if (input.tool_name !== 'Bash') return resolved(resolve(cwd, filePath));
+
+  const { bashWritesIn, shellCommands } = await import('./shell.mjs');
+  if (SUBST_THEN_KAIZEN.test(flat)) return true;
+  // Variables this command sets toward git's or Kaizen's folder (each alternative bounded: linear).
+  const toward = new Set();
+  for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
+  // `cd`/`pushd` targets the reader cannot follow, toward git's or Kaizen's folder.
+  const cds = shellCommands(command).filter((c) => /^(cd|pushd)$/.test(c.words[0]) && UNEXPANDED.test(c.words[1] || '') && TOWARD_STATE.test(c.words[1]));
+  const cdIntoKaizen = cds.some((c) => KAIZEN_SEGMENT.test(c.words[1]));
+  const isProtected = (p) => {
+    const at = p.search(UNEXPANDED);
+    if (at >= 0) {
+      const word = p.slice(at);
+      const variable = /^\$\{?([A-Za-z_]\w*)/.exec(word)?.[1];
+      return folderOrState(word) && (KAIZEN_SEGMENT.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
+    }
+    if (resolved(p)) return true;
+    if (!cds.length) return false;
+    const rel = relative(cwd, p);
+    return /^kaizen([\\/]|$)/i.test(rel) || /kaizen[\\/]+state/i.test(rel) || (cdIntoKaizen && !rel.startsWith('..') && folderOrState(rel));
+  };
+  return bashWritesIn(command, cwd, isProtected).length > 0;
 }
 // Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
 let reading = 'push';

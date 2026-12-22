@@ -108,14 +108,19 @@ Writes to `reviews.json`, `review-pending.json`, `push-offers.json`, `hooks-seen
 direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the hooks write them. Reading
 them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
-interpreters' writes) and resolves each path, so a commit message or a grep naming the files is never
-refused. A path it cannot resolve — through a variable set in the same command (`S=…; echo > "$S/…"`),
-`~`, or after a `cd` into `$(…)` — counts when the command names the state folder. A command naming a
-state file with the old `.kaizen/state` path is refused, read or write, as in 1.4.
-Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, `find … -delete`,
-a glob, `git clean -x`, `tar -C`), a symbolic link to it, a path an interpreter builds (`os.path.join`) —
-a guard rail against forgetfulness; the hard stops are on the forge
-([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)).
+interpreters' writes) and tests each path it writes on its own, so a commit message or a grep naming the
+files is never refused. A path the reader cannot expand counts when the word itself goes through
+`kaizen` (`"$G/kaizen"`, `` `git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or starts
+with a variable the same command sets toward `.git` or `kaizen` (`S=.git/kaizen/state; echo > "$S/…"`);
+after a `cd` into `$(git rev-parse …)` or `~/…/.git/kaizen/…`, the paths that go through `kaizen` count. A
+substitution followed by Kaizen's folder (`"$(…)/kaizen/state/…"`, which the reader drops) is refused on
+the text, a read such as `ls "$(git rev-parse --git-dir)/kaizen"` with it — `node $K status --json` names
+the folders. A command naming a state file with the old `.kaizen/state` path is refused, read or write, as
+in 1.4. Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, `find …
+-delete`, a glob, `git clean -x`, `tar -C`), a symbolic link to it, a path an interpreter builds
+(`os.path.join`) — a guard rail against forgetfulness; the hard stops are on the forge
+([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)). Every case
+the reviews of 1.5.0 probed is pinned by `tests/review.test.mjs` ("the state protection matrix").
 
 ## Outside the repository
 
