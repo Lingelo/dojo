@@ -13,11 +13,13 @@ window       since, days, from, default_branch
 changes      changes on the default branch in the window
 throughput   deployment_frequency_per_week, lead_time_hours_median, rework_rate (+ each *_method)
 instability  change_failure_rate, time_to_restore_hours_median (+ each *_method)
+by_risk      exploration, routine, critical, unknown: changes, deployment_frequency_per_week,
+             rework_rate, change_failure_rate, friction_events; method
 batch_size   lines_median, lines_p90, over_limit_share, max_lines, source
 kaizen_loop  learnings_total, learnings_new, plans_touched, learnings_cited_by_plans,
              learnings_applied_in_commits, learning_reuse_rate, learning_reuse_method,
              learnings_never_cited, learnings_never_cited_sample
-friction     events, push, reviews_recorded, quality, secrets, contract, weakening, other_refusals,
+friction     events, push (+ critical_confirm, exploration_unreviewed), reviews_recorded, quality, secrets, contract, weakening, other_refusals,
              unreadable, method                                                        (null: no event)
 work_items   items, by_kind, top, unattributed_share, method                           (null: no ledger)
 ```
@@ -42,6 +44,28 @@ Each comes with its `*_method`.
 | `rework_rate` | share of changes whose subject starts with `fix`, `hotfix`, `revert` (or `Revert "`) |
 | `change_failure_rate` | non-fix changes followed within 7 days by a fix or revert touching one of the same files |
 | `time_to_restore_hours_median` | unavailable: Kaizen records no deployment nor incident |
+
+## Per risk tier (`by_risk`)
+
+The same delivery numbers, split by [risk tier](gates.md#risk-tiers): a dial set by the risk of the
+work only pays if the cheap tier ships faster without failing more, and the critical one fails less.
+
+| Indicator, per tier | Computed as |
+|---|---|
+| `changes` | changes of the window in that tier |
+| `deployment_frequency_per_week` | those changes / weeks |
+| `rework_rate` | share of fix / hotfix / revert changes among them (`null`: no change) |
+| `change_failure_rate` | non-fix changes of the tier followed within 7 days by a fix or revert on the same files (`null`: no non-fix change) |
+| `friction_events` | friction events of the window logged with that tier |
+
+A change's tier is the highest `Risk:` line among the spec files it touches (`SPEC-<change>.md`, `spec/`
+— an invalid value counts as `critical`, as the gates apply it), else the one of `SPEC.md` (or
+`docs/SPEC.md`) at that commit, else `unknown` — never `risk.default` guessed afterwards. A friction event
+carries the tier in effect when the gate stopped (1.6.0 and later); older events count as `unknown`. A
+fix counts in the tier in effect when it landed, not in the tier of the change it repairs.
+
+Known limit: a squash merge keeps the spec file's tier only if the spec landed in the same commit; a
+branch whose spec was merged earlier falls back to `SPEC.md`'s tier or `unknown`.
 
 ## Batch size
 
@@ -79,6 +103,7 @@ each event carries its branch: friction from a removed worktree still counts, an
 | `push.pushed_without_review` | the ones you chose to push without a review, in Claude Code's prompt |
 | `push.unblocked_median_minutes`, `push.still_waiting` | first stop on a branch → next review on it; branches still waiting in the window |
 | `push.skip_share` | pushes without a review / (reviews + those): a rising share means the review is felt as a tax |
+| `push.critical_confirm`, `push.exploration_unreviewed` | [risk tiers](gates.md#risk-tiers): reviewed pushes of `critical` work put to the person, `exploration` pushes let out without a review under the larger ceiling |
 | `reviews_recorded` | reviews Kaizen recorded |
 | `quality.blocked`, `quality.released`, `quality.escalated`, `quality.by_check` | turns the quality gate stopped, gates released after `max_blocks`, gates that asked for an Opus subagent ([`models.escalate_after`](../reference/configuration.md#models)), the checks that block most |
 | `secrets.refused`, `secrets.no_verify` | commits refused for a secret, `--no-verify` attempts |

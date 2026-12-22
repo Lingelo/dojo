@@ -32,6 +32,9 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | No review yet | `/kaizen:review`, then push |
 | "N lines changed since the review" | beyond `review.max_unreviewed_lines`: `/kaizen:review` again |
 | "the last review found Critical issues" | fix them, then `/kaizen:review` again |
+| "risk exploration: N lines on the branch, beyond M" | the exploration branch outgrew its unreviewed ceiling (`max_unreviewed_lines × risk.exploration_factor`): review it, or split the spike |
+| "ceiling 0: risk critical, the review covers HEAD exactly" | at `critical` a single line after the review stops the push: review again |
+| "risk critical: the person confirms every push" (Claude Code's prompt, every time) | intended: you read and push critical work yourself ([Risk tiers](concepts/gates.md#risk-tiers)). Headless or bypass mode, the push is refused: route the prompt to a person (`--permission-prompt-tool`) or push the reviewed branch yourself. The work is not critical: change the spec's `Risk:` line with `/kaizen:spec` (a contract change) |
 | "the reviewed tree cannot be found (history rewritten?)" | the branch was rebased or amended after the review: review again |
 | `/kaizen:review` ran but nothing was recorded | the review must be agent-skills' (`/kaizen:review`, or the `kaizen:code-reviewer` persona through `/kaizen:ship`); check `node $K review status`, and that `kaizen doctor` shows `hooks` and `agent_skills` ✔ |
 | Headless, one `claude -p` reviews then pushes, and the push is stopped | the skill's review is recorded when the turn ends, after the push: review with the `kaizen:code-reviewer` persona (recorded at once), or push in the next `claude -p` ([headless guide](guides/headless.md)) |
@@ -94,7 +97,8 @@ Known, and what to do:
 | ticking a box with `sed -i` | contract | Bash cannot be simulated | use the Edit tool |
 | updating `CONSTRAINTS.md` outside `Measured` after a ratchet | contract | the whole file is the bar | `/kaizen:constraints`, which opens it |
 | a spec refined after code was edited in the same session | contract | the first code edit freezes it | type `/kaizen:spec` again |
-
+| a wrong `verify:` command fixed under a criterion while building | contract | removing or changing a criterion's command moves its proof | type `/kaizen:spec` (or `/kaizen:plan` for `tasks/`), or confirm once |
+| a spec's `Risk:` line corrected (a typo such as `Risk: rutine`, applied as `critical`) | contract, then weakening (`risk_lowered`) | an invalid tier is read as `critical`, so the fix lowers it | confirm once at the edit and once at the commit |
 ## A command could not be read within 3 s
 
 `[kaizen] <gate> gate: the command could not be read within 3 s, so it is blocked rather than let through
@@ -167,6 +171,15 @@ The branch does not look ready to a factory: `missing` (or the text output) says
 | `the reviewed tree (…) cannot be found: history rewritten since the review?` | the branch was rebased or amended after the review: review again |
 | `the last review found Critical issues (verdict blocked)` | fix them, then review again |
 | `detached HEAD: no branch, so no review can be recorded` | check the branch out (`git switch <branch>`); a factory works on a named branch |
+| `risk critical: N of T success criteria not proven (x without verify, y not run on HEAD, z failed)` | add a `verify:` line under each success criterion of the spec (a contract change while building: `/kaizen:spec`), then `node $K criteria --run` after the last commit — a commit after the run makes the results `not_run` again |
+| `risk critical: <spec> has no success criteria` | a critical change is proven by its criteria: write them in the spec's `## Success Criteria` |
+| `<spec>: Risk "<value>" is not a tier` | write `exploration`, `routine` or `critical`; until then the gates apply `critical` |
+
+A criterion stays `not_run` after `criteria --run`: the run recorded the content of the working tree,
+uncommitted changes included, and that content is not HEAD's — the run came before the last commit, or
+with edits left uncommitted. Commit, then run it again. A
+`fail` shows the command's exit code and the end of its output in `node $K criteria`; `verify` commands
+are bounded by `gate.timeout_seconds` (a timeout is a `fail`).
 
 The fields Kaizen does not know are `null` — never a guess: a `null` `review.model` means the hook could
 not see the reviewer's model (a review recorded by Kaizen ≤ 1.4, or a persona run without a `model`

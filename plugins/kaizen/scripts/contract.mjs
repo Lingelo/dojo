@@ -12,6 +12,11 @@
 // Checkbox state never counts (agent-skills' /build ticks the boxes). In a spec or a task list, adding a
 // criterion raises the bar and is free; removing or rewording one is a change. In CONSTRAINTS.md and a
 // frozen file, any change is one: a new Exceptions row lowers the bar.
+//
+// Since 1.6.0 a criterion may carry its proof on an indented line below it (`  verify: \`cmd\``): it is
+// not part of the criterion's text (rewording rules unchanged), but removing or changing it is a change and
+// adding one is free. A spec's `Risk:` tier is part of its contract too: any change of the tier in effect
+// (raised, lowered, an invalid value) is one; writing the default tier out is not.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -62,7 +62,9 @@ agent-skills update), as are its personas (`agents/`: `kaizen:code-reviewer`…)
 - while building, the spec's success criteria, the tasks' acceptance criteria and `CONSTRAINTS.md` are
   **frozen**, and a commit that **weakens verification** (tests skipped or deleted, assertions dropped,
   thresholds lowered, CI made non-blocking) stops and asks you;
-- writing `SPEC.md` or `tasks/`, or editing a file a learning is about, **brings the learnings back**;
+- writing `SPEC.md` or `tasks/`, or editing a file a learning is about, **brings the learnings back** —
+  and the criteria still without a `verify:` command, or a security-sensitive path under a low
+  [risk tier](#how-much-rigour-the-risk-tier);
 - each turn's tokens are **charged to the work item** (`kaizen cost`);
 - with `models.enabled`, `/kaizen:build` started on another model than `models.build` is **said**.
 
@@ -76,6 +78,24 @@ agent-skills update), as are its personas (`agents/`: `kaizen:code-reviewer`…)
 | Skipping the review | **only you**: Claude asks (the review first), you confirm in Claude Code's prompt |
 | Changing a success criterion while building, weakening a check | **only you**: Claude asks (keeping it first), you confirm in Claude Code's prompt, or type `/kaizen:spec` |
 | Merging, deploying | **only you**, with your own tools |
+| How much rigour the work deserves (`Risk:` in the spec) | **you**, in the spec; changing it while building is a contract change |
+
+## How much rigour: the risk tier
+
+Not every change deserves the same ceremony. The spec declares its tier — a `Risk:` line in its header,
+`routine` when it says nothing (`risk.default`) — and the gates follow it
+([Risk tiers](gates.md#risk-tiers), after Anthropic's *The path to an AI-native SDLC*, December 2026):
+
+| Tier | For | What changes |
+|---|---|---|
+| `exploration` | a spike, a prototype, a throwaway | an unreviewed push is let out up to `max_unreviewed_lines × exploration_factor` lines; `ready` still needs the review |
+| `routine` | most work | nothing: today's gates |
+| `critical` | auth, payments, data, anything costly to get wrong | every push confirmed by the person, even reviewed; every success criterion proven by a passing `verify:` command; `/kaizen:doubt` and `/kaizen:security` on the plan first |
+
+The proof of a criterion is a command written under it in the spec or the task list
+(`` verify: `npm test -- auth` ``, [executable criteria](gates.md#executable-criteria)): `node $K criteria
+--run` runs them, `kaizen evidence` reports them. No tier switches off the secret gate, the frozen
+contract or no-weakening.
 
 ## Knowing where you are
 
@@ -84,10 +104,12 @@ match wins:
 
 1. Kaizen not initialized → `/kaizen:setup`.
 2. The quality gate stopped the last turn → make the checks green.
-3. Tasks left in `tasks/todo.md` → `/kaizen:build`; a spec without tasks → `/kaizen:plan`.
-4. Code changed on a branch (the spec and `tasks/` do not count): not reviewed → `/kaizen:review`;
+3. Risk `critical` with a plan, and `/kaizen:doubt` or `/kaizen:security` not yet run on the branch →
+   that command first.
+4. Tasks left in `tasks/todo.md` → `/kaizen:build`; a spec without tasks → `/kaizen:plan`.
+5. Code changed on a branch (the spec and `tasks/` do not count): not reviewed → `/kaizen:review`;
    reviewed and committed → `/kaizen:ship`; reviewed and pushed → `/kaizen:watch`.
-5. Otherwise → `/kaizen:spec <what to build>`.
+6. Otherwise → `/kaizen:spec <what to build>`.
 
 ## Models per phase
 

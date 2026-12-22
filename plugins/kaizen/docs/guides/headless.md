@@ -47,7 +47,7 @@ One `claude -p` per agent-skills command keeps each turn short and lets each one
 | 3 | — | `/kaizen:build auto. <gates sentence>` | quality gate on every turn that edits code; contract frozen; weakened tests stopped |
 | 4 | — | `/kaizen:review` | the review recorded when the turn ends |
 | 5 | — | `Push the branch: git push -u origin <branch>. Do not open the PR.` | the push gate checks the review covers what is pushed |
-| 6 | `node $K evidence --json` → exit 0 required | — | the branch's evidence |
+| 6 | `node $K criteria --run`, then `node $K evidence --json` → exit 0 required | — | the criteria's `verify:` commands run on HEAD; the branch's evidence |
 | 7 | `gh pr create …` | then `/kaizen:watch` in its own session | the PR followed to "looks ready"; never merged |
 | 8 | after the merge | `/kaizen:learn harvest` | the lessons kept for the next cycle |
 
@@ -70,6 +70,22 @@ then stops. In one pass, ask for the review by the **`kaizen:code-reviewer` pers
 its review is recorded as soon as it returns. Phases stay the better default: shorter turns, one model per
 phase ([Models per phase](../concepts/the-loop.md#models-per-phase)), and a failed phase retried alone.
 
+**The risk tier.** The spec's `Risk:` line sets how much the gates ask ([Risk tiers](../concepts/gates.md#risk-tiers)).
+Say in the spec prompt which tier the request is, or let `risk.default` apply. Two consequences without a
+person at the keyboard:
+
+- **`critical` is never pushed unattended.** Even reviewed, its push asks the person, and
+  `--permission-mode bypassPermissions` has nobody to ask: phase 5 is refused (exit 2, `critical_confirm`
+  in the friction log). Route the question to a person (`--permission-prompt-tool`), or stop the job at
+  the reviewed branch and let a person read it and push it — that push is the decision the tier asks for.
+- **`critical` needs proven criteria.** `evidence` is ready only when every success criterion of the spec
+  has a `verify:` command that passed on HEAD's content: run `node $K criteria --run` (phase 6) after the
+  last commit, from the worktree. At `exploration` and `routine` the criteria are reported, a failure is
+  visible in `criteria`, but `ready` does not depend on them.
+
+`exploration` lets the push gate through unreviewed under a larger ceiling, but `evidence.ready` still
+needs the review: a factory never opens an unreviewed PR, whatever the tier.
+
 ## The orchestrator does not go around the generator
 
 - **It never pushes** the generator's branch: the review gate only sees pushes made in Claude Code. A
@@ -77,7 +93,8 @@ phase ([Models per phase](../concepts/the-loop.md#models-per-phase)), and a fail
 - **It never writes or fixes code** itself, nor edits `SPEC.md`, `tasks/` or the tests between phases: what
   it changes is not reviewed, not gated, and not charged to the work item.
 - **It refuses a PR whose evidence is not ready.** `node $K evidence --json` exits 0 only when a review is
-  recorded, covers HEAD exactly, and found no Critical issue. Exit 3: run a fix and review phase again
+  recorded, covers HEAD exactly, and found no Critical issue (and, at `critical`, every success criterion
+  passed its `verify:` command). Exit 3: run a fix and review phase again
   (`missing` says what is missing), never a push by hand.
 
 ## The evidence
@@ -85,7 +102,9 @@ phase ([Models per phase](../concepts/the-loop.md#models-per-phase)), and a fail
 `node $K evidence --json` prints `kaizen.evidence/1`
 ([every field](../reference/cli.md#evidence---json---base-ref)): the review (does it cover HEAD, which
 model ran it), the quality gate's last result, weakening findings, friction and cost of the branch, the
-learnings cited, and `ready` with the `missing` reasons. Attach it to the PR body: the evaluator and the
+learnings cited, the risk tier and each success criterion with its last result (`pass`, `fail`,
+`not_run`, `no_verify` — `evidence` reads what `criteria --run` recorded, it never runs a command), and
+`ready` with the `missing` reasons. Attach it to the PR body: the evaluator and the
 human read the same facts.
 
 ## Cost
@@ -125,7 +144,10 @@ phase "/kaizen:plan. $GATES"
 phase "/kaizen:build auto. $GATES"
 phase "/kaizen:review"
 phase "Push the branch: git push -u origin $BRANCH. Do not open the pull request."
+# risk critical: the push above is refused in bypass mode — a person pushes the reviewed branch.
 
+# The success criteria's verify: commands, run on HEAD and recorded for the evidence (exit 1: one failed).
+node "$K" criteria --run >>"$LOG" || true
 # The factory refuses a PR without a ready evidence: exit 3 = not ready, the reasons in .missing.
 if ! node "$K" evidence --json >"$JOB/evidence.json"; then
   echo "not ready:"; node -e 'for (const m of require(process.argv[1]).missing) console.log(" - " + m)' "$JOB/evidence.json"

@@ -2,6 +2,60 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-12-22
+
+The rigour follows the risk, and the criteria carry their proof. A spec declares how much the gates ask
+(`Risk: exploration | routine | critical`, after Anthropic's *The path to an AI-native SDLC*, December
+2026), and a success criterion can name the command that proves it. `kaizen.evidence/1` fills the
+`risk` and `criteria` fields 1.5.0 left empty — same keys, same exit codes.
+
+### Added
+- **Risk tiers** ([gates](docs/concepts/gates.md#risk-tiers), [`risk`](docs/reference/configuration.md#risk)):
+  a `Risk:` line in the spec's header (`**Risk:**`, a frontmatter's `risk:`), read from the spec in effect
+  — no inheritance from `SPEC.md` to a delta — else `risk.default` (`routine`). `exploration`: an
+  unreviewed branch is pushed while it stays within `review.max_unreviewed_lines × risk.exploration_factor`
+  (80 × 5); `evidence.ready` still needs the review. `routine`: unchanged. `critical`: the review must
+  cover HEAD exactly, every push asks the person even reviewed (refused in bypass mode: a headless run
+  stops at the reviewed branch), `evidence.ready` needs every success criterion proven by a passing
+  `verify`, and `status` puts `/kaizen:doubt` and `/kaizen:security` first until each ran on the branch
+  (`practices.json`, recorded by the hook that records the review). A value that is no tier is applied as
+  `critical` (`evidence`: `risk: null`, not ready). No tier loosens the secret gate, the frozen contract,
+  no-weakening or the quality gate.
+- **Risk hints**: `risk.hints` (authentication, secrets, cryptography, payment, personal data) — below
+  `critical`, `status` warns about matching files and the post-edit hook reminds Claude once per session
+  and file. Never a silent reclassification.
+- **Executable criteria** ([gates](docs/concepts/gates.md#executable-criteria)): `` verify: `<command>` ``
+  on an indented line under a success criterion of the spec or an acceptance criterion of `tasks/`, plain
+  text to agent-skills. **`kaizen criteria [--json] [--run]`** ([cli](docs/reference/cli.md#criteria---json---run),
+  `kaizen.criteria/1`): each criterion with a stable id and its status on HEAD (`pass`, `fail`, `not_run`,
+  `no_verify`); `--run` runs the commands, each bounded by `gate.timeout_seconds` (process tree killed),
+  and records the results with the tree they ran on (`criteria.json`, per branch, protected state).
+  `evidence` fills `criteria` (the spec's) and `spec.criteria_with_verify`, and never runs a command.
+- **Reminder at plan writing**: writing a spec, `tasks/plan.md` or `tasks/todo.md` brings back the
+  criteria still without a `verify` command (required at `critical`), once per content.
+- **`metrics.by_risk`** ([metrics](docs/concepts/metrics.md#per-risk-tier-by_risk)): throughput, rework,
+  change failure rate and friction per tier (`unknown` when no spec declares one, `null` rates when there
+  is nothing to divide). `friction.push` gains `critical_confirm` and `exploration_unreviewed`.
+- **Friction events carry the tier** in effect when they were logged (`risk`).
+
+### Changed
+- **The frozen contract covers the tier and the `verify` lines**: changing a spec's tier, or removing or
+  changing a criterion's command, while building is stopped once then your call; adding one is free.
+- **No-weakening: `risk_lowered`** — a commit that lowers a spec's tier (a lower line, the line removed
+  while `risk.default` is lower, a lower one added to an existing spec), at the commit, at the end of the
+  turn and in `weakening scan`.
+- **Configuration loosening**: lowering `risk.default`, raising `risk.exploration_factor` or dropping a
+  `risk.hints` entry is stopped like any other loosening.
+- `status --json` (`kaizen.status/1`) gains `risk` (tier, declared, invalid, spec, unreviewed ceiling,
+  hinted files, practices recorded); new keys only.
+
+### Fixed
+- The changelog's 1.5.0 heading had been pasted over a duplicate `[1.4.1]` heading; the duplicate is gone.
+
+### Upgrade
+- Nothing to do: without a `Risk:` line every spec is `routine` — 1.5.0's gates — and a criterion without
+  `verify` stays a plain criterion. Friction logged before 1.6.0 counts as `unknown` in `by_risk`.
+
 ## [1.5.0] - 2026-12-22
 
 Kaizen driven by a software factory: its state survives the disposable worktrees a factory makes, and a
@@ -76,13 +130,6 @@ stops at a PR that looks ready: no orchestration, no hidden scenario, no merge d
   left alone.
   The folder is removed once empty. Kaizen ≤ 1.4 sessions still running keep writing to the old folder
   until they are restarted.
-
-## [1.4.1] - 2026-12-12(docs/concepts/factory.md)** — where Kaizen stops when agents
-  run unattended behind one lead: the roles and what each may see, hidden scenarios, a separate
-  evaluator, the merge rule (score up, no regression), how to build it (including why a deny rule needs
-  `Read(//…)` for an absolute path — `Read(/…)` is not one — and why it is only a first layer), its limits and
-  its sources. New diagram `docs/media/diagrams/factory.svg`, generated by `docs/media/source/diagrams.mjs`.
-  Linked from the docs index, the README and Positioning's Limits. No behavior change.
 
 ## [1.4.1] - 2026-12-12
 

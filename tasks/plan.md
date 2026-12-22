@@ -30,23 +30,23 @@ are recorded facts in the branch scope, protected like the reviews. Test first a
 ## Task List
 
 ### Phase 1: The tier
-- [ ] Task 6: resolver, configuration, friction carries the tier, `evidence.risk`
-- [ ] Task 7: push gate by tier, practices recorded, state protection
-- [ ] Task 8: the tier in the frozen contract, `risk_lowered`, configuration loosening
+- [x] Task 6: resolver, configuration, friction carries the tier, `evidence.risk`
+- [x] Task 7: push gate by tier, practices recorded, state protection
+- [x] Task 8: the tier in the frozen contract, `risk_lowered`, configuration loosening
 
 ### Checkpoint: Tier
-- [ ] `node --test plugins/kaizen/tests/risk.test.mjs` and the full suite green
+- [x] `node --test plugins/kaizen/tests/risk.test.mjs` and the full suite green
 
 ### Phase 2: Executable criteria
-- [ ] Task 9: `verify:` in the contract reader, `kaizen criteria`, `criteria.json`, `evidence.criteria`
-- [ ] Task 10: `status` (tier, hints, practices) and the post-edit reminders
+- [x] Task 9: `verify:` in the contract reader, `kaizen criteria`, `criteria.json`, `evidence.criteria`
+- [x] Task 10: `status` (tier, hints, practices) and the post-edit reminders
 
 ### Checkpoint: Criteria
-- [ ] `node --test plugins/kaizen/tests/criteria.test.mjs` and the full suite green
+- [x] `node --test plugins/kaizen/tests/criteria.test.mjs` and the full suite green
 
 ### Phase 3: Measure and release
-- [ ] Task 11: `metrics.by_risk`
-- [ ] Task 12: documentation, 1.6.0, CLAUDE.md
+- [x] Task 11: `metrics.by_risk`
+- [x] Task 12: documentation, 1.6.0, CLAUDE.md
 
 ### Checkpoint: Complete
 - [ ] Every success criterion of SPEC-risk-and-criteria.md passes (`node $K criteria --run` after the push)

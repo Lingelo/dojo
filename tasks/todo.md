@@ -118,13 +118,13 @@ configuration (`default`, `exploration_factor`, `hints`) and the tier on every f
 reports the tier (null and not ready when invalid).
 
 **Acceptance criteria:**
-- [ ] `Risk:` read from the header or the frontmatter of the spec in effect; `risk.default` otherwise; an invalid value is critical for the gates and null in evidence
+- [x] `Risk:` read from the header or the frontmatter of the spec in effect; `risk.default` otherwise; an invalid value is critical for the gates and null in evidence
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Each friction event carries the tier in effect
+- [x] Each friction event carries the tier in effect
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/evidence.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/evidence.test.mjs`
 
 **Dependencies:** None
 
@@ -141,15 +141,15 @@ for confirmation at critical; `review-gate.mjs` turns it into Claude Code's prom
 records the doubt and security practices; `criteria.json` and `practices.json` are branch state, protected.
 
 **Acceptance criteria:**
-- [ ] Exploration: an unreviewed push within the ceiling goes out; beyond it, stopped
+- [x] Exploration: an unreviewed push within the ceiling goes out; beyond it, stopped
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Critical: a reviewed push still asks the person (refused in bypass mode); a line after the review stops it
+- [x] Critical: a reviewed push still asks the person (refused in bypass mode); a line after the review stops it
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Doubt and security recorded per branch; Claude's writes to `criteria.json` and `practices.json` refused
+- [x] Doubt and security recorded per branch; Claude's writes to `criteria.json` and `practices.json` refused
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/review.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/review.test.mjs`
 
 **Dependencies:** Task 6
 
@@ -164,15 +164,15 @@ records the doubt and security practices; `criteria.json` and `practices.json` a
 `risk_lowered` in `weakening.mjs`; `configLoosening` flags the `risk` keys.
 
 **Acceptance criteria:**
-- [ ] A tier changed while frozen is stopped once; stating the default tier is free
+- [x] A tier changed while frozen is stopped once; stating the default tier is free
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Lowering, removing (default lower) or adding a lower tier is a `risk_lowered` finding
+- [x] Lowering, removing (default lower) or adding a lower tier is a `risk_lowered` finding
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Lowering `risk.default`, raising `risk.exploration_factor`, removing a hint are loosenings
+- [x] Lowering `risk.default`, raising `risk.exploration_factor`, removing a hint are loosenings
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/contract.test.mjs plugins/kaizen/tests/weakening.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/contract.test.mjs plugins/kaizen/tests/weakening.test.mjs`
 
 **Dependencies:** Task 6
 
@@ -187,15 +187,15 @@ records the doubt and security practices; `criteria.json` and `practices.json` a
 ids and statuses and runs them; `kaizen criteria [--json] [--run]`; `evidence` fills `criteria`.
 
 **Acceptance criteria:**
-- [ ] `verify:` read under success and acceptance criteria; removed or changed while frozen is stopped, added is free
+- [x] `verify:` read under success and acceptance criteria; removed or changed while frozen is stopped, added is free
   verify: `node --test plugins/kaizen/tests/criteria.test.mjs`
-- [ ] `criteria --run` runs bounded, records with the tree, exit 1 on a failure, 2 on a usage error
+- [x] `criteria --run` runs bounded, records with the tree, exit 1 on a failure, 2 on a usage error
   verify: `node --test plugins/kaizen/tests/criteria.test.mjs`
-- [ ] `evidence.criteria` from the recorded run, `not_run` after a change; critical ready needs every criterion in pass
+- [x] `evidence.criteria` from the recorded run, `not_run` after a change; critical ready needs every criterion in pass
   verify: `node --test plugins/kaizen/tests/criteria.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/criteria.test.mjs plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/contract.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/criteria.test.mjs plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/contract.test.mjs`
 
 **Dependencies:** Task 6
 
@@ -212,13 +212,13 @@ critical); the post-edit hook lists the criteria without `verify` when the spec 
 warns once per session and file when a hinted file is edited below critical.
 
 **Acceptance criteria:**
-- [ ] `status --json` has `risk` (tier, declared, spec, invalid, hints, practices); at critical `/kaizen:doubt` and `/kaizen:security` come first until recorded
+- [x] `status --json` has `risk` (tier, declared, spec, invalid, hints, practices); at critical `/kaizen:doubt` and `/kaizen:security` come first until recorded
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
-- [ ] Writing the spec or the plan adds the reminder even when no learning matches
+- [x] Writing the spec or the plan adds the reminder even when no learning matches
   verify: `node --test plugins/kaizen/tests/criteria.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/criteria.test.mjs plugins/kaizen/tests/learnings.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/criteria.test.mjs plugins/kaizen/tests/learnings.test.mjs`
 
 **Dependencies:** Tasks 7, 9
 
@@ -233,11 +233,11 @@ warns once per session and file when a hinted file is edited below critical.
 `unknown` when undeclared; the tier of each change read in one `git cat-file --batch`.
 
 **Acceptance criteria:**
-- [ ] `by_risk` splits the numbers per tier; existing keys unchanged
+- [x] `by_risk` splits the numbers per tier; existing keys unchanged
   verify: `node --test plugins/kaizen/tests/risk.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/cli.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/risk.test.mjs plugins/kaizen/tests/cli.test.mjs`
 
 **Dependencies:** Task 6
 
@@ -253,13 +253,13 @@ troubleshooting, headless guide, READMEs, positioning ("Risk tiers"), CHANGELOG,
 site if a number changes.
 
 **Acceptance criteria:**
-- [ ] Every new key, command, state file and behaviour documented; the article cited as the source of the tiers
+- [x] Every new key, command, state file and behaviour documented; the article cited as the source of the tiers
   verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
-- [ ] Version 1.6.0 in the manifest, the marketplace and the CHANGELOG
+- [x] Version 1.6.0 in the manifest, the marketplace and the CHANGELOG
   verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 6–11
 

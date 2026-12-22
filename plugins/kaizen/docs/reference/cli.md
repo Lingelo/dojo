@@ -35,7 +35,13 @@ command to run next (`/kaizen:spec <what to build>`, `/kaizen:plan`, `/kaizen:bu
 `/kaizen:ship`, `/kaizen:watch`, `make the checks green`, `/kaizen:setup`) and `next[].why` the reason in a
 sentence; `state: { shared, branch, worktree }` the [state folders](state-and-files.md#where-the-state-lives)
 in use. Other keys: `repo`, `branch`, `default_branch`, `ahead_of_base`, `uncommitted_files`,
-`initialized`, `agent_skills`, `learnings`, `gate`, `review`. Keys may be added within `kaizen.status/1`;
+`initialized`, `agent_skills`, `learnings`, `gate`, `review`, and (1.6.0) `risk`: `{ tier, declared,
+invalid, spec, unreviewed_ceiling, hints, practices }` — the [risk tier](../concepts/gates.md#risk-tiers)
+in effect, the `Risk:` value as written when it is no tier, the spec it comes from, the lines a push may
+carry without a new review (400 at `exploration` by default, 0 at `critical`), the changed files
+`risk.hints` point at while the tier is below critical, and when the doubt and security practices were
+seen run on the branch (`null`: not yet). At `critical`, once a plan exists, `next` starts with
+`/kaizen:doubt` and `/kaizen:security` until each has run. Keys may be added within `kaizen.status/1`;
 none is removed or renamed without a new schema.
 
 ### `doctor [--in-skill] [--json] [--strict]`
@@ -107,6 +113,23 @@ committed yet; `--staged`: the index only; `--base <ref>`: the branch's commits 
 (for CI: `--base origin/main`). Honours `weakening.tests`, `weakening.ci` and `weakening.ignore`. Prints
 `file:line — kind: detail` (`(before)`: a line of the old version). Exit 1 on any finding.
 
+### `criteria [--json] [--run]`
+
+The [executable criteria](../concepts/gates.md#executable-criteria): the success criteria of the spec in
+effect (`source: "spec"`) and the acceptance criteria of `tasks/todo.md` (`source: "tasks"`, `task: <n>`),
+each with `id` (`c…` for the spec's, `t…` for the tasks', 8 hex digits of the text's SHA-1), `text`,
+`verify` (`null` when the criterion has none) and `status`: `no_verify`, `not_run` (no recorded run, the
+`verify` changed since, or the run's content is not HEAD's), `pass`, `fail`. `--run` runs every `verify`
+from the repository root, one after the other, each within `gate.timeout_seconds` (its process tree killed
+beyond: `exit: "timeout"`), prints the last lines of each failure, and records the results with the tree
+they ran on (`criteria.json`, the branch's state) — what `evidence` reads. A run on uncommitted work counts
+for `evidence` once that work is committed as it was.
+
+`--json`: `{ "schema": "kaizen.criteria/1", spec, tasks, risk, criteria: [...], run: { at, head } | null }`
+(with `--run`, each criterion also has `exit` and `seconds`, and `output` when it failed). Exit **1** when
+a `verify` failed with `--run`, **0** otherwise, **2** on an unknown option. The commands are the
+repository's own: run them on code you would test.
+
 ### `contract status` · `contract open` · `contract close`
 
 `status`: the [frozen contract](../concepts/gates.md#the-frozen-contract) — the files that carry one
@@ -142,7 +165,8 @@ those with `retire_when` (what `/kaizen:learn prune` checks). `stats`: counts by
 
 ### `metrics [--since 90d] [--no-github]`
 
-JSON with `window`, `changes`, `throughput`, `instability`, `batch_size`, `kaizen_loop`, `friction`,
+JSON with `window`, `changes`, `throughput`, `instability`, `by_risk` (1.6.0: the same numbers per
+[risk tier](../concepts/metrics.md#per-risk-tier-by_risk)), `batch_size`, `kaizen_loop`, `friction`,
 `work_items`. Every computation: [Metrics](../concepts/metrics.md).
 
 ### `cost [<item> | current] [--since 90d] [--json]`
@@ -170,9 +194,12 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 {
   "schema": "kaizen.evidence/1",
   "repo": "/work/shop", "branch": "feat/SHOP-9-totals", "head": "<sha>", "base": "origin/main",
-  "risk": null,
-  "spec": { "path": "SPEC.md", "criteria_total": 2, "criteria_with_verify": 0 },
-  "criteria": [],
+  "risk": "critical",
+  "spec": { "path": "SPEC.md", "criteria_total": 2, "criteria_with_verify": 2 },
+  "criteria": [
+    { "id": "c23ae0b56", "text": "Totals are exact to the cent", "verify": "npm test -- totals", "status": "pass" },
+    { "id": "c9b065ec0", "text": "A refund restores the stock", "verify": "npm test -- refund", "status": "pass" }
+  ],
   "review": { "recorded": true, "head_reviewed": true, "sha": "<sha>", "at": "<ISO>", "model": "opus", "findings": null },
   "quality_gate": { "last": "green", "blocks": 1 },
   "weakening": { "findings": 0 },
@@ -186,8 +213,9 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | Field | Source |
 |---|---|
 | `base` | `--base`, else `origin/<default branch>` when it exists, else the default branch |
-| `risk` | `null` until risk levels exist |
-| `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: `0` and `criteria`: `[]` until criteria can carry a command |
+| `risk` | the [risk tier](../concepts/gates.md#risk-tiers) in effect (1.6.0): the spec in effect's `Risk:` line, else `risk.default` (`routine`) — also without a spec; `null` when the line holds no tier (`Risk: high`: the gates apply `critical`, and `ready` is false). `null` from Kaizen 1.5.0, which had no tiers |
+| `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: those with a `verify:` line |
+| `criteria` | the spec's success criteria (not the tasks'), in order: `id` (`c` + 8 hex digits of the text's SHA-1), `text`, `verify` (`null` without), `status` from the last [`criteria --run`](#criteria---json---run) — `pass` / `fail` when it ran on HEAD's content (any line changed since, as for the review: `not_run`), `not_run`, `no_verify`. `evidence` never runs a command |
 | `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings`: `null` (not counted yet) |
 | `quality_gate` | `red` while the gate is on with blocks; else its last result on the branch (`quality.json`) **if it ran on HEAD's content** (the tree it checked, committed or not, is HEAD's): `green`, `red` (blocked or released); `unknown` when it never ran, the budget skipped a check, or commits came after it; `blocks` of that episode |
 | `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
@@ -196,7 +224,9 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates`: `null` until harvesting is measured |
 
 `ready` is true only when a review is recorded for the branch, covers HEAD, its verdict is not blocked (a
-Critical finding), and — when `risk` is `critical` — every criterion has a `verify` that passed.
+Critical finding), the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at
+least one success criterion and every one has a `verify` in `pass`. At `exploration`, the push may go
+out unreviewed, but `ready` still needs the review.
 `missing` holds one sentence per failed condition, with what to do. Within `kaizen.evidence/1`, keys are
 only added; a removal, a rename or a change of meaning gets a new schema.
 

@@ -36,7 +36,8 @@ Everything Kaizen reads and writes, where it lives, who writes it, and whether i
 
 **Read, never written, by Kaizen** — agent-skills' files: `SPEC.md` (or `docs/SPEC.md`), the delta specs
 `SPEC-<change>.md`, the Markdown under `spec/`, `tasks/plan.md`, `tasks/todo.md`, `CONSTRAINTS.md`
-(`scripts/agentskills.mjs`, tolerant of any shape). `status` reads the
+(`scripts/agentskills.mjs`, tolerant of any shape) — and, since 1.6.0, a spec's `Risk:` line and the
+`verify:` lines under criteria, written by you or Claude in agent-skills' own format. `status` reads the
 tasks left, `post-edit.mjs` brings learnings back when they are written, `metrics` counts the learnings
 they cite, `doctor` checks `CONSTRAINTS.md`'s floor guard.
 
@@ -95,18 +96,21 @@ old one).
 | `gate-offers.json` | checkout | `contract-gate.mjs`, `weakening-gate.mjs` | the changes you were asked about: session, gate, hash of the result | 30 min, used by the retry of that change |
 | `session-edits.json` | checkout | `post-edit.mjs`, `weakening-gate.mjs --stop` | per session: the files edited, and the findings already reported at the end of a turn | the last 20 sessions |
 | `session-model.json` | checkout | `model-hooks.mjs --record` (SessionStart, PostModelSwitch) | per session: model, source (`start:…`, `switch:…`), at — read by the `/kaizen:build` warning | the last 20 sessions |
-| `learnings-seen.json` | checkout | `post-edit.mjs` | learnings already brought back: per planning file content, per session | kept |
-| `friction.jsonl` | shared | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`, `unreadable`), reason, branch (every event since 1.5.0), checks, file, contract, kinds, source | kept |
+| `learnings-seen.json` | checkout | `post-edit.mjs` | learnings and criteria reminders already brought back: per planning file content, per session; the [risk hint](../concepts/gates.md#risk-tiers) per session and file | kept |
+| `criteria.json` | branch | `kaizen criteria --run` | the last run of the [`verify:` commands](../concepts/gates.md#executable-criteria): head, tree (the content they ran on), at, results (`verify`, `status` `pass`/`fail`, exit, seconds) — read by `criteria` and `kaizen evidence` | replaced by the next run |
+| `practices.json` | branch | PostToolUse `review-hooks.mjs --evidence` | the practices a `critical` plan asks for, when they ran on the branch: `doubt`, `security` → at, head, source, session — read by `status` | replaced per practice |
+| `friction.jsonl` | shared | every gate that stops the work, and what lifts it | at, gate (`push`, `quality`, `secrets`, `state`, `contract`, `weakening`), kind (`refused`, `asked`, `skip_confirm`, `confirm_asked`, `stop_blocked`, `blocked`, `released`, `escalated`, `no_verify`, `review_recorded`, `unreadable`, `critical_confirm`, `exploration_unreviewed`), reason, branch (every event since 1.5.0), risk (the tier in effect, since 1.6.0), checks, file, contract, kinds, source | kept |
 | `ledger.jsonl` | shared | Stop hook `ledger-hook.mjs` | at, session, item, kind, title, branch, source, usage per model, subagents | kept |
 | `ledger-cursor.json` | checkout | Stop hook `ledger-hook.mjs` | byte offset and last message ids per transcript already charged | kept |
 | `pr/<owner>-<repo>-<n>.json` | shared | `pr snapshot`, `pr mark` | threads, comments, checks handled, started_at, budget, last head | delete to start over |
 
 Writes to `reviews.json`, `review-pending.json`, `push-offers.json`, `hooks-seen.json`, `phase.json`,
-`gate-offers.json`, `session-edits.json`, `quality.json`, `ledger-cursor.json`, `friction.jsonl` and
-`ledger.jsonl` — and the removal or overwrite of a whole state folder (`rm -rf .git/kaizen`, `cp -r … 
+`gate-offers.json`, `session-edits.json`, `quality.json`, `criteria.json`, `practices.json`,
+`ledger-cursor.json`, `friction.jsonl` and `ledger.jsonl` — and the removal or overwrite of a whole state folder (`rm -rf .git/kaizen`, `cp -r … 
 .git/kaizen/state/`) — in these folders (`.git/kaizen/state/`, a `state.dir`, `$KAIZEN_STATE_DIR`), and
 direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the hooks write them. Reading
-them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
+them is free, and so is deleting `pr/<n>.json`; `criteria.json` is written by `node $K criteria --run`,
+which runs the commands, never by hand. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
 interpreters' writes) and tests each path it writes on its own, so a commit message or a grep naming the
 files is never refused. The command as written is read first. Then a variable the command sets to a value

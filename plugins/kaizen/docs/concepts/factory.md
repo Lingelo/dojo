@@ -46,9 +46,14 @@ read, let alone edit ([The agent does not grade its own work](gates.md#the-agent
    `/kaizen:plan`, `/kaizen:build`, `/kaizen:review`) and Kaizen's gates. Its prompt carries a **defect
    report** written the way a user would experience the defects — never the scenarios themselves.
    The generator reviews and **pushes its own branch**, in Claude Code, so the review gate sees the push.
-5. **Evidence.** The orchestrator runs `node $K evidence --json` in the worktree: a PR is opened only
-   when it exits 0 — a review recorded, covering HEAD exactly, with no Critical finding. Otherwise the
-   generator gets another fix-and-review phase; `missing` says why.
+   The spec's [risk tier](gates.md#risk-tiers) sets how much is asked: at `critical` the push waits for
+   a person, even reviewed — the factory routes it to one or stops at the reviewed branch.
+5. **Evidence.** The orchestrator runs `node $K criteria --run` (the spec's `verify:` commands, on HEAD),
+   then `node $K evidence --json` in the worktree: a PR is opened only when it exits 0 — a review
+   recorded, covering HEAD exactly, with no Critical finding, and at `critical` every success criterion
+   proven by its command. Otherwise the generator gets another fix-and-review phase; `missing` says why.
+   The criteria are the generator's own checks, written in the spec it wrote: evidence of method, never a
+   substitute for the scenarios it cannot read.
 6. **CI.** The pull request is opened, the evidence in its body; green CI is required, and
    `/kaizen:watch` drives it to "looks ready".
 7. **Preview.** The PR's build is served locally against production data.
@@ -161,5 +166,8 @@ are for.
   (martinfowler.com), April 2, 2026 — guides (feedforward controls, before the agent acts) and sensors
   (feedback controls, after it acts). In those terms, agent-skills' skills are guides; Kaizen's gates and
 the factory's evaluator are sensors.
+- Anthropic, *The path to an AI-native SDLC*, December 2026 — how much a person reads follows the risk:
+  the result for exploration, the test results and remarks for routine work, every step from the spec to
+  production for critical work. Kaizen's [risk tiers](gates.md#risk-tiers) apply it to the gates.
 - DORA, [State of AI-assisted Software Development 2025](https://dora.dev/research/2025/dora-report/) —
   AI as "an amplifier, magnifying an organization's existing strengths and weaknesses".

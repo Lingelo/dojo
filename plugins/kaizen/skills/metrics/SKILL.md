@@ -34,6 +34,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. `K="${CLAUDE_PLUGIN_ROOT
    | Change failure rate | changes followed within 7 days by a fix on the same files |
    | Time to restore | not measured: Kaizen records no incident |
    | Batch size | median lines and share above `pr.max_lines` — DORA's first lever |
+   | Per risk tier (`by_risk`) | the same numbers for `exploration`, `routine`, `critical`, `unknown`: the dial pays when exploration ships faster without failing more and critical fails less; mostly `unknown` = specs declare no tier |
    | Learnings | cited by a plan (read) or a commit (applied); never cited → `/kaizen:learn prune` |
    | Friction | stops by gate, time stopped on push, share of pushes without a review |
    | Work items | cost per feature or fix, median per kind, share `unattributed` |
