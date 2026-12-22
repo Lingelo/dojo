@@ -51,6 +51,55 @@ No skill has to remember to search. `post-edit.mjs` (PostToolUse on file edits):
 
 By hand: `node $K learnings search <words…>`.
 
+## Candidates from the friction (`learn suggest`)
+
+The lessons worth keeping are often where the work hurt. Since 1.7.0 Kaizen reads its own logs and
+proposes **candidates** — never a learning written: only `/kaizen:learn` writes one, after the durability
+test.
+
+| Source | A candidate when | Supposed type |
+|---|---|---|
+| `quality` | the quality gate blocked twice or more on the **same failure** (the first failing line of the output, normalised: numbers, paths, times out — the `signature` logged with each block), or escalated to a stronger model | `test_failure`, `build_error`, `developer_experience` |
+| `contract` | Claude tried to change a frozen contract file while building (`contract.asked`), per branch and file | `workflow_issue` |
+| `weakening` | the no-weakening gate stopped a commit or a turn, per branch and kind of finding | `test_failure`, `workflow_issue` |
+| `review` | a review had Critical or Required findings and the **next review of the branch had fewer**: the fix is proven by the second review | from the findings' words |
+| `inbox` | a defect report a factory dropped in the inbox (below) | its `problem_type`, else from its words |
+
+Each candidate carries a symptom, a supposed cause (always `supposed: …`), the evidence (the events, the
+branch's commits since the first one), the files and whether the trouble was resolved (`true`: the checks
+turned green after the blocks; `false`: the gate gave up at `gate.max_blocks` — the durability test fails
+it, nothing proves the fix). `node $K learn suggest` lists them;
+[`learn suggest --json`](../reference/cli.md#learn-suggest---json---since-90d) is the contract.
+`status` proposes `/kaizen:learn` after the cycle's command while there are some, and `kaizen evidence` counts the
+branch's (`learnings.candidates`).
+
+`/kaizen:learn harvest` starts from that list. With a person, they choose which to capture. In a
+**headless run with the gates pre-approved**, the skill applies the durability test to each, writes only
+the survivors, and says why the others were dropped. Either way each candidate is closed with
+`node $K learn decide <id> --outcome written --learning <path>` or `--outcome dropped --reason "…"`
+(`learn-candidates.json`): it is not proposed again.
+
+### The inbox: what a factory saw
+
+A factory that runs hidden acceptance scenarios knows things the agent must not: **which scenario** failed.
+What it may say is **what a user saw** — the symptom. It drops one Markdown file per defect in the inbox,
+`<shared state>/inbox/*.md` (`node $K status --json` → `state.inbox`), written as a user would report it:
+
+```markdown
+---
+title: Refunding an order leaves the stock unchanged
+problem_type: logic_error
+files: [src/refunds/**]
+branch: feat/SHOP-12-refunds
+---
+After refunding order 1042, the product page still shows 0 in stock. Expected 1.
+```
+
+Every field is optional but the text. A report that reads like a test scenario (`Scenario:`, or two of
+`Given` / `When` / `Then`) is **skipped**, not read — the scenarios stay hidden from the generator — and
+`learn suggest` says so. Claude cannot write the inbox (a protected state folder): only the factory, from
+outside the session. Kaizen never deletes a report; the factory does, once it is decided.
+
 ## Read, applied, never cited
 
 `/kaizen:metrics` (`kaizen_loop`) counts a learning as **read** when a plan touched in the window cites it

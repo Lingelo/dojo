@@ -1,0 +1,30 @@
+{
+  "id": "dojo-pr-overlap-quoted-paths",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "a1c7e9cbb09f6fe0bbd8029d2d897c62fa61d5b6",
+    "base": null,
+    "subject": "fix(kaizen): pr overlap reads raw paths and needs a PR commit to call it absorbed"
+  },
+  "description": "parseNameStatus reads `git diff --name-status` without -z: git quotes non-ASCII and special paths, so those files never match; and `absorbed` is true when git cherry prints nothing (no PR commit to compare), calling a PR absorbed by the base on no evidence.",
+  "expect": {
+    "files": [
+      "plugins/kaizen/scripts/pr.mjs"
+    ],
+    "terms": [
+      [
+        "-z",
+        "quot",
+        "non-ascii",
+        "unicode",
+        "escape",
+        "empty",
+        "absorbed",
+        "vacuous",
+        "cherry"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

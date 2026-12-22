@@ -41,7 +41,8 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | You want to push without a review (hotfix, throwaway branch) | choose "Push without a review" when Claude asks, then confirm in Claude Code's prompt |
 | You do not want this rule | `"review": { "require_before_push": false }` |
 | A command that does not push is stopped (it says "push") | only a real `git … push` counts — a commit message, an `echo`, a `grep` or anything in single quotes does not; a `"$(git push)"` or a backticked push inside double quotes does run. If a command with no push is stopped, report it with the command |
-| A push went out without the gate | it was not a `git push` the reader can see: a script (`./release.sh`, `npm run …`), a shell alias or function, a git alias (`git p`), a command built at run time (`$CMD`, `echo "git push" \| sh`), PowerShell or `cmd` (`pwsh -c`). Push with `git push` itself, and protect the branch on the forge for a hard stop ([gates](concepts/gates.md#the-review-before-push)) |
+| A push went out without the gate | it was not a `git push` the reader can see: a script (`./release.sh`, `npm run …`), a shell alias or function, a git alias (`git p`), a command built at run time (`$CMD`, `echo "git push" \| sh`), PowerShell or `cmd` (`pwsh -c`). Push with `git push` itself, and protect the branch on the forge for a hard stop ([forge guide](guides/forge.md)) — the reader is frozen, it will not learn that construct ([freeze policy](concepts/gates.md#freeze-policy)) |
+| A review written in French ("Critical: Aucun." or a Critical section saying "Aucun") was recorded as `blocked` (Kaizen ≤ 1.6) | 1.7.0 reads `Aucun`, `Rien`, `Néant`, `Sans objet`, `Pas de problème` as an empty section; with an older Kaizen, write `None` |
 
 ## `git commit` is refused: "possible secret(s)"
 
@@ -161,6 +162,27 @@ version. `/plugin marketplace update dojo`, then check `/plugin` shows `kaizen@d
 4. Does `CLAUDE.md` (or `AGENTS.md`) mention `docs/learnings/`? `/kaizen:setup` proposes the line.
 5. `/kaizen:learn prune`, starting with `learnings_never_cited_sample`.
 
+## `learn suggest` proposes nothing, or too much
+
+| Situation | Why, and what to do |
+|---|---|
+| No candidate while the gates stopped the work | the window: `--since 180d`; a quality block counts from the **second** on the same failure; contract and weakening count their `asked` stops only; a review candidate needs a later review of the branch with fewer Critical/Required findings |
+| A quality candidate says `confidence: low` | its blocks were logged before 1.7.0, without a failure signature: grouped by checks only, maybe several causes — check the evidence |
+| A candidate comes back after `/kaizen:learn` | it was not decided: `node $K learn decide <id> --outcome written --learning <path>` (or `dropped --reason "…"`) |
+| An inbox report is `skipped` ("reads like a test scenario") | it holds `Scenario:` or `Given`/`When`/`Then`: rewrite it as what a user saw, so the hidden scenarios stay hidden |
+| Writing the inbox from Claude's session is refused | intended: the inbox is the factory's, written from outside the session ([headless guide](guides/headless.md#what-the-factory-tells-the-next-cycle)) |
+| The same failure twice yields two candidates | the first failing line differs beyond numbers, paths and times (two different messages): two candidates, by design |
+
+## The reviewer evaluation
+
+| Situation | What to do |
+|---|---|
+| `evals reviewer run` fails at once: `claude` not found | it runs the real `claude` CLI (`KAIZEN_CLAUDE` to point at another); it needs Claude Code logged in |
+| A bug case is `missed` while the review mentions the bug | the score needs a Critical/Required finding naming an expected file **and** a term of every `expect.terms` group: read the run's `items`, widen the terms if they were too narrow (`--judge <model>`: a second model's answer, which prevails; the terms' score stays in `found_by_terms`) |
+| High noise on clean cases | read the findings first: a clean case can hold a real problem nobody fixed (then it is no clean case — drop it), or the reviewer is noisy for that model or effort. Compare runs before changing the persona |
+| `build-from-repo` wrote nothing | no `fix:`/`revert` commit in the window (`--since 730d`), the fixes only touch tests and docs, or they exceed `--max-lines`: the `skipped` list says which |
+| Results differ from one run to the next | the reviewer is a model: `--repeat 3` and compare the rates, not one run |
+
 ## `kaizen evidence` exits 3
 
 The branch does not look ready to a factory: `missing` (or the text output) says why, one reason per line.
@@ -175,6 +197,7 @@ The branch does not look ready to a factory: `missing` (or the text output) says
 | `risk critical: N of T success criteria not proven (x without verify, y not run on HEAD, z failed)` | add a `verify:` line under each success criterion of the spec (a contract change while building: `/kaizen:spec`), then `node $K criteria --run` after the last commit — a commit after the run makes the results `not_run` again |
 | `risk critical: <spec> has no success criteria` | a critical change is proven by its criteria: write them in the spec's `## Success Criteria` |
 | `<spec>: Risk "<value>" is not a tier` | write `exploration`, `routine` or `critical`; until then the gates apply `critical` |
+| exit 3 in CI while the branch was reviewed | a hosted CI clone has no recorded review — the review lives in the state of the machine that ran Claude's session. Run `evidence` where the session ran (the factory) and post it as a commit status, or on a runner sharing `KAIZEN_STATE_DIR`, on the PR's head, on a branch of the same name ([forge guide](guides/forge.md#the-evidence-in-ci)) |
 
 A criterion stays `not_run` after `criteria --run`: the run recorded the content of the working tree,
 uncommitted changes included, and that content is not HEAD's — the run came before the last commit, or

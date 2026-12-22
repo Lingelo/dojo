@@ -25,6 +25,7 @@ Three modes: **capture** (default, one learning), **harvest** (every lesson of a
 
 - A problem was just solved and verified, and its cause was not obvious.
 - A piece of work is finished (`harvest`): several lessons, none should be lost.
+- `kaizen status` proposes `/kaizen:learn`: the gates or a factory's inbox left candidates (`harvest`).
 - Learnings are old, contradicted by the code, or duplicated (`prune`; `/kaizen:metrics` lists the ones
   never cited).
 
@@ -54,12 +55,21 @@ Three modes: **capture** (default, one learning), **harvest** (every lesson of a
 
 ## Process — harvest
 
-1. List candidates from the branch: fix and revert commits, review findings fixed, what the
-   conversation shows was tried and failed. One line each: symptom → cause, with its evidence.
-2. Durability test on each; search for existing ones (update candidates).
-3. Show the list (new / update / dropped and why), ask which to write (`multiSelect`); `mode:auto`: all
-   survivors.
+1. List candidates: `node "$K" learn suggest --json` first — what the gates saw (the quality gate
+   blocked twice on one failure or escalated, frozen-contract and no-weakening stops, review findings a
+   later review cleared) and the defect reports a factory left in the inbox, each with its symptom,
+   supposed cause, evidence (events, commits), files and a proposed `problem_type`; then the branch's fix
+   and revert commits and what the conversation shows was tried and failed. One line each: symptom →
+   cause, with its evidence. A suggested cause is a hypothesis: confirm it in the commits and the code.
+2. Durability test on each (`resolved: false` — still red when the gate let go — fails it: not solved);
+   search for existing ones (update candidates).
+3. Show the list (new / update / dropped and why), ask which to write (`multiSelect`); `mode:auto` (a
+   headless run, gates pre-approved): all survivors, no question.
 4. Run **capture** once per chosen learning — never one merged document.
+5. Record every suggested candidate's outcome, so it is not proposed again:
+   `node "$K" learn decide <id> --outcome written --learning <path>`, or
+   `node "$K" learn decide <id…> --outcome dropped --reason "<why it is not durable>"`. The report lists
+   each dropped candidate with that reason.
 
 ## Process — prune
 
@@ -81,6 +91,7 @@ Three modes: **capture** (default, one learning), **harvest** (every lesson of a
 | "Everything we did today is worth keeping." | A learning nobody needs is noise that hides the one that matters. Apply the durability test. |
 | "I'll write one big summary of the session." | A batch mixes vocabularies and is never found. One learning per problem. |
 | "The commit message says it all." | Then no learning — say so. If it does not (the dead ends, the why), the learning does. |
+| "`learn suggest` listed it, so it is a lesson." | A candidate is a gate stop, not a lesson. A flaky test blocked twice is noise: drop it, with the reason. |
 | "This old learning is probably still right." | Check the paths and symbols it cites. A wrong learning misleads the next plan. |
 
 ## Red Flags
@@ -95,3 +106,4 @@ Three modes: **capture** (default, one learning), **harvest** (every lesson of a
 - [ ] `node "$K" learnings validate` is green for every file written.
 - [ ] Each claim about the code was checked against the current tree.
 - [ ] The report names what was written, updated, dropped — and why.
+- [ ] `harvest`: every candidate `learn suggest` listed has its `learn decide` outcome.

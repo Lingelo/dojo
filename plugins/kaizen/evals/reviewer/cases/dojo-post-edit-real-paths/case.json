@@ -1,0 +1,30 @@
+{
+  "id": "dojo-post-edit-real-paths",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "d5cace62789acff3584096fae8bf91c37192ba0f",
+    "base": null,
+    "subject": "fix(kaizen): post-edit relates the edited file to the repo through real paths; CRLF-safe skill contract"
+  },
+  "description": "The edited file is related to the repository with a plain path.relative: when the tool passes a symbolic link (macOS /var → /private/var) or a Windows short name, or a file on another drive, the relative path is wrong (\"../…\" or absolute) and the gate is never turned on, or the file is taken for another one.",
+  "expect": {
+    "files": [
+      "plugins/kaizen/scripts/post-edit.mjs",
+      "plugins/kaizen/scripts/lib.mjs"
+    ],
+    "terms": [
+      [
+        "symlink",
+        "symbolic",
+        "realpath",
+        "real path",
+        "short name",
+        "/private",
+        "drive",
+        "absolute"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

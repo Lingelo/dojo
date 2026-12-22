@@ -1,0 +1,54 @@
+diff --git a/plugins/kaizen/scripts/pr.mjs b/plugins/kaizen/scripts/pr.mjs
+index 7100441..bd6b45e 100644
+--- a/plugins/kaizen/scripts/pr.mjs
++++ b/plugins/kaizen/scripts/pr.mjs
+@@ -398,20 +398,15 @@ export function updateBranch(stateRoot, opts) {
+ // Overlap with the base — does the PR still belong? (watch-pr, "Still relevant?")
+ // ---------------------------------------------------------------------------
+ 
+ export function parseNameStatus(text) {
+-  const tokens = String(text || '').split('\0');
+-  const changes = [];
+-  for (let i = 0; i < tokens.length && tokens[i]; ) {
+-    const status = tokens[i][0];
+-    if (status === 'R' || status === 'C') {
+-      changes.push({ status, path: tokens[i + 2], from: tokens[i + 1] });
+-      i += 3;
+-    } else {
+-      changes.push({ status, path: tokens[i + 1], from: null });
+-      i += 2;
+-    }
+-  }
+-  return changes;
++  return String(text || '')
++    .split('\n')
++    .filter(Boolean)
++    .map((line) => {
++      const [code, a, b] = line.split('\t');
++      const status = code[0];
++      return status === 'R' || status === 'C' ? { status, path: b, from: a } : { status, path: a, from: null };
++    });
+ }
+ 
+ const parents = (path) => {
+@@ -452,8 +447,8 @@ export function overlap({ base, cwd = process.cwd() } = {}) {
+     throw new Error(`unknown base "${base}" (git fetch it first)`);
+   }
+   const mergeBase = git(['merge-base', 'HEAD', base], cwd);
+-  const prChanges = parseNameStatus(git(['diff', '--name-status', '-M', '-z', mergeBase, 'HEAD'], cwd));
+-  const baseChanges = parseNameStatus(git(['diff', '--name-status', '-M', '-z', mergeBase, base], cwd));
++  const prChanges = parseNameStatus(git(['diff', '--name-status', '-M', mergeBase, 'HEAD'], cwd));
++  const baseChanges = parseNameStatus(git(['diff', '--name-status', '-M', mergeBase, base], cwd));
+   const dirExistsInBase = (d) => {
+     try {
+       return Boolean(git(['ls-tree', '--name-only', base, '--', d], cwd));
+@@ -462,8 +457,8 @@ export function overlap({ base, cwd = process.cwd() } = {}) {
+     }
+   };
+   const { touched, removed_dirs } = overlapOf(prChanges, baseChanges, { dirExistsInBase });
+   const cherry = git(['cherry', base, 'HEAD'], cwd).split('\n').filter(Boolean);
+-  const absorbed = cherry.length > 0 && cherry.every((l) => l.startsWith('-'));
++  const absorbed = cherry.every((l) => l.startsWith('-'));
+   const behind = Number(git(['rev-list', '--count', `HEAD..${base}`], cwd));
+   return {
+     base,

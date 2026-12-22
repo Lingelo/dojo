@@ -19,6 +19,10 @@
 //   node kaizen.mjs secrets scan [--staged | --base <ref>] [--json]   possible secrets in the changes (exit 1 if any)
 //   node kaizen.mjs weakening scan [--staged | --base <ref>] [--json]   changes that weaken verification (exit 1 if any)
 //   node kaizen.mjs contract status | open | close   the frozen contract: what is frozen; open/close it (the user's, from a terminal)
+//   node kaizen.mjs learn suggest [--json] [--since 90d]   learning candidates from the friction, the reviews and the inbox (never written)
+//   node kaizen.mjs learn decide <id…> --outcome written --learning <path> | --outcome dropped --reason "…"   what was done with them
+//   node kaizen.mjs evals reviewer list | run [--model m] [--repeat n] [--judge m] … | compare <a.json> <b.json> | build-from-repo [--since 365d] …
+//                                                 the reviewer measured on real past bugs: recall and noise (run: real model calls)
 //   node kaizen.mjs learnings search <words…> [--limit 8] [--json] | validate [files…] | list [--retire] | stats
 //   node kaizen.mjs metrics [--since 90d] [--no-github]   approximated DORA metrics, learnings reuse, friction, cost
 //   node kaizen.mjs cost [item | current] [--since 90d] [--json]   what each feature or fix cost, end to end
@@ -36,6 +40,7 @@ import { declarePlugin, doctor, formatDoctor } from './doctor.mjs';
 import { evidence, formatEvidence } from './evidence.mjs';
 import { criteriaReport, formatCriteria, runCriteria } from './criteria.mjs';
 import { isEmpty, loadLearnings, searchLearnings, termsOf, validateLearning } from './learnings.mjs';
+import { decide, formatSuggestions, suggestions } from './learn.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
 import { contractStatus, setPhase } from './contract.mjs';
@@ -236,7 +241,15 @@ function repoStatus(root) {
     else if (review?.review && review.push.allowed && ahead && !dirty) say('/kaizen:ship', `branch ${branch} reviewed (${review.push.reason}): push, open the PR, then /kaizen:watch`);
     else say('/kaizen:review', `branch ${branch}: ${review?.review ? review.push.reason : 'changes not reviewed yet'}${dirty ? ' (uncommitted included)' : ''}`);
   }
-  if (initialized && !next.length) say('/kaizen:spec <what to build>', 'the next feature: spec, plan, build, review, ship (a bug → /kaizen:test with its reproduction)');
+  // Learning candidates (1.7.0): after the cycle's command (next[0] stays the cycle's), before the next spec
+  // when the cycle is done; not while the quality gate is red. A failure to read them never breaks status.
+  let candidates = initialized ? null : 0;
+  try {
+    if (initialized) candidates = suggestions(root, { withCommits: false }).candidates.length;
+  } catch {} // null: they could not be read
+
+  if (candidates && !gateRed) say('/kaizen:learn', `${candidates} learning candidate(s) from the gates' friction, the reviews and the inbox (\`kaizen learn suggest\`): keep what passes the durability test`);
+  if (initialized && !next.some((n) => n.command !== '/kaizen:learn')) say('/kaizen:spec <what to build>', 'the next feature: spec, plan, build, review, ship (a bug → /kaizen:test with its reproduction)');
   // models.enabled: the session to open for it — advice, the user keeps the choice of model.
   // With models.build_fork, /kaizen:build also has its forked variant: one task on Sonnet, in this session.
   for (const n of next) {
@@ -259,7 +272,8 @@ function repoStatus(root) {
     learnings,
     gate: { active: Boolean(gate?.active), blocks: gate?.blocks || 0, since: gate?.since || null },
     review: review ? { verdict: review.review?.verdict || null, depth: review.review?.depth || null, push_allowed: review.push.allowed, reason: review.push.reason } : null,
-    state: { shared: dirs.shared, branch: dirs.branch, worktree: dirs.worktree },
+    state: { shared: dirs.shared, branch: dirs.branch, worktree: dirs.worktree, inbox: stateFile(root, 'inbox') },
+    learn: { candidates },
     risk: {
       tier: rk.tier,
       declared: rk.declared,
@@ -340,6 +354,90 @@ try {
         rmSync(file, { force: true });
         out({ active: false });
       } else die('usage: gate status | off   (the gate turns itself on when code is edited)');
+      break;
+    }
+    case 'learn': {
+      // The learning loop's input (1.7.0): candidates, never a learning written; and the decisions on them.
+      const root = requireRepo();
+      const since = typeof flags.since === 'string' ? flags.since : '90d';
+      if (sub === 'suggest') {
+        const unknown = Object.keys(flags).filter((f) => !['json', 'since'].includes(f));
+        if (unknown.length || positional.length > 2) die(`learn suggest: ${unknown.length ? `unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')}` : `unexpected argument "${positional[2]}"`} (usage: learn suggest [--json] [--since 90d])`);
+        const r = suggestions(root, { since });
+        out(flags.json ? r : formatSuggestions(r));
+        break;
+      }
+      if (sub === 'decide') {
+        const unknown = Object.keys(flags).filter((f) => !['outcome', 'learning', 'reason'].includes(f));
+        if (unknown.length) die(`learn decide: unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')}`);
+        try {
+          out(decide(root, positional.slice(2), { outcome: flags.outcome, learning: typeof flags.learning === 'string' ? flags.learning : null, reason: typeof flags.reason === 'string' ? flags.reason : null }));
+        } catch (e) {
+          die(e.message);
+        }
+        break;
+      }
+      die('usage: learn suggest [--json] [--since 90d] | learn decide <id…> --outcome written --learning <path> | --outcome dropped --reason "…"');
+      break;
+    }
+    case 'evals': {
+      // The reviewer evaluation (1.7.0): real model calls for `run` — never in CI.
+      const usage = 'usage: evals reviewer list [--cases <dir>] | run [--cases <dir>] [--only a,b] [--model m] [--effort e] [--repeat n] [--judge <model>] [--repo <path>] [--out <file>] [--json] | compare <before.json> <after.json> [--json] | build-from-repo [--since 365d] [--limit 20] [--clean 5] [--max-lines 300] [--strip-comments] [--out <dir>]';
+      const action = positional[2];
+      if (sub !== 'reviewer' || !action) die(usage);
+      const h = await import('../evals/reviewer/harness.mjs');
+      const ALLOWED = { list: ['cases', 'json'], run: ['cases', 'only', 'model', 'effort', 'repeat', 'judge', 'repo', 'out', 'json'], compare: ['json'], 'build-from-repo': ['since', 'limit', 'clean', 'max-lines', 'strip-comments', 'out'] };
+      if (!ALLOWED[action]) die(usage);
+      const unknown = Object.keys(flags).filter((f) => !ALLOWED[action].includes(f));
+      if (unknown.length) die(`evals reviewer ${action}: unknown option(s) ${unknown.map((f) => `--${f}`).join(', ')} (${usage})`);
+      for (const [k, v] of Object.entries(flags)) if (v === true && !['json', 'strip-comments'].includes(k)) die(`evals reviewer ${action}: --${k} needs a value`);
+      const num = (k, d) => {
+        if (flags[k] === undefined) return d;
+        const n = Number(flags[k]);
+        if (!Number.isInteger(n) || n < (k === 'clean' ? 0 : 1)) die(`evals reviewer ${action}: --${k} expects a whole number`);
+        return n;
+      };
+      const casesDir = flags.cases ? resolve(flags.cases) : h.CASES;
+      if (action === 'list') {
+        const cases = h.loadCases(casesDir);
+        if (flags.json) out(cases.map(({ diff, dir, ...c }) => c));
+        else for (const c of cases) out(`${c.errors.length ? '✘' : '✔'} ${c.id} (${c.kind}${c.draft ? ', draft' : ''})${c.errors.length ? `\n${c.errors.map((e) => `    - ${e}`).join('\n')}` : ''}`);
+        process.exit(cases.some((c) => c.errors.length) ? 1 : 0);
+      }
+      if (action === 'compare') {
+        const [a, b] = positional.slice(3);
+        if (!a || !b) die(usage);
+        const read = (f) => {
+          try {
+            return JSON.parse(readFileSync(f, 'utf8'));
+          } catch (e) {
+            die(`evals reviewer compare: ${f}: ${e.message}`);
+          }
+        };
+        const c = h.compareRuns(read(a), read(b));
+        out(flags.json ? c : h.formatCompare(c));
+        process.exit(c.regressions.length ? 1 : 0);
+      }
+      const root = requireRepo();
+      if (action === 'build-from-repo') {
+        const r = h.buildFromRepo(root, { since: typeof flags.since === 'string' ? flags.since : '365d', limit: num('limit', 20), clean: num('clean', 5), maxLines: num('max-lines', 300), stripComments: Boolean(flags['strip-comments']), ...(flags.out ? { out: resolve(flags.out) } : {}) });
+        out({ ...r, out: rel(root, r.out), next: r.written.length ? 'curate each case (description, expect.files, expect.terms; drop draft), then: kaizen evals reviewer run --cases <out>' : null });
+        break;
+      }
+      // run
+      const only = typeof flags.only === 'string' ? flags.only.split(',').map((s) => s.trim()).filter(Boolean) : null;
+      const cases = h.loadCases(casesDir, { only });
+      const bad = cases.filter((c) => c.errors.length);
+      if (bad.length) die(`evals reviewer run: invalid case(s) ${bad.map((c) => `${c.id} (${c.errors[0]})`).join('; ')} — kaizen evals reviewer list`);
+      if (!cases.length) die('evals reviewer run: no case to run');
+      const opts = { model: flags.model || null, effort: flags.effort || null, repeat: num('repeat', 1), judge: flags.judge || null, repo: flags.repo ? resolve(flags.repo) : null };
+      if (!flags.json) process.stderr.write(`kaizen: reviewing ${cases.length} case(s) × ${opts.repeat} with kaizen:code-reviewer (real model calls)…\n`);
+      const results = await h.runEval(cases, { ...opts, log: (r) => !flags.json && process.stderr.write(`  ${r.id} #${r.run}: ${r.error ? `error — ${r.error}` : r.kind === 'bug' ? (r.found ? 'found' : 'missed') : `${r.serious} Critical/Required`} (${r.seconds}s)\n`) });
+      const rep = h.report(results, { ...opts, casesDir });
+      const file = flags.out ? resolve(flags.out) : join(stateDir(root, 'shared'), 'evals', `reviewer-${rep.at.replace(/[:.]/g, '-')}.json`);
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, `${JSON.stringify(rep, null, 2)}\n`);
+      out(flags.json ? { ...rep, file } : `${h.formatReport(rep)}\n  results: ${file}`);
       break;
     }
     case 'learnings':

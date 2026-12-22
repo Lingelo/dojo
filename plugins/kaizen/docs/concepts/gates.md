@@ -63,7 +63,12 @@ The review is agent-skills'. Kaizen records it **without asking the agent to dec
 - `/kaizen:ship` launches agent-skills' `code-reviewer` persona: its return is read at once.
 
 The verdict comes from the text: a non-empty **Critical** section or a `Critical:` finding → `blocked`;
-`Verdict: REQUEST CHANGES` → `concerns`; otherwise `ready`. Kaizen records the **tree** the review saw
+`Verdict: REQUEST CHANGES` → `concerns`; otherwise `ready`. A section that only says there is nothing
+(`None`, `N/A`, `No issues found`, and since 1.7.0 the French `Aucun`, `Rien`, `Néant`, `Sans objet`, `Pas
+de problème`) is empty. Since 1.7.0 Kaizen also counts the findings per section — Critical, Required,
+Optional, Nits, top-level items only — for [`evidence`](../reference/cli.md#evidence---json---base-ref)
+(`review.findings`) and the [learning candidates](learnings.md#candidates-from-the-friction-learn-suggest)
+(a review whose Critical/Required findings the next one no longer has). Kaizen records the **tree** the review saw
 (committed and uncommitted) in the branch's `reviews.json`, under the clone's `.git/` — so a review made in
 one worktree still counts once that worktree is gone ([where the state lives](../reference/state-and-files.md#where-the-state-lives)).
 It also records the model the hook saw run the review (the persona's `model` parameter, or the session's
@@ -276,6 +281,31 @@ finding, `--json` for the details). It is the answer to the first limit below.
 Edit `.kaizen/config.json` yourself for these: when Claude makes a change that loosens a gate, it stops
 and asks you first (above).
 
+### Freeze policy
+
+The limits below grow with every review of `shell.mjs`, the Bash reader the four gates share, and each new
+reading capability buys less: a command written to hide stays hidden. So the reader is **frozen** (since
+1.5.0, written down as a policy in 1.7.0):
+
+- **No new reading capability** in `shell.mjs` — no new shell construct, interpreter or indirection
+  followed. A gap found in review goes to the list below, not into the reader.
+- **Only Critical or Required bugs are fixed there** — a command the reader already claims to read and
+  misreads in a way that lets a change through or blocks plain work. A list entry is not a reading
+  capability: a new protected file name (the state folders of 1.5.0, the inbox of 1.7.0) is a literal in
+  a gate, and may be added.
+- **The real protection is on the forge and in the factory**, outside the agent's reach:
+
+| Forge setting | Stops |
+|---|---|
+| **Branch protection** on the default branch: no direct push, no force push | a push to `main` by any means — a script, an alias, another tool |
+| **Required review** (a code owner, or one approval) before the merge | an unreviewed branch merged, whoever pushed it |
+| **Required status checks**, with `node $K weakening scan --base origin/main` and `node $K secrets scan --base origin/main` in CI | a weakened test or a secret, however it was committed (a script, `git` inside a tool, `--no-verify`) |
+| A factory that refuses a PR without a ready [`kaizen evidence`](../reference/cli.md#evidence---json---base-ref) | a branch pushed outside Claude Code: no review recorded for its HEAD |
+
+The [forge guide](../guides/forge.md) gives each of them ready to copy (GitHub and GitLab). Kaizen's hooks
+stay the early, cheap stop that keeps the agent on the method by habit; the forge is the stop for
+everything the hooks cannot read.
+
 ### Known limits
 
 - **A hook is bypassed by a script in between.** The Bash check reads the command, not what a script it
@@ -353,24 +383,6 @@ and asks you first (above).
   Claude Code prompt) — never a change let through without you.
 - **Windows.** Paths are compared as the repository's; a Git Bash path such as `/c/repo/SPEC.md` is not
   recognized as one: a relative path or the Edit tool is.
-
-### The command reader is frozen; the hard stops are on the forge
-
-The list above grows with every review of `shell.mjs`, and each new reading capability buys less: a
-command written to hide stays hidden. Since 1.5.0 the reader is **frozen** — no new reading capability,
-only fixes of Critical or Required bugs (a new protected path, such as the state folders of 1.5.0, is a
-literal in the gate, not a reading capability). The stops that hold whatever the command looks like live
-on the forge, outside the agent's reach:
-
-| Forge setting | Stops |
-|---|---|
-| **Branch protection** on the default branch: no direct push, no force push | a push to `main` by any means — a script, an alias, another tool |
-| **Required review** (a code owner, or one approval) before the merge | an unreviewed branch merged, whoever pushed it |
-| **Required status checks**, with `node $K weakening scan --base origin/main` and `node $K secrets scan --base origin/main` in CI | a weakened test or a secret, however it was committed (a script, `git` inside a tool, `--no-verify`) |
-| A factory that refuses a PR without a ready [`kaizen evidence`](../reference/cli.md#evidence---json---base-ref) | a branch pushed outside Claude Code: no review recorded for its HEAD |
-
-Kaizen's hooks stay the early, cheap stop that keeps the agent on the method by habit; the forge is the
-stop for everything the hooks cannot read.
 
 agent-skills' **floor guard** (from `/kaizen:constraints`) is the complement for the other ways a bar
 gets lowered — skipped or deleted tests, silenced checkers, stubs, thresholds edited down in

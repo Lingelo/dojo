@@ -54,7 +54,10 @@ try {
     // The persona's model: the Agent tool's `model` parameter when Claude gave one; its definition's model is
     // not proof of what ran (`kaizen evidence` says null rather than guess).
     const model = typeof input.tool_input?.model === 'string' ? input.tool_input.model : null;
-    if (source === 'code-reviewer') state.recordReview(root, { verdict: state.verdictOf(textOf(input.tool_response)), source, session, model });
+    if (source === 'code-reviewer') {
+      const text = textOf(input.tool_response);
+      state.recordReview(root, { verdict: state.verdictOf(text), findings: state.findingsOf(text), source, session, model });
+    }
     else if (source) state.markPendingReview(root, { session, source });
     // The doubt and security practices a critical change calls for (1.6.0).
     const practice = state.practiceOf(input.tool_name, input.tool_input);
@@ -63,7 +66,7 @@ try {
     const p = state.takePendingReview(root, session);
     if (p && input.transcript_path) {
       const last = lastAssistant(input.transcript_path);
-      state.recordReview(root, { verdict: state.verdictOf(last.text), source: p.source, session, model: last.model });
+      state.recordReview(root, { verdict: state.verdictOf(last.text), findings: state.findingsOf(last.text), source: p.source, session, model: last.model });
     }
   }
 } catch (err) {

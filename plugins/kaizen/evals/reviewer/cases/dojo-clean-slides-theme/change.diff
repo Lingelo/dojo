@@ -1,0 +1,114 @@
+diff --git a/plugins/motion-studio/README.md b/plugins/motion-studio/README.md
+index a1d8356..a17102a 100644
+--- a/plugins/motion-studio/README.md
++++ b/plugins/motion-studio/README.md
+@@ -87,6 +87,7 @@ Claude → PDF.
+ 
+ ```bash
+ node plugins/motion-studio/scripts/slides.mjs layouts
++node plugins/motion-studio/scripts/slides.mjs themes --out deck/themes     # one preview per theme, to choose
+ node plugins/motion-studio/scripts/slides.mjs new deck/deck.html --layouts title,agenda,kpis,chart,closing --theme paper --title "Q3 review"
+ node plugins/motion-studio/scripts/slides.mjs check deck/deck.html            # exit 1 on errors
+ node plugins/motion-studio/scripts/slides.mjs export deck/deck.html --pdf deck/deck.pdf --png deck/png --sheet deck/sheet.jpg [--slides 1,3-5] [--scale 2]
+diff --git a/plugins/motion-studio/scripts/slides.mjs b/plugins/motion-studio/scripts/slides.mjs
+index c008b97..ddb6698 100644
+--- a/plugins/motion-studio/scripts/slides.mjs
++++ b/plugins/motion-studio/scripts/slides.mjs
+@@ -4,6 +4,7 @@
+  *
+  *   node slides.mjs layouts                                   list the layouts
+  *   node slides.mjs new deck/deck.html --layouts title,bullets,closing [--theme paper] [--title "…"] [--lang fr]
++ *   node slides.mjs themes [--out dir]                        one preview image per theme (to choose)
+  *   node slides.mjs check deck/deck.html [--json]             overflow, safe area, density, contrast, images, fonts
+  *   node slides.mjs export deck/deck.html [--pdf f.pdf] [--png dir] [--sheet f.jpg] [--slides 1,3-5] [--scale 2]
+  *
+@@ -11,7 +12,9 @@
+  * (auto-installed by setup.mjs, no ffmpeg needed). The deck is opened with ?export: every slide is stacked
+  * at its real size, steps revealed, no animation.
+  */
++import { spawnSync } from 'node:child_process';
+ import fs from 'node:fs';
++import os from 'node:os';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
+@@ -290,6 +293,8 @@ motion-studio slides — HTML decks: scaffold, check, export
+   node slides.mjs new <deck.html> [--layouts a,b,c] [--theme ${THEMES.join('|')}] [--title "…"] [--lang en] [--force]
+       Copy the template with the sample slide of each layout, in order (repeat a layout to get it twice).
+       No --layouts = the full gallery (one slide per layout).
++  node slides.mjs themes [--out dir] [--slides 1,8,10]
++      One preview per theme (<dir>/theme-<name>.jpg: the same sample slides in each theme), to choose one.
+   node slides.mjs check <deck.html> [--json]
+       Lint every slide at its real size: text overflowing the slide or the safe area, clipped boxes, text < 20px,
+       contrast, broken images, placeholders left, density (words, bullets, code lines), layout rhythm, fonts.
+@@ -341,6 +346,23 @@ if (isMain) {
+     const made = [...html.matchAll(/<!-- slide:([\w-]+) -->/g)].map((m) => m[1]);
+     console.log(`✔ ${file} — ${made.length} slides: ${made.map((l, i) => `${i + 1}.${l}`).join('  ')}`);
+     console.log('  Replace every sample text, then: node slides.mjs check ' + file);
++  } else if (cmd === 'themes') {
++    // the gallery in each theme, exported as a small sheet: same slides side by side → an informed choice
++    const out = path.resolve(typeof args.out === 'string' ? args.out : 'slides-themes');
++    const pick = typeof args.slides === 'string' ? args.slides : '1,8,10';
++    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'slides-themes-'));
++    fs.mkdirSync(out, { recursive: true });
++    const home = typeof args.home === 'string' ? ['--home', args.home] : [];
++    try {
++      for (const theme of THEMES) {
++        const deck = path.join(tmpDir, `${theme}.html`);
++        fs.writeFileSync(deck, buildDeck(fs.readFileSync(TEMPLATE, 'utf8'), { theme, title: `Theme ${theme}` }));
++        const f = path.join(out, `theme-${theme}.jpg`);
++        const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url), 'export', deck, '--sheet', f, '--slides', pick, ...home], { stdio: ['ignore', 'ignore', 'inherit'] });
++        if (r.status !== 0) die(`preview of theme ${theme} failed`);
++        console.log(`✔ ${f}`);
++      }
++    } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+   } else if (cmd === 'check') {
+     if (!file || !fs.existsSync(file)) die('usage: slides.mjs check <deck.html> [--json]');
+     let deck, r;
+diff --git a/plugins/motion-studio/skills/slides/SKILL.md b/plugins/motion-studio/skills/slides/SKILL.md
+index 6b9d7f6..40f9403 100644
+--- a/plugins/motion-studio/skills/slides/SKILL.md
++++ b/plugins/motion-studio/skills/slides/SKILL.md
+@@ -48,10 +48,23 @@ At the end: file paths + how to present (open the HTML; → / ← / Space, `O` o
+ Infer from the message (and from any document given: plan, README, notes, report); ask only what is
+ missing:
+ audience & goal (what they should think or do afterwards) · talk length (≈ 1 slide per 1–2 min; a
+-read-alone deck sent as PDF holds more text per slide) · theme (`ink` dark, `paper` warm light,
+-`kaizen` washi paper + sumi ink + vermilion seal — the Kaizen
+-plugin's identity, for Kaizen talks and engineering reviews — or brand colors / font / logo) · language · deliverable
+-(HTML to present, PDF, PNGs) · format (16:9 by default; 4:3 → `references/layouts.md`).
++read-alone deck sent as PDF holds more text per slide) · language · deliverable (HTML to present, PDF,
++PNGs) · format (16:9 by default; 4:3 → `references/layouts.md`).
++
++**Theme — always ask**, unless the user already named one or gave brand colors. Show the themes first:
++```bash
++node "${CLAUDE_PLUGIN_ROOT}/scripts/slides.mjs" themes --out deck/themes --home "${CLAUDE_PLUGIN_DATA}"
++```
++It writes `deck/themes/theme-<name>.jpg` (title, cards and big number in each theme): share them with
++the user (or give their paths), then ask with `AskUserQuestion`, the option that fits the context first
++and marked recommended:
++- **ink** — night background, terracotta accent: talks projected in a dark room, technical demos.
++- **paper** — warm paper, brick red: sober decks, PDFs read alone, mixed audiences.
++- **kaizen** — washi paper with grain, sumi ink, vermilion, Mincho titles, ensō + 改善 seal on title and
++  closing: talks about Kaizen and engineering practice (the Kaizen plugin's identity).
++- **Our brand** — one of the above as a base + the BRAND block (accent, fonts, logo): ask for the colors
++  and the logo file.
++The question can go with the other missing brief questions (`AskUserQuestion` takes up to 4).
+ 
+ ### 2. Storyline — before any slide
+ Write the outline as a table and have the user approve it for decks > 8 slides:
+diff --git a/plugins/motion-studio/tests/slides.test.mjs b/plugins/motion-studio/tests/slides.test.mjs
+index a99ff14..1bf5286 100644
+--- a/plugins/motion-studio/tests/slides.test.mjs
++++ b/plugins/motion-studio/tests/slides.test.mjs
+@@ -105,3 +105,10 @@ test('check: gallery passes, overflow and collisions are errors', { skip: !ready
+   assert.match(msgs, /spills \d+px out of its box/);
+   assert.match(msgs, /overflows the slide/);
+ });
++
++test('themes: one preview per theme', { skip: !ready && 'no MOTION_STUDIO_HOME with a ready env.json' }, () => {
++  const out = path.join(tmp(), 'themes');
++  const r = spawnSync(process.execPath, [CLI, 'themes', '--out', out, '--home', home], { encoding: 'utf8', env: { ...process.env, MOTION_STUDIO_NO_INSTALL: '1' } });
++  assert.equal(r.status, 0, r.stderr);
++  assert.deepEqual(fs.readdirSync(out).sort(), THEMES.map((t) => `theme-${t}.jpg`).sort());
++});

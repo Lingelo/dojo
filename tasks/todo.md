@@ -268,3 +268,146 @@ site if a number changes.
 - `plugins/kaizen/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `CLAUDE.md`, `README.md`
 
 **Estimated scope:** M
+
+## Task 13: what the hooks record for the learning loop
+
+**Description:** the quality gate's blocked event carries a failure signature, its first failing line and
+the branch's files; a green run after a block logs `quality.cleared`; `findingsOf` (review-state.mjs) counts
+a review's findings, the review hook records them with the reviewed head in `review_recorded`, `evidence`
+reports `review.findings`; the weakening gate's events carry the files.
+
+**Acceptance criteria:**
+- [x] Blocked twice on one failure: one signature; on another failure: another; green after a block: `cleared`
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+- [x] `findingsOf` reads agent-skills' template, "None" not counted; `evidence.review.findings` filled
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/gate.test.mjs`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/quality-gate.mjs`, `review-state.mjs`, the review hook, `weakening-gate.mjs`, `evidence.mjs`
+- `plugins/kaizen/tests/learn.test.mjs`
+
+**Estimated scope:** M
+
+## Task 14: `learn suggest`, `learn decide`, the inbox
+
+**Description:** `learn.mjs` builds the candidates (quality, escalation, contract, weakening, review,
+inbox), skips scenario-like reports, records decisions in `learn-candidates.json`; the CLI `learn suggest
+[--json] [--since]` and `learn decide`; the review gate refuses Claude's writes to the inbox; `status`
+appends `/kaizen:learn` and gives `state.inbox`; `evidence.learnings.candidates`; the `learn` skill's harvest
+and `mode:auto` read the list.
+
+**Acceptance criteria:**
+- [x] Each source yields its candidate with symptom, supposed cause, evidence, files, a valid `problem_type`
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+- [x] A scenario-like report is skipped with its reason; a decided candidate is gone; unknown id → exit 2
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+- [x] `status` proposes `/kaizen:learn` after the cycle's command; `evidence` counts the branch's candidates
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+- [x] A Write to the inbox is refused by the review gate
+  verify: `node --test plugins/kaizen/tests/learn.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/cli.test.mjs`
+
+**Dependencies:** Task 13
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/learn.mjs`, `kaizen.mjs`, `lib.mjs`, `review-gate.mjs`, `evidence.mjs`
+- `plugins/kaizen/skills/learn/SKILL.md`
+
+**Estimated scope:** L
+
+## Task 15: the reviewer harness and the dojo cases
+
+**Description:** `evals/reviewer/harness.mjs`: load and validate cases, score a parsed review (files, terms,
+severity), parse a judge's answer, summarise (recall, noise, false positive rate, cost), compare two runs,
+run the persona through `claude -p --agent kaizen:code-reviewer`; `kaizen evals reviewer run|compare`;
+shipped cases from dojo's `fix` commits and healthy changes.
+
+**Acceptance criteria:**
+- [x] Scoring, judge parsing, summary and compare are right on fixed review texts
+  verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
+- [x] Every shipped case is valid, no bug case's diff touches a test file
+  verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs plugins/kaizen/tests/evals.test.mjs`
+
+**Dependencies:** Task 13 (`findingsOf`)
+
+**Files likely touched:**
+- `plugins/kaizen/evals/reviewer/**`, `plugins/kaizen/evals/run.mjs`, `plugins/kaizen/scripts/kaizen.mjs`
+
+**Estimated scope:** M
+
+## Task 16: cases built from a project's history
+
+**Description:** `kaizen evals reviewer build-from-repo`: bug cases from fix/revert commits (reverse of the
+non-test files) and from bug-track learnings, clean cases from changes not followed by a fix, drafts, the
+skipped list, never an overwrite.
+
+**Acceptance criteria:**
+- [x] A temp repo with a fix, a revert, a bug learning and a healthy change gives the expected cases and skips
+  verify: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/reviewer-eval.test.mjs`
+
+**Dependencies:** Task 15
+
+**Files likely touched:**
+- `plugins/kaizen/evals/reviewer/harness.mjs`
+
+**Estimated scope:** M
+
+## Task 17: cost per change and waiting times
+
+**Description:** `metrics.cost_per_change` (ledger items ↔ merged changes: Jira key, merge subject, the
+GitHub PR's head branch) and `metrics.waits` (first review, review → merge, CI queue; `null` with the reason
+without GitHub); the fake `gh` answers `pr list` and the Actions API.
+
+**Acceptance criteria:**
+- [x] Merged changes matched to their item's cost, method and unmatched share reported
+  verify: `node --test plugins/kaizen/tests/metrics.test.mjs`
+- [x] Waits from a fake GitHub; `--no-github` → `null` with the reason
+  verify: `node --test plugins/kaizen/tests/metrics.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/metrics.test.mjs plugins/kaizen/tests/cli.test.mjs`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/metrics.mjs`, `plugins/kaizen/tests/fixtures/fake-gh.mjs`
+
+**Estimated scope:** M
+
+## Task 18: freeze policy, forge guide, documentation, 1.7.0
+
+**Description:** the freeze policy atop the limits of `gates.md` and in `CLAUDE.md`; `docs/guides/forge.md`
+(branch protection, required review, weakening scan jobs for GitHub Actions and GitLab CI, the evidence
+check and where it works, CODEOWNERS for critical); concepts, features, configuration, cli,
+state-and-files, troubleshooting, headless guide, learn guide, metrics guide, READMEs, positioning,
+CHANGELOG, 1.7.0, the site if a number changes.
+
+**Acceptance criteria:**
+- [x] Every new command, field, state file and behaviour documented; forge guide indexed
+  verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
+- [x] Version 1.7.0 in the manifest, the marketplace and the CHANGELOG
+  verify: `node --test plugins/kaizen/tests/contracts.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+
+**Dependencies:** Tasks 13–17
+
+**Files likely touched:**
+- `plugins/kaizen/docs/**`, `plugins/kaizen/README.md`, `plugins/kaizen/CHANGELOG.md`, `README.md`
+- `plugins/kaizen/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `CLAUDE.md`
+
+**Estimated scope:** M

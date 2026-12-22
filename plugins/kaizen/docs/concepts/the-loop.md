@@ -111,6 +111,10 @@ match wins:
    reviewed and committed → `/kaizen:ship`; reviewed and pushed → `/kaizen:watch`.
 6. Otherwise → `/kaizen:spec <what to build>`.
 
+Learning candidates waiting (1.7.0, [`learn suggest`](learnings.md#candidates-from-the-friction-learn-suggest))
+add `/kaizen:learn` after the cycle's command — before the next `/kaizen:spec` when the cycle is done —
+and never while the checks are red.
+
 ## Models per phase
 
 Kaizen sets no model on the commands: without a choice, everything — subagents included — runs on the

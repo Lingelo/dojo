@@ -2,6 +2,77 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.7.0] - 2026-12-22
+
+The loop learns from where it hurt, the reviewer is measured, and the hard stops are written down where
+they hold: on the forge. `kaizen.evidence/1` fills the last two fields 1.5.0 left empty —
+`review.findings` and `learnings.candidates` — same keys, same exit codes.
+
+### Added
+- **Learning candidates** ([learnings](docs/concepts/learnings.md#candidates-from-the-friction-learn-suggest)):
+  **`kaizen learn suggest [--json] [--since 90d]`** (`kaizen.learn-suggest/1`) reads the friction log and
+  proposes candidates — never a learning written: the quality gate blocked twice or more on the same
+  failure (a signature of the checks and the first failing line, normalised) or escalated; Claude stopped
+  by the frozen contract (per branch and file) or by no-weakening (per branch and kind); a review whose
+  Critical/Required findings the next review of the branch no longer had. Each with a symptom, a supposed
+  cause, the evidence (events, the branch's commits), the files, a `problem_type` and whether it was
+  resolved. **`kaizen learn decide <id…> --outcome written --learning <path> | dropped --reason "…"`**
+  closes them (`learn-candidates.json`, shared state).
+- **The inbox** ([format](docs/concepts/learnings.md#the-inbox-what-a-factory-saw)): a factory drops its
+  defect reports, written as a user saw them, in `<shared state>/inbox/*.md` (`status --json` →
+  `state.inbox`). A report that reads like a test scenario (`Scenario:`, `Given`/`When`/`Then`) is skipped
+  and said so. Claude cannot write it (protected like the other state folders).
+- **`/kaizen:learn harvest` starts from the candidates**: a person chooses; headless with the gates
+  pre-approved (`mode:auto`), only those that pass the durability test are written, and why the others
+  were dropped is said and recorded.
+- **`status` proposes `/kaizen:learn`** while candidates wait (after the work's own next step); `status
+  --json` gains `learn: { candidates }` and `state.inbox`.
+- **The reviewer, measured** ([metrics](docs/concepts/metrics.md#the-reviewer-measured-evals-reviewer)):
+  **`kaizen evals reviewer list | run | compare | build-from-repo`**. `run` launches the
+  `kaizen:code-reviewer` persona in `claude -p` (read-only tools) on cases whose answer is known — diffs
+  that bring back a real past bug, and clean diffs — and reports recall, noise, false-positive rate and
+  cost (`kaizen.reviewer-eval/1`, with the model, effort, Claude Code version and persona hash), `--repeat`,
+  an optional `--judge`, `--repo` to give it the repository. `compare` lists regressions (exit 1).
+  `build-from-repo` drafts a project's own cases from its `fix:`/`revert` commits, bug-track learnings
+  and clean changes into `.kaizen/evals/reviewer/`. Nine cases ship, from dojo's history (six bugs, three
+  clean changes); the first run (Opus 5.5) found 5 of 6, with 2.7 Critical/Required findings per clean
+  change. Real model calls: never in CI.
+- **The forge guide** ([guides/forge.md](docs/guides/forge.md)): branch protection and required review
+  (GitHub, GitLab), `weakening scan` and `secrets scan` jobs ready to copy for **GitHub Actions and GitLab
+  CI** (full history, Kaizen pinned to a commit), the evidence as a commit status posted by the factory —
+  and why a hosted CI clone cannot compute it —, `CODEOWNERS` for critical paths and the gates' own files.
+- **`metrics.cost_per_change`** ([metrics](docs/concepts/metrics.md#cost-per-merged-change-cost_per_change)):
+  each change merged in the window matched to its work item (Jira key of the subject, the merge's branch,
+  else the GitHub PR's head branch for a squash merge), with median, p90, per kind, the top five and the
+  share left unmatched.
+- **`metrics.waits`** ([metrics](docs/concepts/metrics.md#waiting-times-waits)): PR opened → first review
+  by another account, last review → merge, GitHub Actions queue (created → started) — from GitHub, else
+  `null` with the reason.
+- **`evidence.review.findings`**: the Critical and Required findings of the recorded review (`null` for a
+  review recorded before 1.7.0); **`evidence.learnings.candidates`**: the branch's candidates not decided.
+
+### Changed
+- **The freeze policy is written down** ([gates](docs/concepts/gates.md#freeze-policy)), atop the known
+  limits: no new reading capability in `shell.mjs`, only Critical/Required bugs fixed there (a protected
+  file name is a literal, not a capability); the real protection is on the forge and in the factory.
+- The review hooks count the findings per section (`reviews.json` `findings`); friction events carry what
+  the candidates need: `quality` blocks their `signature`, `line` and changed `files`, a new
+  `quality.cleared` when the checks turn green after blocks, `weakening` stops their `files`,
+  `push.review_recorded` its `head`, `findings` and the serious findings' titles.
+
+### Fixed
+- **A French review was read as blocking.** `Critical: Aucun.` (or a Critical section saying `Aucun`,
+  `Rien`, `Néant`, `Sans objet`, `Pas de problème`) counted as a Critical finding: the review was recorded
+  `blocked` and the push stopped. Found by the reviewer evaluation's first run.
+- **A numbered Critical list did not block.** `### Critical Issues` followed by `1. …` was read as no
+  Critical finding (only `-`/`*` bullets counted): the branch was recorded `ready`. The verdict now also
+  follows the findings' reader — one reader for both. A none-word followed by an explanation
+  (`None — nothing blocks the merge.`) still counts as a finding: fail-closed, on purpose.
+
+### Upgrade
+- Nothing to do. Friction logged before 1.7.0 has no failure signature: its quality candidates are grouped
+  by checks and marked `confidence: low`; reviews recorded before have `findings: null`.
+
 ## [1.6.0] - 2026-12-22
 
 The rigour follows the risk, and the criteria carry their proof. A spec declares how much the gates ask

@@ -62,7 +62,12 @@ export function reviewSourceOf(toolName, toolInput = {}) {
   return null;
 }
 
-const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?))(\s+(found|identified|noted|so far))?\.?$/i;
+// French too (1.7.0): a review written in the user's language says "Aucun." — read as a Critical finding, it
+// blocked the push (found by the reviewer evaluation, evals/reviewer/).
+// The whole line says "nothing", and nothing else: "None — nothing blocks the merge." still counts as a
+// finding (fail-closed). Reading the explanation was tried and dropped in the second review of 1.7.0:
+// "Nothing, at any point, escapes name before the query" is a finding that starts with a none-word.
+const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
 // The verdict of an agent-skills review, from its text: a Critical finding blocks (same as a ⛔ review),
 // "REQUEST CHANGES" asks for changes, anything else approves.
 export function verdictOf(text) {
@@ -78,14 +83,58 @@ export function verdictOf(text) {
     const label = /^(?:[-*]\s+)?\**critical\**\s*[:—–]\s*\**\s*(.*)$/i.exec(line);
     if (label && label[1] && !NONE.test(label[1].replace(/\*/g, '').trim())) return 'blocked';
     if (inCritical) {
-      const item = /^[-*]\s+(.*)$/.exec(line);
+      const item = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(line);
       if (item && !NONE.test(item[1].replace(/[*_`]/g, '').trim())) return 'blocked';
     }
   }
+  // The findings' reader decides too (1.7.0): a Critical finding it counts — a numbered list, a `[Critical]`
+  // label — never leaves the branch `ready` beside `findings.critical > 0`.
+  if (findingsOf(text).critical > 0) return 'blocked';
   const t = lines.join('\n');
   if (/verdict\**\s*:?\**\s*(request changes|changes requested)/i.test(t) || /\[x\]\s*\**request changes/i.test(t)) return 'concerns';
   return 'ready';
 }
+
+// The findings of an agent-skills review, by severity (1.7.0): its template's sections (`### Critical Issues`,
+// `### Required Changes`, `### Optional`, `### Nits`) and its labelled lines (`**Critical** — …`, `- Required:
+// …`). Top-level list items only (a sub-bullet details its finding); "None" and the like are not findings.
+// One reader for the review hook (friction, reviews.json), `kaizen evidence` and the reviewer evaluation.
+export const SEVERITIES = ['critical', 'required', 'optional', 'nit'];
+const SECTION = [
+  [/^critical\b/i, 'critical'],
+  [/^(required|important|must[- ]fix)\b/i, 'required'],
+  [/^(optional|suggestions?)\b/i, 'optional'],
+  [/^nits?\b/i, 'nit'],
+];
+const LABEL = /^(?:[-*]\s+)?\**\[?(critical|required|optional|nits?)\]?\**\s*[:—–]\s*\**\s*(.*)$/i;
+export function findingsOf(text) {
+  const out = { critical: 0, required: 0, optional: 0, nit: 0, items: [] };
+  let section = null;
+  const add = (severity, raw) => {
+    const t = raw.replace(/\*\*/g, '').trim();
+    if (!t || NONE.test(t.replace(/[*_`]/g, '').trim())) return;
+    out[severity]++;
+    out.items.push({ severity, text: t });
+  };
+  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+    const line = raw.trim();
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      const h = heading[1].replace(/[*_]/g, '').trim();
+      section = SECTION.find(([re]) => re.test(h))?.[1] || null;
+      continue;
+    }
+    const label = LABEL.exec(line);
+    if (label && label[2]) {
+      add(label[1].toLowerCase().replace(/s$/, ''), label[2]);
+      continue;
+    }
+    const item = /^ ?(?:[-*]|\d+[.)])\s+(.*)$/.exec(raw);
+    if (section && item) add(section, item[1]);
+  }
+  return out;
+}
+const counts = (f) => (f ? Object.fromEntries(SEVERITIES.map((s) => [s, f[s] || 0])) : null);
 
 // The Skill tool returns before the review is written: the PostToolUse hook leaves a mark, the Stop hook
 // reads the turn's final text and records the review (takePendingReview).
@@ -102,15 +151,19 @@ export function takePendingReview(root, session) {
 
 // Records the reviewed tree of the current branch.
 // `model`: the model the hook saw run the review (null when it could not see one).
-export function recordReview(root, { verdict, source, session = null, model = null }) {
+// `findings`: findingsOf's result (1.7.0) — the counts kept with the review, the Critical and Required
+// titles logged with the event: friction.jsonl is the reviews' history (`kaizen learn suggest` compares a
+// review with the next one on the branch), reviews.json only the last one.
+export function recordReview(root, { verdict, source, session = null, model = null, findings = null }) {
   const branch = currentBranch(root);
   if (!branch) return null;
   if (!VERDICTS.includes(verdict)) throw new Error(`verdict expected: ${VERDICTS.join(' | ')}`);
   const state = readJson(root, 'reviews.json', {});
-  const entry = { ...snapshot(root, branch), verdict, depth: 'agent-skills', reviewers: [source], model, session, at: new Date().toISOString() };
+  const entry = { ...snapshot(root, branch), verdict, depth: 'agent-skills', reviewers: [source], model, session, findings: counts(findings), at: new Date().toISOString() };
   state[branch] = entry;
   writeJson(root, 'reviews.json', state);
-  logFriction(root, { gate: 'push', kind: 'review_recorded', depth: entry.depth, verdict, branch });
+  const titles = findings ? findings.items.filter((i) => i.severity === 'critical' || i.severity === 'required').slice(0, 10).map((i) => `${i.severity}: ${i.text.slice(0, 160)}`) : [];
+  logFriction(root, { gate: 'push', kind: 'review_recorded', depth: entry.depth, verdict, branch, head: entry.head, ...(findings ? { findings: entry.findings, titles } : {}) });
   return entry;
 }
 

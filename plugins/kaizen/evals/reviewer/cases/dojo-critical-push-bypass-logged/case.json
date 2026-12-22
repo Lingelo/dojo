@@ -1,0 +1,27 @@
+{
+  "id": "dojo-critical-push-bypass-logged",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "ed98e803d8f8ac815baec742f28add5c4c18aac5",
+    "base": null,
+    "subject": "fix(kaizen): a critical push refused in bypass mode is logged as refused"
+  },
+  "description": "In bypass-permissions mode askUser refuses the critical push, but the friction event is still logged as critical_confirm (the person was asked) — and the metrics lose the count of refused critical pushes.",
+  "expect": {
+    "files": [
+      "plugins/kaizen/scripts/review-gate.mjs",
+      "plugins/kaizen/scripts/metrics.mjs"
+    ],
+    "terms": [
+      [
+        "bypass",
+        "refused",
+        "refuse",
+        "permission_mode",
+        "critical_refused"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

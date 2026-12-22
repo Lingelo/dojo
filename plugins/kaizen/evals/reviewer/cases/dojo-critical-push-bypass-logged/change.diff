@@ -1,0 +1,27 @@
+diff --git a/plugins/kaizen/scripts/metrics.mjs b/plugins/kaizen/scripts/metrics.mjs
+index 89c6a26..107fbe8 100644
+--- a/plugins/kaizen/scripts/metrics.mjs
++++ b/plugins/kaizen/scripts/metrics.mjs
+@@ -344,8 +344,7 @@ export function friction(root, from) {
+       // Share of pushes that went out without a review (a declined prompt included) rather than after
+       // one: a rising share means the review is felt as a tax.
+       skip_share: recorded + skipped ? round(skipped / (recorded + skipped), 2) : null,
+       critical_confirm: count((e) => e.gate === 'push' && e.kind === 'critical_confirm'),
+-      critical_refused: count((e) => e.gate === 'push' && e.kind === 'critical_refused'),
+       exploration_unreviewed: count((e) => e.gate === 'push' && e.kind === 'exploration_unreviewed'),
+     },
+     reviews_recorded: recorded,
+diff --git a/plugins/kaizen/scripts/review-gate.mjs b/plugins/kaizen/scripts/review-gate.mjs
+index eafc382..27ccbcc 100644
+--- a/plugins/kaizen/scripts/review-gate.mjs
++++ b/plugins/kaizen/scripts/review-gate.mjs
+@@ -307,8 +307,7 @@ try {
+   // Risk critical (1.6.0): reviewed and covering HEAD, the push still goes to the person — every time, no
+   // first stop (the review is done; what is left is theirs to read).
+   if (res.allowed && res.confirm) {
+-    const kind = input.permission_mode === 'bypassPermissions' ? 'critical_refused' : 'critical_confirm';
+-    logFriction(root, { gate: 'push', kind, branch: res.branch, source: 'claude' });
++    logFriction(root, { gate: 'push', kind: 'critical_confirm', branch: res.branch, source: 'claude' });
+     askUser(
+       `[kaizen] ${res.branch}: ${res.reason}. Push it?`,
+       'The person pushes the reviewed branch themselves (risk critical)',

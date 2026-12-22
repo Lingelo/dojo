@@ -62,7 +62,10 @@ read, let alone edit ([The agent does not grade its own work](gates.md#the-agent
    scenario that was satisfied regresses**. The report is posted as a comment on the PR. The merge stays
    on your order (unless you delegated it for a given project).
 10. **After the merge.** The published product becomes the new reference; the remaining defects become the
-    next defect report; `/kaizen:learn harvest` keeps the lessons of the branch.
+    next defect report — and one file each in Kaizen's **inbox**, written as a user saw them, never as the
+    scenario ([the inbox](learnings.md#the-inbox-what-a-factory-saw)). `/kaizen:learn harvest` reads them
+    with the gates' friction (`learn suggest`), keeps the lessons that pass the durability test and says
+    why the others were dropped.
 
 ## The orchestrator does not go around the generator
 
@@ -137,7 +140,11 @@ are for.
   regressions are read by hand before a merge.
 - **The gates stop forgetfulness, not cheating.** Kaizen's hooks keep an agent from quietly moving the
   goalposts it can see; an intermediate script is enough to get around a hook. The real separation is the
-  factory's: scenarios the generator cannot read, an evaluator that cannot read the code.
+  factory's: scenarios the generator cannot read, an evaluator that cannot read the code — and the forge's:
+  branch protection, required checks, code owners ([the forge guide](../guides/forge.md)).
+- **The reviewer is a model too.** Kaizen's review gate trusts `kaizen:code-reviewer`; measure it on real
+  past bugs after each model or persona change
+  ([the reviewer, measured](metrics.md#the-reviewer-measured-evals-reviewer)).
 - **Scenarios that depend on the time of day** (how fresh the data is, what is open now) can change
   verdict from one run to the next with no change in the code. Write them so the observation holds at
   any hour, or mark them and compare them apart.

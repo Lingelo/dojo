@@ -16,6 +16,7 @@ lives is [State and files](reference/state-and-files.md).
 | [Risk tiers](#risk-tiers) | the push gate, `status`, `evidence`, `metrics`, while the spec says `Risk:` | `routine` (today's gates) | — (no `Risk:` line and `risk.default: routine`) |
 | [Executable criteria](#executable-criteria) | `node $K criteria --run`, `evidence`, writing a spec or `tasks/` | yes, once a criterion has a `verify:` line | — (no `verify:` line, nothing runs) |
 | [Learnings brought back](#learnings) | writing a spec (`SPEC.md`, `SPEC-<change>.md`, `spec/`) or `tasks/`, editing a file a learning names | yes | — (no learnings, nothing comes back) |
+| [Learning candidates](#learning-candidates) | `node $K learn suggest`, `status`, `evidence`, `/kaizen:learn harvest` | yes (read-only) | — (never writes a learning) |
 | [Where you are, and doctor](#where-you-are-and-doctor) | `/kaizen:setup`, `node $K status`, `node $K doctor` | on request | — |
 | [Constraints and the floor guard](#constraints-and-the-floor-guard) | `/kaizen:constraints`, then agent-skills' guard | on request | — |
 | [Cost ledger](#cost-ledger) | end of every turn | yes | — (never blocks) |
@@ -28,6 +29,8 @@ lives is [State and files](reference/state-and-files.md).
 | [Forked build](#forked-build) | `/kaizen:build-fork` | **no** | `models.build_fork: false` |
 | [Bounded checks](#bounded-checks) | every check Kaizen runs | yes | — |
 | [Evals](#evals) | `node plugins/kaizen/evals/run.mjs` | maintainers, on request | — |
+| [The reviewer, measured](#the-reviewer-measured) | `node $K evals reviewer run`, after a model, persona or rule change | on request (real model calls) | — |
+| [The stops at the forge](#the-stops-at-the-forge) | your forge: branch protection, CI, code owners | **no** (you set it up) | — |
 
 Every hook is inactive outside a repository with `.kaizen/config.json`, except the secret gate.
 `node $K` is `node "${CLAUDE_PLUGIN_ROOT}/scripts/kaizen.mjs"`: [CLI reference](reference/cli.md).
@@ -120,6 +123,18 @@ and writing a spec or a plan brings back the criteria still without a command.
 when a file a learning names in `files:` is edited (PostToolUse hook, once per content or session).
 → [Learnings](concepts/learnings.md) · [the guide](guides/learn.md)
 
+## Learning candidates
+
+Where the work hurt is where a lesson often hides. `node $K learn suggest` reads the friction log and
+proposes candidates — the quality gate blocked twice on the same failure or escalated, a frozen contract or
+a weakening stopped, a review's Critical/Required findings fixed by the next review, a defect report a
+factory dropped in the inbox (`<shared state>/inbox/*.md`, written as a user saw it; a report that reads
+like a test scenario is skipped). Each with its symptom, supposed cause, evidence, files and type. It never
+writes a learning: `/kaizen:learn harvest` starts from the list and applies the durability test (a person
+chooses, or — headless, gates pre-approved — only the survivors are written, and why the others were
+dropped is said), then `learn decide` closes each. `status` proposes `/kaizen:learn` while some wait;
+`evidence` counts the branch's. → [Candidates](concepts/learnings.md#candidates-from-the-friction-learn-suggest) · [`learn suggest`](reference/cli.md#learn-suggest---json---since-90d)
+
 ## Where you are, and doctor
 
 `/kaizen:setup` initializes a repository and names the next command (`node $K status`: spec, plan, build,
@@ -155,7 +170,8 @@ of what the guard rails cost.
 
 `/kaizen:metrics` reads git, GitHub and Kaizen's state: DORA approximated (throughput, instability, lead
 time), the same per risk tier (`by_risk`), batch size against `pr.max_lines`, learnings reuse, friction,
-cost per work item. It answers in
+cost per work item and per merged change (`cost_per_change`), and where changes wait — PR to first review,
+review to merge, CI queue (`waits`, from GitHub, else `null` with the reason). It answers in
 the conversation; nothing is written unless you ask. → [Metrics](concepts/metrics.md) · [the guide](guides/metrics.md)
 
 ## PR follow-up
@@ -168,8 +184,8 @@ It never merges. Needs `gh`. → [the watch guide](guides/watch.md) · [`pr` com
 
 `node $K evidence --json` says whether the branch is ready by Kaizen's standards, in one stable JSON a
 factory reads before it accepts the pull request (`kaizen.evidence/1`): the review recorded and whether
-it covers HEAD exactly, the model that ran it, the quality gate's last result, weakening findings,
-friction, cost and cited learnings of the branch, the risk tier and the success criteria with their last
+it covers HEAD exactly, the model that ran it and its Critical/Required findings, the quality gate's last result, weakening findings,
+friction, cost, cited learnings and learning candidates of the branch, the risk tier and the success criteria with their last
 result, `ready` and the `missing` reasons. Exit 0 ready, 3
 not. `node $K status --json` (`kaizen.status/1`) gives an orchestrator the next command and why.
 → [the headless guide](guides/headless.md) · [`evidence`](reference/cli.md#evidence---json---base-ref)
@@ -210,6 +226,25 @@ on Windows too. `node $K detect` finds the commands; `verify` in the configurati
 For whoever changes Kaizen: end-to-end scenarios that run a skill in a real `claude -p` session on a
 trapped repository and check the result, optionally on a pinned model and effort for A/B runs (`--model`,
 `--effort`). Costly, run before a release, not in CI. → [How it is tested](positioning.md#how-it-is-tested)
+
+## The reviewer, measured
+
+The review gate trusts `kaizen:code-reviewer`; `node $K evals reviewer run` checks it still deserves it.
+It runs the persona in `claude -p` on diffs that bring back real past bugs (does a Critical/Required
+finding name the bug? — recall) and on clean diffs (Critical/Required findings there — noise), with the
+cost. Nine cases from this repository's history ship with Kaizen; `evals reviewer build-from-repo`
+drafts your own from your fixes, reverts and bug-track learnings. Run it after a change of model, persona
+or review rule, and `evals reviewer compare` the results with the previous run. Real model calls: never
+in CI. → [The reviewer, measured](concepts/metrics.md#the-reviewer-measured-evals-reviewer) · [`evals reviewer`](reference/cli.md#evals-reviewer-list--run--compare--build-from-repo)
+
+## The stops at the forge
+
+The hooks keep the agent on the method by habit; they read commands, and the command reader is frozen
+(no new reading capability, only Critical/Required fixes). What holds whatever the agent does lives on
+your forge: branch protection, a required review, `weakening scan` and `secrets scan` as required checks
+(GitHub Actions and GitLab CI jobs ready to copy, Kaizen pinned to a commit), the evidence as a commit
+status posted by the factory, code owners for critical paths. Nothing to turn on in Kaizen: you set it
+up. → [The forge guide](guides/forge.md) · [Freeze policy](concepts/gates.md#freeze-policy)
 
 ## What Kaizen does not turn on
 

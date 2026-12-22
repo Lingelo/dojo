@@ -82,6 +82,8 @@ if (!failed.length) {
   if (skipped.length) process.stderr.write(`[kaizen] Quality gate budget exhausted: ${skipped.join(', ')} not run — run \`verify\` before pushing.\n`);
   // A check the budget skipped was not seen green.
   record(skipped.length ? 'unknown' : 'green', state.blocks || 0);
+  // Green after a block (1.7.0): the failure was fixed — `kaizen learn suggest` reads it as the candidate's proof.
+  if (!skipped.length && state.blocks) logFriction(root, { gate: 'quality', kind: 'cleared', checks: state.last_checks || [], blocks: state.blocks, ...(state.last_signature ? { signature: state.last_signature } : {}) });
   off();
   process.exit(0);
 }
@@ -89,10 +91,19 @@ if (!failed.length) {
 const max = Number(config.gate.max_blocks ?? 3);
 const blocks = (state.blocks || 0) + 1;
 const checks = failed.map((r) => r.name);
+// What failed (1.7.0): the first failing line of the checks' output and its signature (the same failure, the
+// same signature, whatever the numbers and folders in it), and the files the branch changes — for
+// `kaizen learn suggest`: blocked twice on one signature is a lesson candidate. Never stops the decision.
+let cause = {};
+try {
+  const { failureLine, failureSignature } = await import('./learn.mjs');
+  const line = failureLine(failed.map((r) => r.output).join('\n'), root);
+  cause = { signature: failureSignature(checks, line), line, files: changedFiles(root).slice(0, 20) };
+} catch {}
 // Released (max_blocks reached) or blocked: red either way, recorded once the decision is written.
 if (blocks > max) {
   off();
-  logFriction(root, { gate: 'quality', kind: 'released', checks });
+  logFriction(root, { gate: 'quality', kind: 'released', checks, ...cause });
   record('red', max);
   process.stderr.write(
     `[kaizen] Quality gate: ${failed.length} check(s) still red after ${max} attempts — letting you finish.\n` +
@@ -100,15 +111,15 @@ if (blocks > max) {
   );
   process.exit(0);
 }
-writeState(root, 'gate.json', { ...state, blocks, last_failure: new Date().toISOString() });
-logFriction(root, { gate: 'quality', kind: 'blocked', checks });
+writeState(root, 'gate.json', { ...state, blocks, last_failure: new Date().toISOString(), last_checks: checks, ...(cause.signature ? { last_signature: cause.signature } : {}) });
+logFriction(root, { gate: 'quality', kind: 'blocked', checks, ...cause });
 record('red', blocks);
 
 const escalateAfter = Number(config.models?.escalate_after);
 const escalate = config.models?.enabled === true && escalateAfter > 0 && blocks >= escalateAfter;
 const escalateTo = String(config.models?.escalate_to || 'opus');
 const escalateEffort = config.models?.escalate_effort || null;
-if (escalate && blocks === escalateAfter) logFriction(root, { gate: 'quality', kind: 'escalated', checks, blocks });
+if (escalate && blocks === escalateAfter) logFriction(root, { gate: 'quality', kind: 'escalated', checks, blocks, ...(cause.signature ? { signature: cause.signature } : {}) });
 
 const report = failed.map((r) => `✘ ${r.name} — \`${r.command}\` (exit ${r.exit})\n${r.output.split('\n').slice(-25).join('\n')}`).join('\n\n');
 process.stderr.write(

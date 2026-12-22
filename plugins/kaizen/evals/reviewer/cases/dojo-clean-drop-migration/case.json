@@ -1,0 +1,15 @@
+{
+  "id": "dojo-clean-drop-migration",
+  "kind": "clean",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "ed1599b4c87733bb34715363c549ef07c4e297e2",
+    "base": null,
+    "subject": "refactor(kaizen): drop the production-removed migration"
+  },
+  "description": "A healthy change: refactor(kaizen): drop the production-removed migration",
+  "expect": {
+    "files": [],
+    "terms": []
+  }
+}

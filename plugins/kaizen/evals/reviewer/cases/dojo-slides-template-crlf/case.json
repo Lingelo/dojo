@@ -1,0 +1,27 @@
+{
+  "id": "dojo-slides-template-crlf",
+  "kind": "bug",
+  "source": {
+    "repo": "Lingelo/dojo",
+    "commit": "276edc7260b31d890cb19e8b71502866abcaa523",
+    "base": null,
+    "subject": "fix(slide-studio): parse the template with CRLF line endings (Windows checkout)"
+  },
+  "description": "The template parser only matches LF after the slide markers: a template checked out with CRLF line endings (Windows) yields no layout at all.",
+  "expect": {
+    "files": [
+      "plugins/slide-studio/scripts/slides.mjs"
+    ],
+    "terms": [
+      [
+        "crlf",
+        "\\r",
+        "line ending",
+        "line-ending",
+        "windows",
+        "newline"
+      ]
+    ],
+    "min_severity": "required"
+  }
+}

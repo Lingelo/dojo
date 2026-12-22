@@ -38,6 +38,21 @@ if (args[0] === 'repo' && args[1] === 'view') {
     delete pr.reviewThreadPages;
     process.stdout.write(JSON.stringify({ data: { repository: { pullRequest: pr } } }));
   }
+} else if (args[0] === 'pr' && args[1] === 'list') {
+  // metrics (1.7.0): the merged PRs, with the fields asked for.
+  if (!st.prs) process.exit(1);
+  // An older gh, or a query too heavy: a field it refuses fails the whole call.
+  const fields = args[args.indexOf('--json') + 1].split(',');
+  if ((st.rejectFields || []).some((f) => fields.includes(f))) process.exit(1);
+  st.log?.push({ op: 'pr list', json: fields.join(',') });
+  if (st.log) save();
+  process.stdout.write(JSON.stringify(st.prs.map((p) => Object.fromEntries(Object.entries(p).filter(([k]) => fields.includes(k))))));
+} else if (args[0] === 'api' && /^repos\/\{owner\}\/\{repo\}\/actions\/runs\/(\d+)\/jobs/.test(args[1] || '')) {
+  const id = /runs\/(\d+)\/jobs/.exec(args[1])[1];
+  process.stdout.write(JSON.stringify({ jobs: st.jobs?.[id] || [] }));
+} else if (args[0] === 'api' && /^repos\/\{owner\}\/\{repo\}\/actions\/runs\?/.test(args[1] || '')) {
+  if (!st.runs) process.exit(1);
+  process.stdout.write(JSON.stringify({ workflow_runs: st.runs }));
 } else if (args[0] === 'api' && args.includes('PUT')) {
   st.log.push({ op: 'update-branch', path: args.find((a) => a.includes('update-branch')), sha: field('expected_head_sha') });
   save();
