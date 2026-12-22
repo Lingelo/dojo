@@ -280,13 +280,13 @@ export function configLoosening(a, b, commands = (c) => c.verify || {}) {
   dropped('weakening.tests', a.weakening?.tests, b.weakening?.tests);
   dropped('weakening.ci', a.weakening?.ci, b.weakening?.ci);
   added('weakening.ignore', a.weakening?.ignore, b.weakening?.ignore);
-  // The gates read their records (reviews, push offers) from the state folder: another folder could hold a
-  // forged review, so any move is a loosening.
   // Risk tiers (1.6.0): a lower default, a larger exploration ceiling, a hint gone.
   const tierOf = (t) => (TIERS.includes(t) ? t : 'routine');
   if (tierRank(tierOf(b.risk?.default)) < tierRank(tierOf(a.risk?.default))) out.push(`risk.default: ${JSON.stringify(a.risk?.default ?? null)} → ${JSON.stringify(b.risk?.default ?? null)}`);
   higher('risk.exploration_factor', a.risk?.exploration_factor, b.risk?.exploration_factor);
   dropped('risk.hints', a.risk?.hints, b.risk?.hints);
+  // The gates read their records (reviews, push offers) from the state folder: another folder could hold a
+  // forged review, so any move is a loosening.
   if ((a.state?.dir ?? null) !== (b.state?.dir ?? null)) out.push(`state.dir: ${JSON.stringify(a.state?.dir ?? null)} → ${JSON.stringify(b.state?.dir ?? null)}`);
   const [was, now] = [commands(a), commands(b)];
   for (const [k, v] of Object.entries(was)) {

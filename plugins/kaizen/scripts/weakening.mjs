@@ -175,17 +175,36 @@ function asAdded(root, rel) {
 //   worktree  tracked changes vs HEAD (staged included), optionally limited to paths
 //   untrackedFiles  new files, read whole (limited to paths)
 //   base      the branch since its merge-base with <base> (CI, before a push)
+// A modified spec file gets its whole text on both sides (`before`, `after`): its tier is read from its
+// header, which a -U0 diff does not show. `after` is a ref (`HEAD`), `:` for the index, or null for the
+// working tree. Unreadable → left out, and findWeakening falls back to the changed lines.
+function withSides(root, files, before, after, env) {
+  const show = (spec) => git(root, ['show', spec], { allowFail: true, env });
+  for (const f of files) {
+    if (!isSpecFile(f.path) || f.status === 'added' || f.status === 'deleted') continue;
+    const old = show(`${before}:${f.oldPath || f.path}`);
+    let now = null;
+    if (after === null) {
+      try {
+        now = readFileSync(join(root, f.path), 'utf8');
+      } catch {}
+    } else now = show(`${after}:${f.path}`);
+    if (old !== null && now !== null) Object.assign(f, { before: old, after: now });
+  }
+  return files;
+}
+
 export function collectChanges(root, { staged = false, worktree = false, untrackedFiles = false, paths = [], base = null } = {}) {
   const diff = (args) => git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', ...args], { allowFail: true }) || '';
   const files = [];
   if (base) {
     const mb = git(root, ['merge-base', base, 'HEAD'], { allowFail: true });
     if (!mb) throw new Error(`no merge-base between ${base} and HEAD`);
-    files.push(...parseDiff(diff([`${mb}..HEAD`])));
+    files.push(...withSides(root, parseDiff(diff([`${mb}..HEAD`])), mb, 'HEAD'));
   }
   const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
-  if (worktree && hasHead) files.push(...parseDiff(diff(['HEAD', '--', ...paths])));
-  else if (staged || worktree) files.push(...parseDiff(diff(['--cached'])));
+  if (worktree && hasHead) files.push(...withSides(root, parseDiff(diff(['HEAD', '--', ...paths])), 'HEAD', null));
+  else if (staged || worktree) files.push(...(hasHead ? withSides(root, parseDiff(diff(['--cached'])), 'HEAD', '') : parseDiff(diff(['--cached']))));
   if (untrackedFiles) for (const f of untracked(root, paths)) {
     const a = asAdded(root, f);
     if (a) files.push(a);
@@ -240,7 +259,8 @@ export function commitChanges(root, plan = {}, cwd = root) {
       git(root, ['update-index', '--add', '--cacheinfo', `${entry[1]},${entry[2]},${to}`], { allowFail: true, env });
     }
     const out = git(root, ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-M', '-U0', '--cached'], { allowFail: true, env }) || '';
-    return parseDiff(out);
+    const hasHead = Boolean(git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }));
+    return hasHead ? withSides(root, parseDiff(out), 'HEAD', '', env) : parseDiff(out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -312,9 +332,20 @@ export function findWeakening(files, config) {
         return r.declared || (r.invalid !== null ? 'critical' : null);
       };
       const tierIn = (list) => list.map((l) => ({ l, t: tierOfLine(l.text) })).filter((x) => x.t).pop();
+      const def = TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine';
+      if (typeof f.before === 'string' && typeof f.after === 'string') {
+        // Both sides known: the tier of each header, as riskOf reads it — a body line saying "Risk:" is
+        // no tier, and a heading pushed above the line (it leaves the header) lowers it too.
+        const from = tierOfLine(f.before) || def;
+        const to = tierOfLine(f.after) || def;
+        const plus = tierIn(f.added);
+        const minus = tierIn(f.removed);
+        const stated = tierOfLine(f.after) !== null;
+        if (tierRank(to) < tierRank(from)) add('risk_lowered', p, plus ? at(plus.l) : minus ? at(minus.l, true) : null, `Risk ${from} → ${to}${stated ? '' : ' (no tier in the header: risk.default)'}`);
+        continue;
+      }
       const was = tierIn(f.removed);
       const now = tierIn(f.added);
-      const def = TIERS.includes(config?.risk?.default) ? config.risk.default : 'routine';
       if (was || now) {
         const from = was ? was.t : def;
         const to = now ? now.t : def;

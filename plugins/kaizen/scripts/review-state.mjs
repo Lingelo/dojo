@@ -14,6 +14,7 @@
 // PreToolUse hook does refuse direct writes to these state files).
 
 import { riskOf } from './agentskills.mjs';
+import { linesSince } from './criteria.mjs';
 import { changedLines, defaultBranch, diffBase, git, loadConfig, logFriction, readState, worktreeTree, writeState } from './lib.mjs';
 
 export const VERDICTS = ['ready', 'concerns', 'blocked'];
@@ -178,7 +179,9 @@ function decidePush(root, config) {
   if (!rec) return { allowed: false, branch, risk: tier, reason: `no review recorded for this branch${tier === 'exploration' ? ` (risk exploration: ${lines} lines on the branch, beyond ${max})` : ''}`, branch_lines: lines };
   // Only what is pushed counts: a file the review read while untracked (a plan, a spec) and HEAD never
   // contained shows up as a full deletion between the reviewed tree and HEAD — it is not part of the push.
-  const since = changedLines(root, rec.tree, ref, config.pr.ignore, { onlyIn: ref });
+  // At critical, "covers HEAD" is evidence's strict count: a file deleted since, a binary change or a path
+  // of pr.ignore counts too — the prompt must not claim a coverage the evidence would deny.
+  const since = tier === 'critical' ? linesSince(root, rec.tree, rec.head) : changedLines(root, rec.tree, ref, config.pr.ignore, { onlyIn: ref });
   if (since === null) return { allowed: false, branch, reason: 'the reviewed tree cannot be found (history rewritten?)', review: rec };
   if (rec.verdict === 'blocked' && since === 0) {
     return { allowed: false, branch, reason: 'the last review returned ⛔ and nothing changed since', review: rec, unreviewed_lines: 0 };

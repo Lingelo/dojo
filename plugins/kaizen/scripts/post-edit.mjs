@@ -66,12 +66,13 @@ try {
       // spec in effect's and the tasks'. Whether learnings matched or not.
       const config = loadConfig(root);
       let lacking = [];
-      let tier = riskOf(root, config).tier;
+      const rk = riskOf(root, config);
+      let tier = rk.tier;
       if (isSpecFile(relFile)) {
         const { contractOf } = await import('./contract.mjs');
         lacking = (contractOf(relFile, text, config)?.checks || []).filter((c) => !c.verify).map((c) => c.text);
         const r = readRisk(text);
-        tier = r.invalid !== null ? 'critical' : r.declared || riskOf(root, config).default;
+        tier = r.invalid !== null ? 'critical' : r.declared || rk.default;
       } else {
         const { readCriteria } = await import('./criteria.mjs');
         lacking = readCriteria(root, config).list.filter((c) => !c.verify).map((c) => (c.source === 'tasks' ? `[task ${c.task ?? '?'}] ${c.text}` : c.text));

@@ -134,6 +134,20 @@ test('critical: reviewed and covering HEAD, every push still asks the person; by
   }
 });
 
+test('critical: a file deleted after the review is a change — the push gate counts as evidence does', () => {
+  const dir = branchOf('critical', 3, { 'src/guard.js': 'check()\n' });
+  try {
+    personaReview(dir);
+    assert.ok(asks(push(dir)), 'reviewed: the person confirms');
+    gitc(dir, ['rm', '-q', 'src/guard.js'], ['commit', '-qm', 'chore: drop the guard']);
+    const r = push(dir);
+    assert.equal(r.code, 2, r.stdout);
+    assert.match(r.stderr, /1 lines changed since the review \(ceiling 0: risk critical/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('the doubt and security practices are recorded per branch when they run; their state is refused to Claude', () => {
   const dir = branchOf('critical', 3);
   try {
@@ -196,6 +210,16 @@ test('no-weakening: risk_lowered when a tier is lowered, its line removed (defau
     const r = cli(dir, ['weakening', 'scan', '--base', 'main', '--json']);
     assert.equal(r.code, 1);
     assert.deepEqual(r.json.findings.map((f) => f.kind), ['risk_lowered']);
+    // With both sides readable, the header decides (review of 1.6.0): a body line saying "Risk:" is no
+    // tier, and a heading pushed above the tier line takes it out of the header.
+    gitc(dir, ['reset', '-q', '--hard', 'main']);
+    writeFiles(dir, { 'SPEC.md': `${spec('Risk: critical')}\n## Risks\n- **Risk:** the cache may be stale\n` });
+    gitc(dir, ['commit', '-qam', 'docs: a risk']);
+    writeFiles(dir, { 'SPEC.md': `${spec('Risk: critical')}\n## Risks\nRisk: exploration notes\n` });
+    assert.deepEqual(cli(dir, ['weakening', 'scan', '--json']).json.findings, [], 'body lines changed: no tier moved');
+    writeFiles(dir, { 'SPEC.md': spec('Risk: critical').replace('# Spec: Shop\n', '# Spec: Shop\n\n## Intro\n') });
+    const moved = cli(dir, ['weakening', 'scan', '--json']).json.findings;
+    assert.deepEqual(moved.map((f) => `${f.kind}: ${f.detail}`), ['risk_lowered: Risk critical → routine (no tier in the header: risk.default)']);
   } finally {
     cleanup(dir);
   }

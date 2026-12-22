@@ -85,9 +85,11 @@ export function readCriteria(root, config = loadConfig(root), as = readAgentSkil
   };
 }
 
-// The status of each criterion from the recorded run (criteria.json), judged against HEAD's content.
+// The status of each criterion from the recorded run (criteria.json), judged against HEAD's content —
+// exactly: no scratch file is left out (thenHead null), since an untracked file may be what made a command
+// pass; a file lying around untracked at the run means running it again once committed.
 export function criteriaStatus(root, list, run = readState(root, 'criteria.json', null)) {
-  const onHead = Boolean(run && git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }) && linesSince(root, run.tree, run.head) === 0);
+  const onHead = Boolean(run && git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], { allowFail: true }) && linesSince(root, run.tree, null) === 0);
   return list.map((c) => {
     if (!c.verify) return { ...c, status: 'no_verify' };
     const r = run?.results?.[c.id];

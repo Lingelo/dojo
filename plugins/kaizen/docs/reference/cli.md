@@ -123,7 +123,8 @@ each with `id` (`c…` for the spec's, `t…` for the tasks', 8 hex digits of th
 from the repository root, one after the other, each within `gate.timeout_seconds` (its process tree killed
 beyond: `exit: "timeout"`), prints the last lines of each failure, and records the results with the tree
 they ran on (`criteria.json`, the branch's state) — what `evidence` reads. A run on uncommitted work counts
-for `evidence` once that work is committed as it was.
+for `evidence` once that work is committed as it was — all of it: the comparison with HEAD is exact, so a
+file left untracked at the run (it may be what made a command pass) makes every result `not_run`.
 
 `--json`: `{ "schema": "kaizen.criteria/1", spec, tasks, risk, criteria: [...], run: { at, head } | null }`
 (with `--run`, each criterion also has `exit` and `seconds`, and `output` when it failed). Exit **1** when

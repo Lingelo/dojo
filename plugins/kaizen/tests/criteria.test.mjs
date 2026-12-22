@@ -2,7 +2,7 @@
 // frozen contract's reader, listed and run by `kaizen criteria`, reported by `kaizen evidence`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLUGIN, POST_EDIT, cleanup, cli, gitc, hook, personaReview, statePath, tempRepo, writeFiles } from './helpers.mjs';
 import { contractChange, contractOf } from '../scripts/contract.mjs';
@@ -79,6 +79,12 @@ test('kaizen criteria: ids, statuses, --run records the results with their tree,
     // Read back without running.
     assert.deepEqual(cli(dir, ['criteria', '--json']).json.criteria.filter((c) => c.verify).map((c) => c.status), ['pass', 'fail', 'pass']);
     assert.match(cli(dir, ['criteria']).stdout, /✘ c[0-9a-f]{8} A refund restores the stock/);
+    // A file untracked at the run (it may be what made a command pass) is not HEAD's content: not_run,
+    // even once deleted (review of 1.6.0).
+    writeFiles(dir, { 'helper.mjs': 'export {}\n' });
+    cli(dir, ['criteria', '--run']);
+    rmSync(join(dir, 'helper.mjs'));
+    assert.deepEqual(cli(dir, ['criteria', '--json']).json.criteria.filter((c) => c.verify).map((c) => c.status), ['not_run', 'not_run', 'not_run']);
     // Usage errors.
     assert.equal(cli(dir, ['criteria', '--runn']).code, 2);
     assert.equal(cli(dir, ['criteria', 'run']).code, 2);

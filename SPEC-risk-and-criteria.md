@@ -194,3 +194,12 @@ tier: its `risk` field; older events → `unknown`. The existing keys do not cha
   `auth` on purpose; the spec's author decides, the hint only warns.
 - A change's tier in `metrics` is read from the specs at that commit: a squash merge that dropped its
   delta spec counts as `SPEC.md`'s tier.
+- The tier is read from the working tree, not from HEAD (`riskOf`): an uncommitted lowering of the
+  `Risk:` line changes the push gate's and `evidence`'s tier. While building, the frozen contract stops
+  that edit and the end-of-turn weakening check reports it; outside a session (an orchestrator's own
+  edit) nothing does. Reading `HEAD:<spec>` in `evidence` is deferred (review of 1.6.0).
+- At `exploration`, a review can make the push stricter than none: with no review, 300 lines go out;
+  with a review whose verdict is blocked and nothing changed since, the push is stopped. Kept on purpose —
+  a Critical finding is not ignored because the tier is low.
+- The default hints are not anchored: `secret` matches `scripts/secrets.mjs`, `crypto` any path with the
+  word. Only a warning; narrow `risk.hints` in the project's configuration.
