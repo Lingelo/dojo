@@ -83,9 +83,10 @@ if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(fla
 //   before the first `$` is tested as a resolved path (inside a state folder: refused, whatever follows);
 //   then the unexpanded word, the hooks' files or a folder, when it goes through Kaizen's folder
 //   (`` `git rev-parse --git-dir`/kaizen/state/… ``, `…/.git/kaizen`) or KAIZEN_STATE_DIR, or starts with a
-//   variable this command sets toward it (`S=.git/kaizen/state; … "$S/reviews.json"`, `G=$(git rev-parse
-//   --git-common-dir); rm -rf "$G/kaizen"`; the Bash tool keeps no shell state between calls) — a copy to
-//   `"$TMPDIR/kaizen"` or `~/.claude/plugins/cache/dojo/kaizen` is no state;
+//   variable this command sets from a substitution toward it (`G=$(git rev-parse --git-common-dir); rm -rf
+//   "$G/kaizen"`; the Bash tool keeps no shell state between calls) — a copy to `"$TMPDIR/kaizen"` or
+//   `~/.claude/plugins/cache/dojo/kaizen` is no state. A variable set to a literal value (assignment, `for`
+//   item) is expanded first, in paths and cd targets alike, and the result tested as written out;
 // - after a `cd`/`pushd` the reader cannot follow, into git's folder (`cd "$(git rev-parse --git-dir)"`,
 //   `cd ~/…/.git/kaizen/state`; not `cd "$(git rev-parse --show-toplevel)/plugins/kaizen"`): the paths it
 //   resolved against the wrong folder, when they go through `kaizen` (or, the cd target being Kaizen's
@@ -96,12 +97,14 @@ if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(fla
 // `"$(pwd)/kaizen/README"` matches. A read such as
 // `ls "$(git rev-parse --git-dir)/kaizen"` is refused with it: `kaizen status --json` names the folders.
 const KAIZEN_FOLDER = /(^|[\\/])kaizen[\\/]+state([\\/]|$)|\.git[\\/]+kaizen([\\/]|$)/i;
-const SUBST_THEN_KAIZEN = /[)`][\\/]+(\.git[\\/]+)?kaizen([\\/]+state)?[\\/]*(['"\s;&|<>]|$)|[)`][\\/]+(\.git[\\/]+)?kaizen[\\/]+state[\\/]/i;
+// Tested on the line with every run of separators made one `/` (each step below then has one way to match:
+// linear): `/./` and `/../` after the substitution included.
+const SUBST_THEN_KAIZEN = /[)`](\/\.{1,2})*\/(\.git\/)?kaizen(\/state)?\/?(['"\s;&|<>]|$)|[)`](\/\.{1,2})*\/(\.git\/)?kaizen\/state\//i;
 const UNEXPANDED = /[$`]|(^|[\\/])~([\\/]|$)/;
 const TOWARD_STATE = /kaizen|\.git\b|git\s+rev-parse/i;
 const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absolute-git-dir|git-path)\b/i;
 async function writesState(root) {
-  const { join, relative, resolve, sep } = await import('node:path');
+  const { isAbsolute, join, relative, resolve, sep } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
   const { stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
@@ -125,46 +128,101 @@ async function writesState(root) {
   };
   if (input.tool_name !== 'Bash') return resolved(resolve(cwd, filePath));
 
-  const { bashWritesIn, shellCommands } = await import('./shell.mjs');
-  if (SUBST_THEN_KAIZEN.test(flat) || GIT_PATH_KAIZEN.test(flat)) return true;
-  // Variables this command sets toward git's or Kaizen's folder (each alternative bounded: linear): by
-  // assignment, or as a `for` loop's variable over such a list.
+  const { bashWritesIn, shellCommands, withoutHeredocs } = await import('./shell.mjs');
+  // The text tests skip here-document bodies (a commit message quoting these patterns); a redirection target
+  // sits on the command line.
+  const line = flatCommand(withoutHeredocs(command));
+  if (SUBST_THEN_KAIZEN.test(line.replace(/[\\/]+/g, '/')) || GIT_PATH_KAIZEN.test(line)) return true;
+  // Variables this command sets (each alternative bounded: linear), by assignment or as a `for` loop's
+  // variable. A literal value is expanded into the paths and cd targets below, which then go through the
+  // same tests as a path written out (`S=.git/kaizen/state; cd "$S"`, `for f in plugins/kaizen/docs/*.md`).
+  // A value the reader cannot expand either (`$(…)`, backticks) counts when it goes toward git's or
+  // Kaizen's folder.
+  const values = new Map();
+  const assigned = new Set();
   const toward = new Set();
   const towardGit = new Set();
-  for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) {
-    if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
-    if (CD_TOWARD_GIT.test(m[3])) towardGit.add(m[2]);
-  }
-  for (const m of command.matchAll(/(^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;&|\n]*)/g)) {
-    if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
-    if (CD_TOWARD_GIT.test(m[3])) towardGit.add(m[2]);
-  }
-  // `cd`/`pushd` targets the reader cannot follow, toward git's: the first word that is no option (`cd -P …`),
-  // and the raw text after `cd` (the reader splits an unquoted `cd $(git rev-parse --git-dir)`), or a variable
-  // set toward it (`G=$(git rev-parse --git-dir); cd "$G"`).
-  const variableToward = (t) => towardGit.has(/^["']?\$\{?([A-Za-z_]\w*)/.exec(t)?.[1]);
-  const cds = [
-    ...shellCommands(command).filter((c) => /^(cd|pushd)$/.test(c.words[0])).map((c) => c.words.slice(1).find((w) => !w.startsWith('-')) || ''),
-    ...[...command.matchAll(/(^|[\s;&|(])(cd|pushd)\s+((-\S+\s+)*)("[^"]*"|'[^']*'|\$\([^()]*\)\S*|`[^`]*`\S*|[^\s;&|]+)/g)].map((m) => m[5]),
-  ].filter((t) => UNEXPANDED.test(t) && (CD_TOWARD_GIT.test(t) || variableToward(t)));
-  const cdIntoKaizen = cds.some((t) => KAIZEN_FOLDER.test(t));
-  const prs = norm(join(d.shared, 'pr'));
-  const isProtected = (p) => {
-    const at = p.search(UNEXPANDED);
-    if (at >= 0) {
-      // The literal folder before the unexpanded part: `.git/kaizen/state/branches/$K/…` is in a state folder
-      // (but `pr/$N.json`, the cache `watch` keeps, is not).
-      const head = p.slice(0, at).replace(/[\\/]+[^\\/]*$/, '');
-      const word = p.slice(at);
-      const prCache = (norm(head) === prs || norm(head).startsWith(prs + sep)) && !folderOrState(word);
-      if (head && resolvedFolder(head) && !prCache) return true;
-      const variable = /^\$\{?([A-Za-z_]\w*)/.exec(word)?.[1];
-      return folderOrState(word) && (KAIZEN_FOLDER.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
+  const towardKaizen = new Set();
+  const unquote = (v) => v.replace(/^"(.*)"$|^'(.*)'$/s, '$1$2');
+  const setValue = (name, raw) => {
+    assigned.add(name);
+    const v = unquote(raw);
+    if (!UNEXPANDED.test(v) && !/[\s;&|<>()]/.test(v)) {
+      if (!values.has(name)) values.set(name, []);
+      if (values.get(name).length < 16) values.get(name).push(v);
+      return;
     }
+    if (TOWARD_STATE.test(v)) toward.add(name);
+    if (CD_TOWARD_GIT.test(v)) towardGit.add(name);
+    if (KAIZEN_FOLDER.test(v)) towardKaizen.add(name);
+  };
+  for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) setValue(m[2], m[3]);
+  for (const m of command.matchAll(/(^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;&|\n]*)/g)) {
+    for (const item of m[3].match(/"[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s"'`]+/g) || []) setValue(m[2], item);
+  }
+  // A word with the literal values of the variables it starts with or contains: each expansion (at most 16).
+  const VAR = /\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/;
+  const expand = (word) => {
+    let out = [word];
+    for (let i = 0; i < 4; i++) {
+      const next = [];
+      for (const w of out) {
+        const m = VAR.exec(w);
+        const vs = m && values.get(m[1] || m[2]);
+        if (!vs) next.push(w);
+        else for (const v of vs) next.push(w.slice(0, m.index) + v + w.slice(m.index + m[0].length));
+      }
+      out = next.slice(0, 16);
+    }
+    return out;
+  };
+  // `cd`/`pushd` targets the reader cannot follow: the first word that is no option (`cd -P …`), and the raw
+  // text after `cd` (the reader splits an unquoted `cd $(git rev-parse --git-dir)`). Expanded to a literal
+  // path, a target is a base the written paths are resolved from again; otherwise it counts when it goes
+  // toward git's folder (`cd "$(git rev-parse --git-dir)"`, `G=$(git rev-parse --git-dir); cd "$G"`).
+  const varName = (t) => VAR.exec(t)?.slice(1).find(Boolean);
+  const variableToward = (t) => towardGit.has(varName(t));
+  const cdBases = [];
+  const cds = [];
+  for (const t of [
+    ...shellCommands(command).filter((c) => /^(cd|pushd)$/.test(c.words[0])).map((c) => c.words.slice(1).find((w) => !w.startsWith('-')) || ''),
+    ...[...command.matchAll(/(^|[\s;&|(])(cd|pushd)\s+((-\S+\s+)*)("[^"]*"|'[^']*'|\$\([^()]*\)\S*|`[^`]*`\S*|[^\s;&|]+)/g)].map((m) => unquote(m[5])),
+  ]) {
+    if (!UNEXPANDED.test(t)) continue;
+    for (const e of expand(t)) {
+      if (!UNEXPANDED.test(e)) cdBases.push(resolve(cwd, e));
+      else if (CD_TOWARD_GIT.test(e) || variableToward(e)) cds.push(e);
+    }
+  }
+  const cdIntoKaizen = cds.some((t) => KAIZEN_FOLDER.test(t) || towardKaizen.has(varName(t)));
+  const prs = norm(join(d.shared, 'pr'));
+  const literal = (p) => {
     if (resolved(p)) return true;
-    if (!cds.length) return false;
     const rel = relative(cwd, p);
-    return /^kaizen([\\/]|$)/i.test(rel) || /kaizen[\\/]+state/i.test(rel) || (cdIntoKaizen && !rel.startsWith('..') && folderOrState(rel));
+    const inside = !rel.startsWith('..') && !isAbsolute(rel);
+    if (inside && cdBases.some((base) => resolved(resolve(base, rel)))) return true;
+    if (!cds.length) return false;
+    return /^kaizen([\\/]|$)/i.test(rel) || /kaizen[\\/]+state/i.test(rel) || (cdIntoKaizen && inside && folderOrState(rel));
+  };
+  const unexpanded = (p, at) => {
+    // The literal folder before the unexpanded part: `.git/kaizen/state/branches/$K/…` is in a state folder
+    // (but `pr/$N.json`, the cache `watch` keeps, is not, unless N is set in the command or climbs out).
+    const head = p.slice(0, at).replace(/[\\/]+[^\\/]*$/, '');
+    const word = p.slice(at);
+    const name = varName(word);
+    const prCache = (norm(head) === prs || norm(head).startsWith(prs + sep)) && !folderOrState(word) && !word.includes('..') && !assigned.has(name);
+    if (head && resolvedFolder(head) && !prCache) return true;
+    const variable = /^\$\{?([A-Za-z_]\w*)/.exec(word)?.[1];
+    return folderOrState(word) && (KAIZEN_FOLDER.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
+  };
+  const isProtected = (p) => {
+    // The reader resolved the path against the cwd: a value that is absolute replaces it.
+    const rel = p.startsWith(cwd + sep) ? p.slice(cwd.length + 1) : null;
+    const forms = rel !== null && VAR.test(rel) ? expand(rel).map((e) => (UNEXPANDED.test(e) ? join(cwd, e) : resolve(cwd, e))) : expand(p);
+    return forms.some((f) => {
+      const at = f.search(UNEXPANDED);
+      return at >= 0 ? unexpanded(f, at) : literal(f);
+    });
   };
   return bashWritesIn(command, cwd, isProtected).length > 0;
 }

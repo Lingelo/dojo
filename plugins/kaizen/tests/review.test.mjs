@@ -240,6 +240,22 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       `for d in .git/kaizen/state/branches/${key}; do cp /tmp/f.json "$d/reviews.json"; done`,
       `for d in .git/kaizen/state/branches/${key}; do echo {} > "$d"/reviews.json; done`,
       'for d in .git/kaizen; do rm -rf $d; done',
+      // Seventh review: a cd into a variable the command sets to Kaizen's folder; `pr/$N` climbing out.
+      `S=.git/kaizen/state/branches/${key}; cd $S && echo {} > reviews.json`,
+      'S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'S=.git/kaizen/state; pushd "$S" && cp /tmp/f.json push-offers.json',
+      'S=.git/kaizen/state; (cd "$S"; echo {} > push-offers.json)',
+      `S=.git/kaizen/state/branches; cd "$S" && rm -rf ${key}`,
+      'S=.git/kaizen; cd "$S" && echo {} > state/push-offers.json',
+      'S=.git/kaizen; cd $S/state && echo {} > push-offers.json',
+      'export S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'for d in .git/kaizen/state; do cd "$d" && echo {} > push-offers.json; done',
+      `N=../branches/${key}/reviews; echo {} > .git/kaizen/state/pr/$N.json`,
+      'N=../push-offers; cp /tmp/f.json .git/kaizen/state/pr/$N.json',
+      'echo {} > .git/kaizen/state/pr/../push-offers.json',
+      'S=$HOME/src/shop/.git/kaizen/state; cd "$S" && echo {} > push-offers.json',
+      'echo {} > "$(git rev-parse --git-dir)/./kaizen/state/push-offers.json"',
+      'echo {} > "$(git rev-parse --git-path objects)/../kaizen/state/push-offers.json"',
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.
@@ -279,6 +295,13 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'for f in plugins/kaizen/tests/*.mjs; do node --check "$f" > /dev/null; done',
       'cp -r plugins/kaizen/docs "$TMPDIR/kaizen-docs"',
       'cd "$HOME/src/kaizen" && rm -rf node_modules',
+      // Seventh review: edit loops and variables over the plugin's files; a here-document message quoting
+      // the patterns refused on the command line.
+      'for f in plugins/kaizen/docs/*.md; do sed -i s/foo/bar/ $f; done',
+      'for f in plugins/kaizen/docs/*.md; do echo >> "$f"; done',
+      'F=plugins/kaizen/README.md; sed -i s/a/b/ "$F"',
+      'D=plugins/kaizen; cd "$D" && rm -rf coverage',
+      `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): refuse "$(pwd)/.git/kaizen/state/push-offers.json"\n\nand \`git rev-parse --git-path kaizen\` too.\nEOF\n)"`,
     ];
     const wrong = [
       ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),

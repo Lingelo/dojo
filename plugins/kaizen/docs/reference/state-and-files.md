@@ -109,19 +109,25 @@ direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the
 them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
 interpreters' writes) and tests each path it writes on its own, so a commit message or a grep naming the
-files is never refused. A path the reader cannot expand counts when its literal folder is a state folder
-(`.git/kaizen/state/branches/$K/reviews.json`), when the word goes through Kaizen's folder
-(`` `git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or when it starts with a variable
-the same command sets toward `.git` or `kaizen` (`S=.git/kaizen/state; echo > "$S/…"`, `for d in
-.git/kaizen/state; do … "$d/…"`) — a copy of the plugin to `"$TMPDIR/kaizen"` does not; after a `cd` into
-git's folder that the reader cannot follow (`cd "$(git rev-parse --git-dir)"`, unquoted or not, `cd
-"$G"` with `G=$(git rev-parse --git-dir)`, `cd ~/…/.git/kaizen/state`), the paths that go through `kaizen`
-count. A substitution followed by Kaizen's folder (`"$(…)/kaizen/state/…"`, `"$(pwd)/.git/kaizen/…"`,
-which the reader drops) and `git rev-parse --git-path kaizen…` are refused on the text — and with them a
-read such as `ls "$(git rev-parse --git-dir)/kaizen"`, or a grep or a one-line commit message quoting that
-very pattern (a here-document message is free); `node $K status --json` names the folders. A command naming a state file with the old `.kaizen/state` path is refused, read or write, as
-in 1.4. Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, `find …
--delete`, a glob, `git clean -x`, `tar -C`), a symbolic link to it, a path an interpreter builds
+files is never refused. A variable the command sets to a literal value (`S=.git/kaizen/state`, `export
+S=…`, each item of a `for d in …` list) is expanded first, in the written paths and in `cd`/`pushd`
+targets, so `S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json` is refused and `for f in
+plugins/kaizen/docs/*.md; do sed -i … $f; done` is free. A path still unexpanded counts when its literal
+folder is a state folder (`.git/kaizen/state/branches/$K/reviews.json`; `pr/$N.json` is free while N is
+not set in the command and climbs nowhere), when the word goes through Kaizen's folder (`` `git rev-parse
+--git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or when it starts with a variable the command sets
+from a substitution toward `.git` or `kaizen` (`G=$(git rev-parse --git-common-dir); rm -rf "$G/kaizen"`)
+— a copy of the plugin to `"$TMPDIR/kaizen"` does not; after a `cd` into git's folder that the reader
+cannot follow (`cd "$(git rev-parse --git-dir)"`, unquoted or not, `cd "$G"` with `G=$(git rev-parse
+--git-dir)`, `cd ~/…/.git/kaizen/state`), the paths that go through `kaizen` count. A substitution followed
+by Kaizen's folder (`"$(…)/kaizen/state/…"`, `"$(pwd)/.git/kaizen/…"`, `/./` or `/../` between them, which
+the reader drops) and `git rev-parse --git-path kaizen…` are refused on the text, here-document bodies
+aside — and with them a read such as `ls "$(git rev-parse --git-dir)/kaizen"`, or a grep or a one-line
+commit message quoting that very pattern (a here-document message, or `git commit -F`, is free); `node $K
+status --json` names the folders. A command naming a state file with the old `.kaizen/state` path is
+refused, read or write, as in 1.4. Not seen: a command that never names the folder (`find .git -name
+reviews.json -exec …`, `find … -delete`, a glob, `git clean -x`), a target given as an option (`tar -C`,
+`cp -t`, `--target-directory=`), a symbolic link to it, a path an interpreter builds
 (`os.path.join`) — a guard rail against forgetfulness; the hard stops are on the forge
 ([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)). Every case
 the reviews of 1.5.0 probed is pinned by `tests/review.test.mjs` ("the state protection matrix").
