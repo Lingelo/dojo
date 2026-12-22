@@ -13,7 +13,8 @@ import { account } from '../scripts/ledger.mjs';
 
 const CONFIG = { '.kaizen/config.json': { docs_root: 'docs' }, 'src/a.js': 'export const a = 1;\n' };
 // Real path of a folder that may not exist yet (macOS: /var → /private/var; git reports the real one).
-const real = (p) => (existsSync(p) ? realpathSync(p) : join(real(dirname(p)), basename(p)));
+// The native form, as lib.mjs realPath: only it expands Windows' 8.3 short names (RUNNER~1 → runneradmin).
+const real = (p) => (existsSync(p) ? realpathSync.native(p) : join(real(dirname(p)), basename(p)));
 const lines = (file) => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
 // A worktree on a new branch, next to the main clone (factories put them anywhere).
