@@ -220,6 +220,16 @@ test('no-weakening: risk_lowered when a tier is lowered, its line removed (defau
     writeFiles(dir, { 'SPEC.md': spec('Risk: critical').replace('# Spec: Shop\n', '# Spec: Shop\n\n## Intro\n') });
     const moved = cli(dir, ['weakening', 'scan', '--json']).json.findings;
     assert.deepEqual(moved.map((f) => `${f.kind}: ${f.detail}`), ['risk_lowered: Risk critical → routine (no tier in the header: risk.default)']);
+    // The tier in effect, not one file's line (second review of 1.6.0): a new active delta spec, a Status flipped.
+    gitc(dir, ['checkout', '-q', '--', 'SPEC.md']);
+    writeFiles(dir, { 'SPEC-x.md': '# Spec Delta: X\n\nStatus: active\nRisk: exploration\n' });
+    const lowered = (args = []) => cli(dir, ['weakening', 'scan', '--json', ...args]).json.findings.map((f) => `${f.file}: ${f.detail}`);
+    assert.deepEqual(lowered(), ['SPEC-x.md: Risk in effect critical (SPEC.md) → exploration (SPEC-x.md)']);
+    writeFiles(dir, { 'SPEC-x.md': '# Spec Delta: X\n\nStatus: active\nRisk: critical\n', 'SPEC.md': spec(undefined) });
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'docs: x']);
+    writeFiles(dir, { 'SPEC-x.md': '# Spec Delta: X\n\nStatus: implemented\nRisk: critical\n' });
+    gitc(dir, ['add', 'SPEC-x.md']);
+    assert.deepEqual(lowered(['--staged']), ['SPEC-x.md: Risk in effect critical (SPEC-x.md) → routine (SPEC.md)']);
   } finally {
     cleanup(dir);
   }

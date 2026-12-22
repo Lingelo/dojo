@@ -236,7 +236,7 @@ runs: it is stopped with a request to commit apart.
 | `ci_disabled` | a CI job made non-blocking or off, a CI file deleted | `continue-on-error: true`, `allow_failure: true`, `if: false`, `when: never` |
 | `ci_step_removed` | fewer check commands in a CI file | `- run: npm test` removed |
 | `failure_ignored` | a check command made unable to fail, in CI, `package.json`, a Makefile or a task runner | `npm test \|\| true` |
-| `risk_lowered` | a spec's [risk tier](#risk-tiers) lowered, its `Risk:` line removed while `risk.default` is lower, or a lower one added to an existing spec (a new spec only declares its tier) | `Risk: critical` → `Risk: routine` |
+| `risk_lowered` | a spec's [risk tier](#risk-tiers) lowered (its header compared before and after), or the tier **in effect** lowered by switching specs: a new active delta spec, a `Status:` flipped, the plan pointing elsewhere | `Risk: critical` → `Risk: routine` |
 
 Test files are recognized by path (`tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`,
 `*_test.go`, `*Test.java`…, not fixtures nor snapshots); CI files are GitHub Actions, GitLab CI,

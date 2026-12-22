@@ -42,8 +42,8 @@ The rigour follows the risk, and the criteria carry their proof. A spec declares
 ### Changed
 - **The frozen contract covers the tier and the `verify` lines**: changing a spec's tier, or removing or
   changing a criterion's command, while building is stopped once then your call; adding one is free.
-- **No-weakening: `risk_lowered`** — a commit that lowers a spec's tier (a lower line, the line removed
-  while `risk.default` is lower, a lower one added to an existing spec), at the commit, at the end of the
+- **No-weakening: `risk_lowered`** — a commit that lowers a spec's tier (its header before and after) or
+  the tier in effect (a new active delta spec, a `Status:` flipped), at the commit, at the end of the
   turn and in `weakening scan`.
 - **Configuration loosening**: lowering `risk.default`, raising `risk.exploration_factor` or dropping a
   `risk.hints` entry is stopped like any other loosening.

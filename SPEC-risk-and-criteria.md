@@ -201,5 +201,7 @@ tier: its `risk` field; older events → `unknown`. The existing keys do not cha
 - At `exploration`, a review can make the push stricter than none: with no review, 300 lines go out;
   with a review whose verdict is blocked and nothing changed since, the push is stopped. Kept on purpose —
   a Critical finding is not ignored because the tier is low.
+- Switching the spec in effect (a new lower delta spec, a `Status:` flipped) is a `risk_lowered` at the
+  commit and at the end of the turn, not a contract stop at the edit: the contract reads one file.
 - The default hints are not anchored: `secret` matches `scripts/secrets.mjs`, `crypto` any path with the
   word. Only a warning; narrow `risk.hints` in the project's configuration.

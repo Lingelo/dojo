@@ -97,6 +97,7 @@ Known, and what to do:
 | ticking a box with `sed -i` | contract | Bash cannot be simulated | use the Edit tool |
 | updating `CONSTRAINTS.md` outside `Measured` after a ratchet | contract | the whole file is the bar | `/kaizen:constraints`, which opens it |
 | a spec refined after code was edited in the same session | contract | the first code edit freezes it | type `/kaizen:spec` again |
+| a `critical` delta spec marked `Status: implemented` on its branch | weakening (`risk_lowered`) | the tier in effect falls back to `SPEC.md`'s | mark it after the merge, as agent-skills does; or confirm |
 | a wrong `verify:` command fixed under a criterion while building | contract | removing or changing a criterion's command moves its proof | type `/kaizen:spec` (or `/kaizen:plan` for `tasks/`), or confirm once |
 | a spec's `Risk:` line corrected (a typo such as `Risk: rutine`, applied as `critical`) | contract, then weakening (`risk_lowered`) | an invalid tier is read as `critical`, so the fix lowers it | confirm once at the edit and once at the commit |
 ## A command could not be read within 3 s
