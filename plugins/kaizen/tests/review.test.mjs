@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { REVIEW_GATE, REVIEW_HOOKS, cleanup, cli, gitc, personaReview, tempRepo, writeFiles, statePath } from './helpers.mjs';
 
 function prePush(dir, command = 'git push -u origin feat/x') {
@@ -134,9 +134,16 @@ test('the ways around the new state folders found by the 1.5.0 review are refuse
     for (const name of ['quality.json', 'ledger.jsonl', 'friction.jsonl']) {
       assert.equal(preTool(dir, 'Write', { file_path: statePath(dir, name), content: '' }).status, 2, name);
     }
-    // A whole folder: removed, copied over.
+    // A whole folder: removed, copied over — the branch's own one before it exists included (third review).
     assert.equal(preTool(dir, 'Bash', { command: 'rm -rf .git/kaizen' }).status, 2);
     assert.equal(preTool(dir, 'Bash', { command: 'cp -r /tmp/forged/. .git/kaizen/state/' }).status, 2);
+    const key = basename(dirname(statePath(dir, 'reviews.json')));
+    assert.equal(preTool(dir, 'Bash', { command: `mkdir -p .git/kaizen/state/branches/${key} && cp /tmp/f/reviews.json .git/kaizen/state/branches/${key}/` }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: `cp -r /tmp/forged .git/kaizen/state/branches/${key}` }).status, 2);
+    // Through a variable set in the same command, or `~` (the reader expands neither).
+    assert.equal(preTool(dir, 'Bash', { command: `S=.git/kaizen/state/branches/${key}; echo {} > "$S/reviews.json"` }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'D=.git/kaizen/state; rm -rf $D/branches' }).status, 2);
+    assert.equal(preTool(dir, 'Bash', { command: 'cd ~/src/shop/.git/kaizen/state && echo {} > quality.json' }).status, 2);
     // A relative state.dir, reached as written in the configuration or from its parent.
     writeFiles(dir, { '.kaizen/config.local.json': { state: { dir: '../kz-custom-state' } } });
     assert.equal(preTool(dir, 'Bash', { command: 'echo {} > ../kz-custom-state/branches/k/reviews.json' }).status, 2);
@@ -153,6 +160,11 @@ test('the ways around the new state folders found by the 1.5.0 review are refuse
       'cat .git/kaizen/state/branches/k/reviews.json',
       'node plugins/kaizen/scripts/kaizen.mjs evidence --json && git status && cat src/state/phase.json',
       'rm .git/kaizen/state/pr/o-r-1.json',
+      // Claude Code's own commit form: a message in `$(cat <<'EOF' … EOF)`.
+      `git commit -q -m "$(cat <<'EOF'\nfix(kaizen): the evidence reads quality.json\n\nThe quality gate records the state it ran on.\nEOF\n)"`,
+      `git commit -m "$(printf 'fix(kaizen): quality.json records the state it ran on')"`,
+      'grep -n friction.jsonl .kaizen/config.json docs/x.md',
+      'node plugins/kaizen/scripts/kaizen.mjs evidence --json > "$TMPDIR/evidence"',
     ]) assert.equal(preTool(dir, 'Bash', { command: harmless }).status, 0, harmless);
     assert.equal(preTool(dir, 'Write', { file_path: join(dir, 'src', 'quality.json'), content: '{}' }).status, 0);
   } finally {

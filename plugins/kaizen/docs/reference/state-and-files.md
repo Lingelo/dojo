@@ -109,10 +109,12 @@ direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the
 them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
 interpreters' writes) and resolves each path, so a commit message or a grep naming the files is never
-refused. In the old `.kaizen/state/`, a command naming a state file is refused, read or write, as in 1.4.
-Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, a glob) or
-reaches it through `cd "$(…)"` without naming `kaizen` and `state` — a guard rail against forgetfulness;
-the hard stops are on the forge
+refused. A path it cannot resolve — through a variable set in the same command (`S=…; echo > "$S/…"`),
+`~`, or after a `cd` into `$(…)` — counts when the command names the state folder. A command naming a
+state file with the old `.kaizen/state` path is refused, read or write, as in 1.4.
+Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, `find … -delete`,
+a glob, `git clean -x`, `tar -C`), a symbolic link to it, a path an interpreter builds (`os.path.join`) —
+a guard rail against forgetfulness; the hard stops are on the forge
 ([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)).
 
 ## Outside the repository

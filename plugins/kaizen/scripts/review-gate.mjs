@@ -43,14 +43,13 @@ const isBash = !input.tool_name || input.tool_name === 'Bash';
 // Where the state lives (lib.mjs stateDirs, 1.5.0): `.git/kaizen/state/` and its `branches/` (the common
 // directory's, even from a linked worktree), Kaizen ≤ 1.4's `.kaizen/state/` (a file forged there would be
 // migrated in), and a `state.dir` / KAIZEN_STATE_DIR of the user's.
-// Kaizen ≤ 1.4's test stays as it was: a state file named with `.kaizen` (or the hooks' script) in the
-// command is refused, read or write. The 1.5.0 folders are not tested on the text — a commit message, a grep
-// or a path in the plugin's own folder name them all day — but on what the command writes: the shell
-// reader's paths (cd, pushd, subshells, git -C, `rm`, `cp`, `mv`, redirections, interpreters' writes),
-// resolved and compared with the folders (writesState below). The text only says "maybe": a state file's
-// name, or `kaizen` anywhere (`rm -rf .git/kaizen` names no file).
+// On the text, only what 1.4 refused and nothing that a commit message says in passing: a state file named
+// with the old `.kaizen/state` path (read or write), or the hooks' script. The folders themselves are
+// protected by what the command writes: the shell reader's paths (cd, pushd, subshells, git -C, `rm`, `cp`,
+// `mv`, redirections, interpreters' writes), resolved and compared with them (writesState below). The text
+// only says "maybe": a state file's name, or `kaizen` anywhere (`rm -rf .git/kaizen` names no file).
 const stateWrite = input.tool_name === 'Bash'
-  ? TAMPER.test(flat) && /\.kaizen|review-hooks\.mjs/.test(flat)
+  ? TAMPER.test(flat) && /\.kaizen[\\/]?state|review-hooks\.mjs/.test(flat)
   : /(^|[\\/])\.?kaizen[\\/]state[\\/]/i.test(filePath) && TAMPER.test(filePath);
 const maybeCustomState = !stateWrite && (input.tool_name === 'Bash' ? TAMPER.test(flat) || /kaizen/i.test(flat) : TAMPER.test(filePath));
 const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
@@ -71,33 +70,45 @@ function askUser(reason, safe, context = null) {
 if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(flat))) process.exit(0);
 
 // Does this tool call write in the folders this checkout's state really uses (a custom state.dir included)?
-// Write/Edit: the file's path. Bash: every path the command writes or removes — inside a state folder, the
-// folder itself, or a folder above it inside git's (`rm -rf .git/kaizen`, never the working tree: `cp -r
-// t/. .` is no tampering), or a path through `$KAIZEN_STATE_DIR`, which the reader cannot expand.
-// `cd "$(git rev-parse --git-dir)"` cannot be followed either: with `$(…)` or backticks, a state file's
-// name with `kaizen` and `state` as path segments and git named is refused on the text, as a guess.
+// Write/Edit: the file's path. Bash: every path the command writes or removes —
+// - in a state folder: the hooks' files (TAMPER), or anything without an extension, a folder, existing or
+//   not (`mkdir -p …/branches/<key> && cp forged …/branches/<key>/`); not `pr/<n>.json`, deleted to start
+//   a follow-up over, nor `gate.json` (`kaizen gate off` exists);
+// - a state folder itself, or a folder above one inside git's own (`rm -rf .git/kaizen`), never the
+//   working tree (`cp -r t/. .` is no tampering);
+// - a path the reader cannot expand — `$S/…`, `~/…`, `$KAIZEN_STATE_DIR/…` — in a command that names
+//   `kaizen` (or KAIZEN_STATE_DIR, which the flattened command spells without `$`): the hooks' files or a
+//   folder. A variable is only set in the same command (the Bash tool keeps no shell state), so a project
+//   file of the same name written through `$OUT` elsewhere is not concerned.
+// A `cd`/`pushd` the reader cannot follow — into `$(git rev-parse --git-dir)`, backticks, `$VAR` or `~` —
+// leaves the next paths relative to the wrong folder: only then, a state file's name with `kaizen` and
+// `state` as path segments is refused on the text (a commit message has no such `cd`).
+const SEGMENT = (w) => new RegExp(`(^|[\\s/\\\\;&|()<>=])${w}($|[\\s/\\\\;&|()<>])`, 'i');
+const CD_SUBST = /(^|[\s;&|(])(cd|pushd)\s+["']?[$`~]/;
 async function writesState(root) {
   const { resolve, sep } = await import('node:path');
+  const { execFileSync } = await import('node:child_process');
   const { stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
   const norm = (p) => (process.platform === 'win32' ? resolve(p).toLowerCase() : resolve(p));
-  const dirs = [...new Set([d.shared, d.worktree].map(norm))];
-  const inGit = (p) => /(^|[\\/])[^\\/]*\.git([\\/]|$)/i.test(p);
-  // Inside a folder: the hooks' files (TAMPER) or a whole sub-folder (`cp -r forged/. …/branches/k/`); a
-  // `pr/<n>.json` deleted to start a follow-up over, or `gate.json` (`kaizen gate off` exists), are not.
-  const { existsSync, statSync } = await import('node:fs');
-  const isDir = (p) => existsSync(p) && statSync(p).isDirectory();
+  const dirs = [...new Set([d.shared, d.branch, d.worktree, d.legacy].map(norm))];
+  let gits = [];
+  try {
+    gits = execFileSync('git', ['rev-parse', '--git-dir', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(/\r?\n/).map((g) => norm(resolve(root, g)));
+  } catch {}
+  const inGit = (x) => gits.some((g) => x === g || x.startsWith(g + sep));
+  const folderOrState = (p) => TAMPER.test(p) || !/\.[a-z0-9]+$/i.test(p);
+  const unexpanded = (p) => /\$|(^|[\\/])~([\\/]|$)/.test(p);
   const isProtected = (p) => {
-    // Through `$KAIZEN_STATE_DIR` (not expanded): a hooks' file, or anything without an extension — a folder.
-    if (/kaizen_state_dir/i.test(p)) return TAMPER.test(p) || !/\.[a-z]+$/i.test(p);
+    // A state file's name needs `kaizen` in the command; a folder, the state folder spelled out in it.
+    if (unexpanded(p)) return TAMPER.test(p) ? /kaizen/i.test(flat) : folderOrState(p) && /kaizen[\\/]*state|git[\\/]+kaizen|kaizen_state_dir/i.test(flat);
     const x = norm(p);
-    return dirs.some((dir) => x === dir || (x.startsWith(dir + sep) && (TAMPER.test(x) || isDir(x))) || (dir.startsWith(x + sep) && inGit(x)));
+    return dirs.some((dir) => x === dir || (x.startsWith(dir + sep) && folderOrState(x.slice(dir.length))) || (dir.startsWith(x + sep) && inGit(x)));
   };
   if (input.tool_name !== 'Bash') return isProtected(resolve(input.cwd || root, filePath));
   const { bashWritesIn } = await import('./shell.mjs');
   if (bashWritesIn(command, input.cwd || root, isProtected).length) return true;
-  const SEGMENT = (w) => new RegExp(`(^|[\\s/\\\\;&|()<>=])${w}($|[\\s/\\\\;&|()<>])`, 'i');
-  return /\$\(|`/.test(command) && TAMPER.test(flat) && /\bgit\b/i.test(flat) && SEGMENT('kaizen').test(flat) && SEGMENT('state').test(flat);
+  return CD_SUBST.test(command) && TAMPER.test(flat) && SEGMENT('kaizen').test(flat) && SEGMENT('state').test(flat);
 }
 // Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
 let reading = 'push';
