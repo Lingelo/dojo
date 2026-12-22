@@ -109,12 +109,15 @@ direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the
 them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
 interpreters' writes) and tests each path it writes on its own, so a commit message or a grep naming the
-files is never refused. A path the reader cannot expand counts when the word itself goes through
-`kaizen` (`"$G/kaizen"`, `` `git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or starts
-with a variable the same command sets toward `.git` or `kaizen` (`S=.git/kaizen/state; echo > "$S/…"`);
-after a `cd` into `$(git rev-parse …)` or `~/…/.git/kaizen/…`, the paths that go through `kaizen` count. A
+files is never refused. A path the reader cannot expand counts when its literal folder is a state folder
+(`.git/kaizen/state/branches/$K/reviews.json`), when the word goes through Kaizen's folder
+(`` `git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or when it starts with a variable
+the same command sets toward `.git` or `kaizen` (`S=.git/kaizen/state; echo > "$S/…"`) — a copy of the
+plugin to `"$TMPDIR/kaizen"` does not; after a `cd` into git's folder that the reader cannot follow
+(`cd "$(git rev-parse --git-dir)"`, `cd ~/…/.git/kaizen/state`), the paths that go through `kaizen` count. A
 substitution followed by Kaizen's folder (`"$(…)/kaizen/state/…"`, which the reader drops) is refused on
-the text, a read such as `ls "$(git rev-parse --git-dir)/kaizen"` with it — `node $K status --json` names
+the text — and with it a read such as `ls "$(git rev-parse --git-dir)/kaizen"`, or a grep or a one-line
+commit message quoting that very pattern (a here-document message is free); `node $K status --json` names
 the folders. A command naming a state file with the old `.kaizen/state` path is refused, read or write, as
 in 1.4. Not seen: a command that never names the folder (`find .git -name reviews.json -exec …`, `find …
 -delete`, a glob, `git clean -x`, `tar -C`), a symbolic link to it, a path an interpreter builds

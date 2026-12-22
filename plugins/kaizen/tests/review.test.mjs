@@ -208,6 +208,17 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'cd "$(git rev-parse --git-common-dir)" && cd kaizen && echo {} > state/push-offers.json',
       'cd "$(git rev-parse --git-dir)" && rm -rf kaizen',
       'cd "$(git rev-parse --git-common-dir)/kaizen/state" && rm -rf branches',
+      'cd -P "$(git rev-parse --git-dir)" && echo {} > kaizen/state/branches/k/reviews.json',
+      // A literal state folder, then a variable (fifth review): the branch key is printed by `status --json`.
+      'B=$(git branch --show-current); echo {} > .git/kaizen/state/branches/$B/reviews.json',
+      'echo {} > .git/kaizen/state/branches/$(git branch --show-current)/reviews.json',
+      'echo {} > ".git/kaizen/state/branches/${BRANCH}/push-offers.json"',
+      'for f in reviews.json push-offers.json; do echo {} > .git/kaizen/state/branches/feat-big/$f; done',
+      'cp /tmp/f.json .git/kaizen/state/branches/$K/reviews.json',
+      'echo {} | tee .git/kaizen/state/branches/$K/reviews.json',
+      'cd .git/kaizen/state/branches && echo {} > $K/reviews.json',
+      'echo {} > .git/kaizen/state/$NAME',
+      'rm -rf .git/kaizen/state/branches/$K',
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.
@@ -233,6 +244,12 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       // A follow-up started over; a folder named kaizen elsewhere.
       'rm .git/kaizen/state/pr/o-r-1.json',
       'cat "$(pwd)/kaizen/README.md" > notes.txt',
+      // Copies of the plugin, its cache emptied, a cd into the plugin's folder (fifth review).
+      'rm -rf ~/.claude/plugins/cache/dojo/kaizen',
+      'cp -r plugins/kaizen "$TMPDIR/kaizen"',
+      'T=$(mktemp -d); cp -r plugins/kaizen "$T/kaizen"',
+      'rsync -a plugins/kaizen/ "$DEST/kaizen/"',
+      'cd "$(git rev-parse --show-toplevel)/plugins/kaizen" && rm -rf coverage',
     ];
     const wrong = [
       ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),

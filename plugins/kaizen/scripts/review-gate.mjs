@@ -76,21 +76,27 @@ if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(fla
 //   existing or not (`mkdir -p …/branches/<key> && cp …`) — not `pr/<n>.json`, deleted to start a follow-up
 //   over, nor `gate.json` (`kaizen gate off` exists); a state folder itself; a folder above one inside git's
 //   own (`rm -rf .git/kaizen`), never the working tree (`cp -r t/. .`);
-// - not expandable by the reader (`$…`, backticks, `~`): the hooks' files or a folder, when the word itself
-//   goes through a `kaizen` segment (`"$G/kaizen"`, `` `git rev-parse --git-dir`/kaizen/state/… ``) or
-//   KAIZEN_STATE_DIR, or starts with a variable this command sets to a path through `kaizen` or `.git`
-//   (`S=.git/kaizen/state; … "$S/reviews.json"`; the Bash tool keeps no shell state between calls);
-// - after a `cd`/`pushd` the reader cannot follow, into git's folder or Kaizen's (`cd "$(git rev-parse
-//   --git-dir)"`, `cd ~/…/.git/kaizen/state`): the paths it resolved against the wrong folder, when they go
-//   through `kaizen` (or, the cd target being in Kaizen's folder, any of the hooks' files or folder).
+// - not expandable by the reader (`$…`, backticks, `~`) — the reader resolves the path against the cwd
+//   first, so `<cwd>/.git/kaizen/state/branches/$K/reviews.json` arrives as one string: its literal folder
+//   before the first `$` is tested as a resolved path (inside a state folder: refused, whatever follows);
+//   then the unexpanded word, the hooks' files or a folder, when it goes through Kaizen's folder
+//   (`` `git rev-parse --git-dir`/kaizen/state/… ``, `…/.git/kaizen`) or KAIZEN_STATE_DIR, or starts with a
+//   variable this command sets toward it (`S=.git/kaizen/state; … "$S/reviews.json"`, `G=$(git rev-parse
+//   --git-common-dir); rm -rf "$G/kaizen"`; the Bash tool keeps no shell state between calls) — a copy to
+//   `"$TMPDIR/kaizen"` or `~/.claude/plugins/cache/dojo/kaizen` is no state;
+// - after a `cd`/`pushd` the reader cannot follow, into git's folder (`cd "$(git rev-parse --git-dir)"`,
+//   `cd ~/…/.git/kaizen/state`; not `cd "$(git rev-parse --show-toplevel)/plugins/kaizen"`): the paths it
+//   resolved against the wrong folder, when they go through `kaizen` (or, the cd target being Kaizen's
+//   state folder, any of the hooks' files or folder).
 // A redirection into `"$(…)/kaizen/state/…"` is dropped by the reader: a substitution followed by Kaizen's
 // folder (`)/kaizen`, `)/kaizen/state` as a whole word, or `)/kaizen/state/…`) is refused on the text — the
 // one text test, which no commit scope `(kaizen)` and no `"$(pwd)/kaizen/README"` matches. A read such as
 // `ls "$(git rev-parse --git-dir)/kaizen"` is refused with it: `kaizen status --json` names the folders.
-const KAIZEN_SEGMENT = /(^|[\\/])kaizen([\\/]|$)/i;
+const KAIZEN_FOLDER = /(^|[\\/])kaizen[\\/]+state([\\/]|$)|\.git[\\/]+kaizen([\\/]|$)/i;
 const SUBST_THEN_KAIZEN = /[)`][\\/]+kaizen([\\/]+state)?[\\/]*([\s;&|<>]|$)|[)`][\\/]+kaizen[\\/]+state[\\/]/i;
 const UNEXPANDED = /[$`]|(^|[\\/])~([\\/]|$)/;
 const TOWARD_STATE = /kaizen|\.git\b|git\s+rev-parse/i;
+const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absolute-git-dir)\b/i;
 async function writesState(root) {
   const { relative, resolve, sep } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
@@ -109,6 +115,11 @@ async function writesState(root) {
     const x = norm(p);
     return dirs.some((dir) => x === dir || (x.startsWith(dir + sep) && folderOrState(x.slice(dir.length))) || (dir.startsWith(x + sep) && inGit(x)));
   };
+  // A folder in (or above, inside git's) a state folder: whatever is written under it is.
+  const resolvedFolder = (p) => {
+    const x = norm(p);
+    return dirs.some((dir) => x === dir || x.startsWith(dir + sep) || (dir.startsWith(x + sep) && inGit(x)));
+  };
   if (input.tool_name !== 'Bash') return resolved(resolve(cwd, filePath));
 
   const { bashWritesIn, shellCommands } = await import('./shell.mjs');
@@ -116,15 +127,21 @@ async function writesState(root) {
   // Variables this command sets toward git's or Kaizen's folder (each alternative bounded: linear).
   const toward = new Set();
   for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
-  // `cd`/`pushd` targets the reader cannot follow, toward git's or Kaizen's folder.
-  const cds = shellCommands(command).filter((c) => /^(cd|pushd)$/.test(c.words[0]) && UNEXPANDED.test(c.words[1] || '') && TOWARD_STATE.test(c.words[1]));
-  const cdIntoKaizen = cds.some((c) => KAIZEN_SEGMENT.test(c.words[1]));
+  // `cd`/`pushd` targets (the first word that is no option: `cd -P …`) the reader cannot follow, toward git's.
+  const cds = shellCommands(command)
+    .filter((c) => /^(cd|pushd)$/.test(c.words[0]))
+    .map((c) => c.words.slice(1).find((w) => !w.startsWith('-')) || '')
+    .filter((t) => UNEXPANDED.test(t) && CD_TOWARD_GIT.test(t));
+  const cdIntoKaizen = cds.some((t) => KAIZEN_FOLDER.test(t));
   const isProtected = (p) => {
     const at = p.search(UNEXPANDED);
     if (at >= 0) {
+      // The literal folder before the unexpanded part: `.git/kaizen/state/branches/$K/…` is in a state folder.
+      const head = p.slice(0, at).replace(/[\\/]+[^\\/]*$/, '');
+      if (head && resolvedFolder(head)) return true;
       const word = p.slice(at);
       const variable = /^\$\{?([A-Za-z_]\w*)/.exec(word)?.[1];
-      return folderOrState(word) && (KAIZEN_SEGMENT.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
+      return folderOrState(word) && (KAIZEN_FOLDER.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
     }
     if (resolved(p)) return true;
     if (!cds.length) return false;
