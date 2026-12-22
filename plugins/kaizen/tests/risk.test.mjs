@@ -94,6 +94,7 @@ test('exploration: an unreviewed push within max_unreviewed_lines × exploration
     assert.equal(r.stdout, '', 'let through, no prompt');
     assert.deepEqual(events(small).map((e) => [e.kind, e.risk]), [['exploration_unreviewed', 'exploration']]);
     assert.match(cli(small, ['review', 'check']).json.reason, /risk exploration: 301 line\(s\).*within 400/);
+    assert.equal(cli(small, ['metrics', '--no-github']).json.friction.push.exploration_unreviewed, 1);
     r = push(big);
     assert.equal(r.code, 2, 'beyond the ceiling: stopped as today');
     assert.match(r.stderr, /no review recorded.*risk exploration: 451 lines on the branch, beyond 400/);
@@ -120,6 +121,7 @@ test('critical: reviewed and covering HEAD, every push still asks the person; by
     assert.ok(asks(push(dir)), 'every time, not once');
     assert.equal(push(dir, { permission_mode: 'bypassPermissions' }).code, 2, 'nobody to ask: refused');
     assert.ok(events(dir).some((e) => e.kind === 'critical_confirm' && e.risk === 'critical'));
+    assert.equal(cli(dir, ['metrics', '--no-github']).json.friction.push.critical_confirm, 3, 'metrics counts each confirmation asked');
     writeFiles(dir, { 'a.js': '1\n2\n3\n4\n' });
     gitc(dir, ['commit', '-qam', 'feat: one more']);
     r = push(dir);

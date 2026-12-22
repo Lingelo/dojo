@@ -344,6 +344,10 @@ export function friction(root, from) {
       // Share of pushes that went out without a review (a declined prompt included) rather than after
       // one: a rising share means the review is felt as a tax.
       skip_share: recorded + skipped ? round(skipped / (recorded + skipped), 2) : null,
+      // Risk tiers (1.6.0): reviewed pushes of critical work the person was asked to confirm, and
+      // exploration pushes let out without a review under the larger ceiling.
+      critical_confirm: count((e) => e.gate === 'push' && e.kind === 'critical_confirm'),
+      exploration_unreviewed: count((e) => e.gate === 'push' && e.kind === 'exploration_unreviewed'),
     },
     reviews_recorded: recorded,
     quality: { blocked: count((e) => e.gate === 'quality' && e.kind === 'blocked'), released: count((e) => e.gate === 'quality' && e.kind === 'released'), escalated: count((e) => e.gate === 'quality' && e.kind === 'escalated'), by_check: checks },
