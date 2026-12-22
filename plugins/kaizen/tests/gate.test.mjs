@@ -125,7 +125,8 @@ test('gate off: the escape hatch, and the state is ignored by git', () => {
   cli(dir, ['gate', 'off']);
   assert.equal(stop(dir).status, 0);
   edit(dir, 'app.js');
-  assert.equal(execGit(dir, ['status', '--porcelain', '.kaizen/state']), '');
+  // The state lives under .git: nothing in the working tree, whatever git ignores or not.
+  assert.equal(execGit(dir, ['status', '--porcelain', '--ignored']), '');
   cleanup(dir);
 });
 const execGit = (dir, args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' }).stdout.trim();

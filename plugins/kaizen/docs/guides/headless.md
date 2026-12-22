@@ -111,7 +111,8 @@ LOG="${TMPDIR:-/tmp}/factory-$(printf %s "$BRANCH" | tr '/' '-').log"
 
 git -C "$REPO" fetch -q origin
 git -C "$REPO" worktree add -q -b "$BRANCH" "$WT" origin/main
-trap 'git -C "$REPO" worktree remove --force "$WT"' EXIT   # the state survives it
+# The state survives the removal; a worktree left dirty is kept, to look at what the job did not commit.
+trap 'git -C "$REPO" worktree remove "$WT" 2>/dev/null || echo "worktree kept: $WT" >&2' EXIT
 cd "$WT"
 node "$K" doctor --strict >/dev/null || { node "$K" doctor; exit 1; }
 

@@ -140,5 +140,5 @@
 <text class="small" x="680" y="497" text-anchor="start">· branch up to date</text>
 <text class="small" x="680" y="512" text-anchor="start">· PR quiet for ≥ 5 min (settle_seconds 300)</text>
 <text class="small" x="680" y="527" text-anchor="start">· no review on its way (👀, "reviewing…")</text>
-<text class="small" x="36" y="620" text-anchor="start">Kaizen messages carry &lt;!-- kaizen --&gt; and are context, never feedback. State: .kaizen/state/pr/&lt;owner&gt;-&lt;repo&gt;-&lt;n&gt;.json (delete it to start over).</text>
+<text class="small" x="36" y="620" text-anchor="start">Kaizen messages carry &lt;!-- kaizen --&gt; and are context, never feedback. State: .git/kaizen/state/pr/&lt;owner&gt;-&lt;repo&gt;-&lt;n&gt;.json (delete it to start over).</text>
 </svg>

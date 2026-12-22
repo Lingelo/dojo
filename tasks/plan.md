@@ -41,7 +41,7 @@ step.
 - [x] Contract tests green (`contracts.test.mjs`), key set pinned
 
 ### Phase 3: Docs and release
-- [ ] Task 5: headless guide, factory.md, every reference page, READMEs, CHANGELOG, 1.5.0, CLAUDE.md
+- [x] Task 5: headless guide, factory.md, every reference page, READMEs, CHANGELOG, 1.5.0, CLAUDE.md
 
 ### Checkpoint: Complete
 - [ ] All success criteria of SPEC-kaizen-factory.md met; review recorded; pushed by Claude

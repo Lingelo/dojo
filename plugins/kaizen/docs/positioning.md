@@ -1,6 +1,6 @@
 # Kaizen — positioning
 
-*Kaizen 1.4.1 with agent-skills 0.6.19 (December 12, 2026); the comparison with other tools dates from
+*Kaizen 1.5.0 with agent-skills 0.6.19 (December 22, 2026); the comparison with other tools dates from
 November 11, 2026.*
 
 Kaizen is not a method of its own. The method is Addy Osmani's
@@ -51,6 +51,11 @@ agent-skills does not do: enforcement, memory, PR follow-up and measurement.
   enough to bypass a hook. The frozen contract and no weakening keep the agent from quietly moving the
   goalposts it can see; acceptance scenarios it cannot see, run by someone else, belong to the
   [factory around Kaizen](concepts/factory.md). `kaizen weakening scan` in CI closes part of the gap.
+- **Not a factory.** Kaizen can be driven by one — headless phases, state that survives disposable
+  worktrees, and [`kaizen evidence`](reference/cli.md#evidence---json---base-ref), a JSON contract
+  (`kaizen.evidence/1`) that says whether a branch looks ready by Kaizen's standards
+  ([headless guide](guides/headless.md)) — but it orchestrates nothing, hides no scenario and decides
+  no merge.
 - **Gates in Claude Code only.** Other agents get agent-skills' skills and the learnings as Markdown; the quality gate, the review record and the read-back need Claude Code's hooks.
 - **Two sources.** agent-skills is maintained upstream; dojo syncs it by pull request, reviewed before
   it reaches users.

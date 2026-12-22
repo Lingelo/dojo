@@ -95,9 +95,9 @@
 <rect class="skill" x="36" y="292" width="230" height="48" rx="8" stroke-width="1.5"/>
 <text class="label" x="151" y="320" text-anchor="middle">hooks · CLI</text>
 <rect class="state" x="296" y="292" width="350" height="48" rx="10" stroke-width="1.5"/>
-<text class="t12 mono" x="471" y="320" text-anchor="middle">.kaizen/state/ (git-ignored)</text>
+<text class="t12 mono" x="471" y="320" text-anchor="middle">.git/kaizen/state/ (never versioned)</text>
 <rect class="plain" x="678" y="292" width="386" height="48" rx="8" stroke-width="1.5"/>
-<text class="t12" x="871" y="320" text-anchor="middle">gates · watch · metrics · cost</text>
+<text class="t12" x="871" y="320" text-anchor="middle">gates · watch · metrics · cost · evidence</text>
 <path class="line accent" d="M266,316 L296,316" marker-end="url(#h-accent)"/>
 <path class="line blue" d="M646,316 L678,316" marker-end="url(#h-blue)"/>
 <rect class="agent" x="36" y="356" width="230" height="48" rx="8" stroke-width="1.5"/>

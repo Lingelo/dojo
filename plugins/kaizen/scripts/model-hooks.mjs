@@ -4,7 +4,7 @@
 //
 //   --record   (SessionStart, PostModelSwitch): the session's model, from SessionStart's `model` (optional:
 //              Claude Code omits it in some sessions, `-p` included) or PostModelSwitch's `to_model` (every
-//              `/model` switch, fallback and resume), kept in `.kaizen/state/session-model.json`.
+//              `/model` switch, fallback and resume), kept in `session-model.json` (the checkout's state).
 //   --command  (UserPromptExpansion on /kaizen:build and /kaizen:build-fork, typed by the user):
 //              - /kaizen:build with `models.enabled`, on another model family than `models.build`: a warning
 //                to the user (`systemMessage`), the build goes on. The model is the one recorded, else the

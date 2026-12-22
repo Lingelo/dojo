@@ -95,11 +95,11 @@ page, READMEs, positioning, CHANGELOG, version 1.5.0, the repository's CLAUDE.md
 changes.
 
 **Acceptance criteria:**
-- [ ] `docs/guides/headless.md` with a runnable minimal orchestrator; factory.md: no push nor code by the orchestrator, PR refused without a ready evidence
-- [ ] features, cli, configuration, state-and-files, troubleshooting, README, positioning, CHANGELOG, CLAUDE.md updated
+- [x] `docs/guides/headless.md` with a runnable minimal orchestrator; factory.md: no push nor code by the orchestrator, PR refused without a ready evidence
+- [x] features, cli, configuration, state-and-files, troubleshooting, README, positioning, CHANGELOG, CLAUDE.md updated
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 1–4
 

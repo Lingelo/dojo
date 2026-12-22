@@ -7,7 +7,7 @@
 //   --stop      (Stop): the turn that loaded the review skill has ended — its last message is the review;
 //               the verdict is read from it and the reviewed tree recorded.
 //   --heartbeat (SessionStart): records that Claude Code runs Kaizen's hooks in this repo
-//               (`.kaizen/state/hooks-seen.json`), read by `kaizen doctor`.
+//               (`hooks-seen.json`, shared state), read by `kaizen doctor`.
 // Always exit 0: these hooks observe, they block nothing. Inactive outside a Kaizen repo.
 
 import { readFileSync } from 'node:fs';
