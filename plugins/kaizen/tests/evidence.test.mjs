@@ -38,7 +38,7 @@ test('the JSON carries exactly the keys of kaizen.evidence/1', () => {
     assert.equal(json.risk, 'routine', 'no Risk line: risk.default');
     assert.deepEqual(json.criteria.map((c) => [c.text, c.verify, c.status]), [['Totals are exact to the cent', null, 'no_verify'], ['A refund restores the stock', null, 'no_verify']]);
     assert.deepEqual(json.spec, { path: 'SPEC.md', criteria_total: 2, criteria_with_verify: 0 });
-    assert.equal(json.learnings.candidates, null);
+    assert.equal(json.learnings.candidates, 0, 'no friction, no inbox: no candidate (1.7.0)');
   } finally {
     cleanup(dir);
   }
@@ -60,7 +60,7 @@ test('ready only when a review that lets the push out covers HEAD: exit 0, other
     assert.equal(r.json.review.head_reviewed, true);
     assert.equal(r.json.review.sha, r.json.head);
     assert.equal(r.json.review.model, null, 'no model seen by the hook');
-    assert.equal(r.json.review.findings, null);
+    assert.equal(r.json.review.findings, 0, 'Critical: None — no finding (findingsOf, 1.7.0)');
 
     writeFiles(dir, { 'app.js': 'a\nb\nc\n' });
     gitc(dir, ['commit', '-qam', 'feat: one more line']);
@@ -74,6 +74,7 @@ test('ready only when a review that lets the push out covers HEAD: exit 0, other
     assert.equal(r.code, 3);
     assert.equal(r.json.review.head_reviewed, true);
     assert.match(r.json.missing.join('\n'), /Critical/);
+    assert.equal(r.json.review.findings, 1, 'one Critical finding counted');
   } finally {
     cleanup(dir);
   }
@@ -217,7 +218,7 @@ test('status --json is a contract too: schema, state folders, next command and w
   try {
     const { json } = cli(dir, ['status', '--json']);
     assert.equal(json.schema, 'kaizen.status/1');
-    assert.deepEqual(Object.keys(json.state), ['shared', 'branch', 'worktree']);
+    assert.deepEqual(Object.keys(json.state), ['shared', 'branch', 'worktree', 'inbox'], 'inbox added in 1.7.0: the folder a factory drops reports into');
     assert.equal(typeof json.next[0].command, 'string');
     assert.equal(typeof json.next[0].why, 'string');
   } finally {

@@ -33,11 +33,11 @@ measures. Test first at each step.
 ## Task List
 
 ### Phase 1: The loop that learns
-- [ ] Task 13: the hooks record a signature, the findings, the files; `findingsOf`; `quality.cleared`
-- [ ] Task 14: `learn suggest` / `learn decide`, the inbox and its protection, `status`, `evidence`, the skill
+- [x] Task 13: the hooks record a signature, the findings, the files; `findingsOf`; `quality.cleared`
+- [x] Task 14: `learn suggest` / `learn decide`, the inbox and its protection, `status`, `evidence`, the skill
 
 ### Checkpoint: Learning loop
-- [ ] `node --test plugins/kaizen/tests/learn.test.mjs` and the full suite green
+- [x] `node --test plugins/kaizen/tests/learn.test.mjs` and the full suite green
 
 ### Phase 2: The measured reviewer
 - [ ] Task 15: harness (cases, scoring, judge, compare, run), shipped dojo cases

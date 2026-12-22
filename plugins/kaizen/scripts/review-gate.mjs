@@ -33,7 +33,9 @@ const maybePush = (f) => PUSH.test(f) && /git/i.test(f);
 // The files only the hooks write: what the gates decide on, and since 1.5.0 what `kaizen evidence` reports
 // to a factory (the quality result, the friction and cost logs and the ledger's cursor).
 // 1.6.0: the criteria's recorded run (a forged `pass` would make a critical branch ready) and the practices.
-const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits|quality|ledger-cursor|criteria|practices)\.json|(friction|ledger)\.jsonl|review-hooks\.mjs/;
+// 1.7.0: the inbox, where a factory drops defect reports (`kaizen learn suggest`): the generator does not file
+// its own (a list entry — shell.mjs stays frozen).
+const TAMPER = /(reviews|review-pending|hooks-seen|push-offers|phase|gate-offers|session-edits|quality|ledger-cursor|criteria|practices)\.json|(friction|ledger)\.jsonl|review-hooks\.mjs|(^|[\\/])inbox([\\/]|$)/;
 // The frozen contract is opened by the user only (a typed /kaizen:spec, or `contract open` in a terminal);
 // the gates' private modes and offers are the hooks' own: Claude running them is refused.
 // A script calling the state writers (setPhase, writeState, gateOffer) directly is refused too. The cheap
@@ -291,8 +293,8 @@ try {
     logFriction(root, { gate: 'state', kind: 'refused', source: 'claude' });
     process.stderr.write(
       '[kaizen] Kaizen\'s gate state (reviews.json, review-pending.json, hooks-seen.json, push-offers.json, phase.json, ' +
-        'gate-offers.json, session-edits.json, quality.json, criteria.json, practices.json, the friction and cost logs) is only written by the hooks and the CLI, and the frozen contract is only opened by the user. ' +
-        'To read the state: `review status`, `contract status`, `criteria`, `evidence`, `metrics`, `cost`; to record the criteria: `criteria --run`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
+        'gate-offers.json, session-edits.json, quality.json, criteria.json, practices.json, the friction and cost logs) is only written by the hooks and the CLI, the inbox (inbox/) only by the factory, and the frozen contract is only opened by the user. ' +
+        'To read the state: `review status`, `contract status`, `criteria`, `evidence`, `metrics`, `cost`, `learn suggest`; to record the criteria: `criteria --run`; to decide on a learning candidate: `learn decide`. To push without a review: push, and the user confirms it in Claude Code\'s prompt. ' +
         'To change the contract: the user types /kaizen:spec (or confirms your change in Claude Code\'s prompt).\n',
     );
     process.exit(2);

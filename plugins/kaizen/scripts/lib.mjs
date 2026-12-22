@@ -114,6 +114,11 @@ export const STATE_SCOPES = {
   // 1.6.0: the last run of `kaizen criteria --run`, the doubt and security practices seen run.
   'criteria.json': 'branch',
   'practices.json': 'branch',
+  // 1.7.0: the learning loop — the decisions on candidates, the inbox a factory drops defect reports into —
+  // and the reviewer evaluation's runs.
+  'learn-candidates.json': 'shared',
+  inbox: 'shared',
+  evals: 'shared',
 };
 const scopeOf = (name) => STATE_SCOPES[String(name).split(/[\\/]/)[0]] || 'worktree';
 

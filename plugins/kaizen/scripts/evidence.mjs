@@ -15,6 +15,7 @@ import { contractOf } from './contract.mjs';
 import { criteriaStatus, linesSince, readCriteria } from './criteria.mjs';
 import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { loadLearnings } from './learnings.mjs';
+import { candidatesOf } from './learn.mjs';
 import { readFriction } from './metrics.mjs';
 import { currentBranch } from './review-state.mjs';
 import { collectChanges, findWeakening } from './weakening.mjs';
@@ -72,7 +73,8 @@ export function evidence(root, { base: explicit = null } = {}) {
   if (!branch) missing.push('detached HEAD: no branch, so no review can be recorded — check out a branch');
   else if (!rec) missing.push(`no review recorded for ${branch}: run /kaizen:review (or the kaizen:code-reviewer persona) before the PR`);
   if (rec?.verdict === 'blocked') missing.push('the last review found Critical issues (verdict blocked): fix them, then review again');
-  const review = { recorded: Boolean(rec), head_reviewed: headReviewed, sha: rec?.head || null, at: rec?.at || null, model: rec?.model ?? null, findings: null };
+  const review = { recorded: Boolean(rec), head_reviewed: headReviewed, sha: rec?.head || null, at: rec?.at || null, model: rec?.model ?? null, findings: rec?.findings ? (Number(rec.findings.critical) || 0) + (Number(rec.findings.required) || 0) : null };
+  // findings: the Critical and Required findings the review hook counted (findingsOf, 1.7.0); null for a review recorded before.
 
   // Risk critical: every success criterion proven by its command on HEAD's content — and at least one.
   if (rk.tier === 'critical') {
@@ -121,6 +123,13 @@ export function evidence(root, { base: explicit = null } = {}) {
     cited = loadLearnings(root).map((l) => l.rel).filter((p) => written.includes(p)).sort();
   } catch {}
 
+  // Learning candidates (1.7.0): the branch's pending ones (`kaizen learn suggest`) and the inbox reports naming
+  // it. Information for the factory, never a condition of `ready`. null when they cannot be read.
+  let candidates = null;
+  try {
+    candidates = candidatesOf(root, branch);
+  } catch {}
+
   return {
     schema: EVIDENCE_SCHEMA,
     repo: root,
@@ -135,7 +144,7 @@ export function evidence(root, { base: explicit = null } = {}) {
     weakening,
     friction: { events: events.length, by_kind },
     cost,
-    learnings: { cited, candidates: null },
+    learnings: { cited, candidates },
     ready: missing.length === 0,
     missing,
   };
@@ -148,7 +157,7 @@ export function formatEvidence(e) {
   const passed = e.criteria.filter((c) => c.status === 'pass').length;
   lines.push(`  · risk: ${e.risk ?? 'invalid (applied as critical)'} · spec: ${e.spec.path ? `${e.spec.path} (${e.spec.criteria_total} criteria, ${e.spec.criteria_with_verify} with verify, ${passed} passing on HEAD)` : 'none'}`);
   lines.push(`  · quality gate: ${e.quality_gate.last}${e.quality_gate.blocks ? ` (${e.quality_gate.blocks} block(s))` : ''} · weakening: ${e.weakening.findings ?? 'not analysed'} finding(s) · friction: ${e.friction.events} event(s)`);
-  lines.push(`  · cost: ${e.cost.usd === null ? 'n/a' : `$${e.cost.usd}`} (${e.cost.tokens ?? 'n/a'} tokens) · learnings cited: ${e.learnings.cited.length ? e.learnings.cited.join(', ') : 'none'}`);
+  lines.push(`  · cost: ${e.cost.usd === null ? 'n/a' : `$${e.cost.usd}`} (${e.cost.tokens ?? 'n/a'} tokens) · learnings cited: ${e.learnings.cited.length ? e.learnings.cited.join(', ') : 'none'}${e.learnings.candidates ? ` · ${e.learnings.candidates} learning candidate(s) (kaizen learn suggest)` : ''}`);
   for (const m of e.missing) lines.push(`  ✘ ${m}`);
   return lines.join('\n');
 }

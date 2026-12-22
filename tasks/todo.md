@@ -277,13 +277,13 @@ a review's findings, the review hook records them with the reviewed head in `rev
 reports `review.findings`; the weakening gate's events carry the files.
 
 **Acceptance criteria:**
-- [ ] Blocked twice on one failure: one signature; on another failure: another; green after a block: `cleared`
+- [x] Blocked twice on one failure: one signature; on another failure: another; green after a block: `cleared`
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
-- [ ] `findingsOf` reads agent-skills' template, "None" not counted; `evidence.review.findings` filled
+- [x] `findingsOf` reads agent-skills' template, "None" not counted; `evidence.review.findings` filled
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/gate.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/review.test.mjs plugins/kaizen/tests/gate.test.mjs`
 
 **Dependencies:** None
 
@@ -302,17 +302,17 @@ appends `/kaizen:learn` and gives `state.inbox`; `evidence.learnings.candidates`
 and `mode:auto` read the list.
 
 **Acceptance criteria:**
-- [ ] Each source yields its candidate with symptom, supposed cause, evidence, files, a valid `problem_type`
+- [x] Each source yields its candidate with symptom, supposed cause, evidence, files, a valid `problem_type`
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
-- [ ] A scenario-like report is skipped with its reason; a decided candidate is gone; unknown id → exit 2
+- [x] A scenario-like report is skipped with its reason; a decided candidate is gone; unknown id → exit 2
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
-- [ ] `status` proposes `/kaizen:learn` after the cycle's command; `evidence` counts the branch's candidates
+- [x] `status` proposes `/kaizen:learn` after the cycle's command; `evidence` counts the branch's candidates
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
-- [ ] A Write to the inbox is refused by the review gate
+- [x] A Write to the inbox is refused by the review gate
   verify: `node --test plugins/kaizen/tests/learn.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/cli.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/learn.test.mjs plugins/kaizen/tests/evidence.test.mjs plugins/kaizen/tests/cli.test.mjs`
 
 **Dependencies:** Task 13
 

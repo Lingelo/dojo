@@ -55,6 +55,8 @@ try {
   const session = input.session_id || null;
   const list = (findings) => `${formatWeakening(findings.slice(0, 20))}${findings.length > 20 ? `\n  … and ${findings.length - 20} more` : ''}`;
   const kinds = (findings) => [...new Set(findings.map((f) => f.kind))];
+  // The files of the findings (1.7.0): what `kaizen learn suggest` names as the candidate's files.
+  const filesOf = (findings) => [...new Set(findings.map((f) => f.file).filter(Boolean))].slice(0, 20);
   const INSTEAD =
     'What to do instead:\n' +
     '  - A failing test is information: fix the code (or the test, if it asserts something wrong — and keep it as strict).\n' +
@@ -71,7 +73,7 @@ try {
     if ((mine.reported || []).includes(fp)) process.exit(0);
     edits[session] = { ...mine, reported: [...(mine.reported || []), fp].slice(-50) };
     writeState(root, 'session-edits.json', edits);
-    logFriction(root, { gate: 'weakening', kind: 'stop_blocked', kinds: kinds(findings), findings: findings.length, source: 'claude' });
+    logFriction(root, { gate: 'weakening', kind: 'stop_blocked', kinds: kinds(findings), files: filesOf(findings), findings: findings.length, source: 'claude' });
     process.stderr.write(
       `[kaizen] No weakening: this turn's uncommitted changes weaken verification (${findings.length} finding(s)).\n${list(findings)}\n` +
         INSTEAD +
@@ -139,7 +141,7 @@ try {
 
   const key = `weakening:${session}:${fingerprint(findings)}`;
   if (!gateOffer(root, key)) {
-    logFriction(root, { gate: 'weakening', kind: 'asked', kinds: kinds(findings), findings: findings.length, source: 'claude' });
+    logFriction(root, { gate: 'weakening', kind: 'asked', kinds: kinds(findings), files: filesOf(findings), findings: findings.length, source: 'claude' });
     process.stderr.write(
       `[kaizen] Commit stopped: it weakens verification (${findings.length} finding(s)).\n${list(findings)}\n` +
         INSTEAD +
@@ -152,7 +154,7 @@ try {
     );
     process.exit(2);
   }
-  logFriction(root, { gate: 'weakening', kind: input.permission_mode === 'bypassPermissions' ? 'refused' : 'confirm_asked', kinds: kinds(findings), findings: findings.length, source: 'claude' });
+  logFriction(root, { gate: 'weakening', kind: input.permission_mode === 'bypassPermissions' ? 'refused' : 'confirm_asked', kinds: kinds(findings), files: filesOf(findings), findings: findings.length, source: 'claude' });
   askUser(
     input,
     `[kaizen] This commit weakens verification (${kinds(findings).join(', ')}). Claude asked you first; approve only if it is intended.`,
