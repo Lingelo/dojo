@@ -1,48 +1,61 @@
-# Implementation Plan: Kaizen 1.4.0 — frozen contract and no-weakening gates
+# Implementation Plan: Kaizen 1.5.0 — driven by a software factory
 
-Source spec: SPEC-kaizen-gates.md
+Source spec: SPEC-kaizen-factory.md
 
 ## Overview
 
-Two pure libraries (`scripts/contract.mjs`, `scripts/weakening.mjs`), two hook scripts
-(`contract-gate.mjs`, `weakening-gate.mjs`), shared override state in `lib.mjs`, then config, doctor,
-CLI, metrics, hooks.json, diagrams and docs. Test first at each step.
+One resolver for the state folders in `lib.mjs` (three scopes, migration, atomic writes), every reader
+and writer routed through it, the review gate's protection extended to the new folders, then
+`kaizen evidence` built on recorded facts (review model, last quality-gate result per branch, friction
+per branch), `status --json` pinned, and the headless guide with the documentation. Test first at each
+step.
 
 ## Architecture Decisions
 
-- Libraries are pure (text in, findings out) so the heuristics are unit-tested without git; the hooks
-  only gather inputs and decide.
-- One override mechanism for both gates (`gateOffer` in `lib.mjs`, `gate-offers.json`), the review
-  gate's two steps.
-- The phase lives in `.kaizen/state/phase.json`, written only by the UserPromptExpansion hook, the
-  post-edit hook (close on code edit) and the CLI; review-gate's tamper list covers it.
+- `stateFile(root, name)` in `lib.mjs` is the only way to a state path: the scope comes from the file
+  name (a table), so callers keep `readState(root, 'reviews.json')` unchanged.
+- Folders resolved once per process and root (`git rev-parse --git-dir --git-common-dir`): the hooks run
+  on every tool call.
+- Migration runs inside the resolver, claim by `rename` to a unique name, so the concurrent Stop hooks
+  never move a file twice.
+- `evidence` is a pure assembly in `scripts/evidence.mjs` over existing readers (`readAgentSkills`,
+  `contractOf`, `readLedger`/`itemCosts`, `findWeakening`) — no new heuristic.
+- Learnings: `docs/learnings/logic-errors/skill-allowed-tools-body-mismatch.md` — applies if a skill's
+  body starts calling `evidence` (the setup skill's `status` call is unchanged: no skill body changes in
+  this plan, so no `allowed-tools` change).
 
 ## Task List
 
-### Phase 1: Libraries
-- [x] Task 1: contract.mjs — contract extraction, edit simulation, comparison, Bash writes, phase
-- [x] Task 2: weakening.mjs — diff parsing and findings
+### Phase 1: State
+- [ ] Task 1: state resolver, scopes, migration, atomic writes (lib.mjs) and every caller
+- [ ] Task 2: protection of the new folders (review gate) and `state.dir` as a loosening
 
-### Checkpoint: Libraries
-- [x] Unit tests green
+### Checkpoint: State
+- [ ] Full suite green; worktree created then removed keeps friction and cost
 
-### Phase 2: Hooks
-- [x] Task 3: contract-gate.mjs (PreToolUse + --phase) and post-edit phase close / session edits
-- [x] Task 4: weakening-gate.mjs (PreToolUse commit + --stop), tamper list
+### Phase 2: Evidence
+- [ ] Task 3: recorded facts — review model, quality.json per branch, friction branch
+- [ ] Task 4: `kaizen evidence` (JSON contract, text, exit codes) and `status --json` schema/state
 
-### Checkpoint: Hooks
-- [x] Gate tests green, full suite green
+### Checkpoint: Evidence
+- [ ] Contract tests green (`contracts.test.mjs`), key set pinned
 
-### Phase 3: Surface
-- [x] Task 5: config keys, doctor checks, CLI (`contract`, `weakening`), metrics friction, hooks.json
-- [x] Task 6: docs, diagrams, README, CHANGELOG, version 1.4.0, CLAUDE.md
+### Phase 3: Docs and release
+- [ ] Task 5: headless guide, factory.md, every reference page, READMEs, CHANGELOG, 1.5.0, CLAUDE.md
 
 ### Checkpoint: Complete
-- [x] Full suite green, own weakening scan clean on the branch, review recorded
+- [ ] All success criteria of SPEC-kaizen-factory.md met; review recorded; pushed by Claude
 
 ## Risks and Mitigations
+
 | Risk | Impact | Mitigation |
 |------|--------|------------|
-| False positives stop legitimate work | High | net counts, renames paired, ticks ignored, one-step override, `ignore` globs, documented |
-| UserPromptExpansion not fired in `claude -p` | Med | `node $K contract open` from the user's terminal; stated as a limit |
-| Own tests trip the gate | Low | fixtures assembled at runtime |
+| Tamper protection silently misses the new folder | High | Tests duplicated for the new location before the move |
+| The installed 1.4.1 hooks of this session still use `.kaizen/state/` | Med | Never run the new CLI in this worktree before the push; `evidence` after |
+| Windows: rename over an open file (EPERM) | Med | Atomic write falls back to a direct write |
+| macOS `/var` vs `/private/var` in worktree paths | Low | Compare real paths in tests |
+| Weakening gate on test refactors | Low | Paths replaced, never assertions removed |
+
+## Open Questions
+
+- None (gates pre-approved; decisions in the spec).
