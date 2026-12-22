@@ -208,6 +208,64 @@ test('configuration: lowering risk.default, raising the exploration factor or re
   assert.deepEqual(configLoosening(a, b({ hints: [...a.risk.hints, 'ledger'] })), [], 'a hint added is free');
 });
 
+test('status: the tier, the hinted files below critical, the practices first at critical until recorded', () => {
+  const dir = branchOf('routine', 2, { 'tasks/plan.md': '# Plan\n', 'tasks/todo.md': '# Tasks\n\n## Task 1: pay\n\n**Acceptance criteria:**\n- [ ] Paid\n' });
+  try {
+    writeFiles(dir, { 'src/payment/charge.js': 'x\n', 'src/author.js': 'y\n', 'SPEC-payments.md': '# Spec Delta\n\nStatus: implemented\n' });
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'feat: charge']);
+    let r = cli(dir, ['status', '--json']);
+    assert.deepEqual(Object.keys(r.json.risk), ['tier', 'declared', 'invalid', 'spec', 'unreviewed_ceiling', 'hints', 'practices']);
+    assert.equal(r.json.risk.tier, 'routine');
+    assert.equal(r.json.risk.unreviewed_ceiling, 80);
+    assert.deepEqual(r.json.risk.hints, ['src/payment/charge.js'], 'not author.js, not the spec');
+    assert.match(cli(dir, ['status']).stdout, /⚠ risk routine, but the branch changes src\/payment\/charge\.js/);
+    assert.equal(r.json.next[0].command, '/kaizen:build');
+
+    writeFiles(dir, { 'SPEC.md': spec('Risk: critical') });
+    r = cli(dir, ['status', '--json']);
+    assert.deepEqual(r.json.risk.hints, [], 'critical: nothing to warn about');
+    assert.equal(r.json.risk.unreviewed_ceiling, 0);
+    assert.deepEqual(r.json.next.map((n) => n.command), ['/kaizen:doubt', '/kaizen:security', '/kaizen:build']);
+    hook(REVIEW_HOOKS, { cwd: dir, session_id: 'S1', tool_name: 'Skill', tool_input: { skill: 'kaizen:doubt-driven-development' }, tool_response: '' }, ['--evidence']);
+    r = cli(dir, ['status', '--json']);
+    assert.deepEqual(r.json.next.map((n) => n.command), ['/kaizen:security', '/kaizen:build']);
+    assert.match(r.json.risk.practices.doubt, /^\d{4}-/);
+
+    writeFiles(dir, { 'SPEC.md': spec('Risk: exploration') });
+    assert.equal(cli(dir, ['status', '--json']).json.risk.unreviewed_ceiling, 400);
+    writeFiles(dir, { 'SPEC.md': spec('Risk: high') });
+    assert.match(cli(dir, ['status']).stdout, /⚠ SPEC\.md: Risk "high" is not a tier .* applied as critical/);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('metrics.by_risk: throughput, rework, change failure rate and friction per tier, unknown when undeclared', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'SPEC.md': spec('Risk: critical') });
+  try {
+    writeFiles(dir, { 'a.js': '1\n' });
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'feat: a']);
+    writeFiles(dir, { 'SPEC-x.md': '# Spec Delta: X\n\nStatus: active\nRisk: exploration\n', 'x.js': '1\n' });
+    gitc(dir, ['add', '-A'], ['commit', '-qm', 'feat: x prototype']);
+    writeFiles(dir, { 'a.js': '2\n' });
+    gitc(dir, ['commit', '-qam', 'fix: a']);
+    gitc(dir, ['rm', '-q', 'SPEC.md'], ['commit', '-qm', 'docs: drop the spec']);
+    logFriction(dir, { gate: 'push', kind: 'asked' }); // logged under the spec in effect: SPEC-x.md, exploration
+    writeFiles(dir, { [statePath(dir, 'friction.jsonl').slice(dir.length + 1)]: `${readFileSync(statePath(dir, 'friction.jsonl'), 'utf8')}${JSON.stringify({ at: new Date().toISOString(), gate: 'push', kind: 'asked' })}\n` });
+    const m = cli(dir, ['metrics', '--no-github']).json;
+    assert.deepEqual(Object.keys(m.by_risk), ['exploration', 'routine', 'critical', 'unknown', 'method']);
+    // critical: init, feat a, fix a (SPEC.md at those commits); feat a was followed by its fix.
+    assert.deepEqual(m.by_risk.critical, { changes: 3, deployment_frequency_per_week: round1(3 / (90 / 7)), rework_rate: 0.33, change_failure_rate: 0.5, friction_events: 0 });
+    assert.deepEqual(m.by_risk.exploration, { changes: 1, deployment_frequency_per_week: round1(1 / (90 / 7)), rework_rate: 0, change_failure_rate: 0, friction_events: 1 });
+    assert.deepEqual(m.by_risk.unknown, { changes: 1, deployment_frequency_per_week: round1(1 / (90 / 7)), rework_rate: 0, change_failure_rate: 0, friction_events: 1 }, 'the spec gone; an event of 1.5');
+    assert.deepEqual(m.by_risk.routine, { changes: 0, deployment_frequency_per_week: 0, rework_rate: null, change_failure_rate: null, friction_events: 0 });
+    assert.equal(m.throughput.rework_rate, 0.2, 'the existing keys unchanged');
+  } finally {
+    cleanup(dir);
+  }
+});
+const round1 = (x) => Math.round(x * 10) / 10;
+
 test('evidence: the tier in effect; an invalid tier is null and never ready', () => {
   const dir = tempRepo({ '.kaizen/config.json': {}, 'SPEC.md': spec('Risk: exploration'), 'a.js': '1\n' });
   try {

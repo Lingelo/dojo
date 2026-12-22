@@ -206,6 +206,20 @@ export function riskOf(root, config, as = readAgentSkills(root)) {
   return { tier: r.invalid ? 'critical' : r.declared || def, declared: r.declared, invalid: r.invalid, spec, default: def };
 }
 
+// The files among `files` that `risk.hints` (case-insensitive regular expressions on repository-relative
+// paths) point at: a warning when the tier is not critical, never a reclassification. Planning files (the
+// specs, tasks/) are the change's description, not its code. An invalid expression is skipped.
+export function hintedFiles(files, hints = []) {
+  const res = (Array.isArray(hints) ? hints : []).flatMap((h) => {
+    try {
+      return [new RegExp(String(h), 'i')];
+    } catch {
+      return [];
+    }
+  });
+  return files.map((f) => String(f).split('\\').join('/')).filter((f) => !isSpecFile(f) && !/^tasks\//.test(f) && res.some((re) => re.test(f)));
+}
+
 // Everything agent-skills wrote in `root`; fields absent when their file is.
 export function readAgentSkills(root) {
   const out = {};

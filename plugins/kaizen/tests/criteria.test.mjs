@@ -140,6 +140,35 @@ test('evidence: criteria from the recorded run on HEAD\'s content; at critical, 
   }
 });
 
+test('post-edit: writing the spec or the plan lists the criteria without verify, even when no learning matches; a hinted file below critical is reminded once', () => {
+  const dir = tempRepo({ '.kaizen/config.json': {}, 'a.js': '1\n' });
+  try {
+    const edited = (file, session = 'S1') => hook(POST_EDIT, { cwd: dir, session_id: session, tool_name: 'Write', tool_input: { file_path: join(dir, file) } });
+    writeFiles(dir, { 'SPEC.md': SPEC('critical') });
+    let r = edited('SPEC.md');
+    const ctx = r.json.hookSpecificOutput.additionalContext;
+    assert.match(ctx, /2 criterion\/criteria with no verify command \(risk critical: required for evidence\.ready\)/);
+    assert.match(ctx, /- A refund restores the stock\n- The receipt reads well/);
+    assert.equal(edited('SPEC.md').stdout, '', 'once per version of the file');
+    writeFiles(dir, { 'tasks/todo.md': TODO });
+    r = edited('tasks/todo.md');
+    assert.match(r.json.hookSpecificOutput.additionalContext, /\[task 2\] Stock restored/);
+    // Every criterion with its verify: nothing to say.
+    writeFiles(dir, { 'SPEC.md': SPEC('routine', OK, OK).replace('- The receipt reads well\n', '') });
+    assert.equal(edited('SPEC.md').stdout, '');
+
+    writeFiles(dir, { 'SPEC.md': SPEC('routine'), 'src/auth/login.js': 'x\n' });
+    r = edited('src/auth/login.js');
+    assert.match(r.json.hookSpecificOutput.additionalContext, /src\/auth\/login\.js looks security-sensitive \(risk\.hints\) while the risk is routine \(SPEC\.md\)/);
+    assert.equal(edited('src/auth/login.js').stdout, '', 'once per session and file');
+    assert.ok(edited('src/auth/login.js', 'S2').json, 'another session is told again');
+    writeFiles(dir, { 'SPEC.md': SPEC('critical') });
+    assert.equal(edited('src/auth/login.js', 'S3').stdout, '', 'critical: nothing to say');
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('evidence at critical with no success criteria is not ready', () => {
   const dir = repo('# Spec: Shop\n\nRisk: critical\n\n## Objective\nSell.\n');
   try {
