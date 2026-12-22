@@ -372,13 +372,13 @@ GitHub PR's head branch) and `metrics.waits` (first review, review → merge, CI
 without GitHub); the fake `gh` answers `pr list` and the Actions API.
 
 **Acceptance criteria:**
-- [ ] Merged changes matched to their item's cost, method and unmatched share reported
+- [x] Merged changes matched to their item's cost, method and unmatched share reported
   verify: `node --test plugins/kaizen/tests/metrics.test.mjs`
-- [ ] Waits from a fake GitHub; `--no-github` → `null` with the reason
+- [x] Waits from a fake GitHub; `--no-github` → `null` with the reason
   verify: `node --test plugins/kaizen/tests/metrics.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/metrics.test.mjs plugins/kaizen/tests/cli.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/metrics.test.mjs plugins/kaizen/tests/cli.test.mjs`
 
 **Dependencies:** None
 

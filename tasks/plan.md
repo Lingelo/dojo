@@ -47,7 +47,7 @@ measures. Test first at each step.
 - [x] `node --test plugins/kaizen/tests/reviewer-eval.test.mjs` and the full suite green
 
 ### Phase 3: Measure, forge, release
-- [ ] Task 17: `metrics.cost_per_change` and `metrics.waits`
+- [x] Task 17: `metrics.cost_per_change` and `metrics.waits`
 - [ ] Task 18: freeze policy, forge guide, documentation, 1.7.0, CLAUDE.md
 
 ### Checkpoint: Complete

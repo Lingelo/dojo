@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { TIERS, isSpecFile, readRisk, specFiles, tierRank } from './agentskills.mjs';
-import { costByKind, itemCosts, pricingOf, readLedger } from './ledger.mjs';
+import { costByKind, itemCosts, jiraKey, kindOf, pricingOf, readLedger } from './ledger.mjs';
 import { FRICTION, stateFile, defaultBranch, docsRoot, ghCommand, git, loadConfig, parseFrontmatter, usageTotal, walkMarkdown } from './lib.mjs';
 
 const DAY = 86400 * 1000;
@@ -59,18 +59,21 @@ function changesOnDefault(root, branch, from) {
   });
 }
 
-function prsFromGitHub(from) {
+// `gh` with these arguments, its JSON answer; null when gh is missing, not authenticated, or fails.
+function ghJson(args, cwd) {
   try {
-    const [cmd, argv] = ghCommand(['pr', 'list', '--state', 'merged', '--limit', '300', '--search', `merged:>=${from.toISOString().slice(0, 10)}`, '--json', 'number,createdAt,mergedAt,additions,deletions,title']);
-    const out = execFileSync(cmd, argv, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 30000,
-    });
-    return JSON.parse(out);
+    const [cmd, argv] = ghCommand(args);
+    return JSON.parse(execFileSync(cmd, argv, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30000, maxBuffer: 64 * 1024 * 1024 }));
   } catch {
     return null;
   }
+}
+
+// 1.7.0: the head branch and the merge commit (cost per change, squash merges), the author and the reviews
+// (waiting times). Fields of `gh pr list --json`; a field gh does not return is read as no data.
+function prsFromGitHub(from, cwd) {
+  const prs = ghJson(['pr', 'list', '--state', 'merged', '--limit', '300', '--search', `merged:>=${from.toISOString().slice(0, 10)}`, '--json', 'number,createdAt,mergedAt,additions,deletions,title,headRefName,mergeCommit,author,reviews'], cwd);
+  return Array.isArray(prs) ? prs : null;
 }
 
 const LEARNING_REF = /learnings\/[\w./-]+\.md/g;
@@ -149,7 +152,7 @@ export function computeMetrics(root, { since = '90d', useGitHub = true } = {}) {
   });
   const nonFix = changes.filter((c) => !c.fix).length;
 
-  const prs = useGitHub ? prsFromGitHub(from) : null;
+  const prs = useGitHub ? prsFromGitHub(from, root) : null;
   const leadFromPrs = prs?.map((p) => (Date.parse(p.mergedAt) - Date.parse(p.createdAt)) / 3600000).filter((h) => h >= 0) || [];
   const leadFromMerges = changes.map((c) => c.leadHours).filter((h) => h !== null);
   const sizes = prs?.length ? prs.map((p) => p.additions + p.deletions) : changes.map((c) => c.lines);
@@ -173,6 +176,8 @@ export function computeMetrics(root, { since = '90d', useGitHub = true } = {}) {
       time_to_restore_method: 'unavailable: Kaizen records no deployment nor incident',
     },
     by_risk: byRisk(root, changes, weeks, from),
+    cost_per_change: costPerChange(root, changes, prs, config),
+    waits: waits(root, prs, from, useGitHub),
     batch_size: {
       lines_median: round(median(sizes), 0),
       lines_p90: sizes.length ? [...sizes].sort((a, b) => a - b)[Math.floor(sizes.length * 0.9)] ?? null : null,
@@ -262,6 +267,110 @@ function byRisk(root, changes, weeks, from) {
     "a change's tier: the highest Risk: line of the spec files it touches, else SPEC.md's at that commit, else unknown; " +
     "a friction event's: the tier logged with it (1.6.0), else unknown; rates as above, within each tier (a fix counts in the tier in effect when it landed)";
   return out;
+}
+
+// --- Cost per change and waiting times (1.7.0) ---------------------------------------------------------
+
+const p90 = (xs) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * 0.9))] : null);
+const JIRA_IN_SUBJECT = /\b([A-Z][A-Z0-9]+-\d+)\b/;
+const MERGE_PR = /^Merge pull request #\d+ from [^/\s]+\/(\S+)/;
+const MERGE_BRANCH = /^Merge (?:remote-tracking )?branch '([^']+)'/;
+
+// What each change that reached the default branch cost: its work item in the ledger (ledger.mjs workItem —
+// the branch's Jira key, else the branch), found from the change's subject (a Jira key), its merge's branch,
+// or the GitHub PR it is the merge commit of (squash merges). The item's whole cost, before the window too.
+export function costPerChange(root, changes, prs, config = loadConfig(root)) {
+  const pricing = pricingOf(config);
+  const method =
+    "each change on the default branch in the window ↔ its ledger work item: a Jira key in its subject, else its merge's branch " +
+    "(Merge pull request … from owner/branch, Merge branch 'x'), else the head branch of the GitHub PR whose merge commit it is; " +
+    "cost = the item's whole cost in the ledger (turns before the window included; an item merged in several changes counts for each)";
+  const base = { changes: changes.length, matched: 0, unmatched_share: null, usd_median: null, usd_p90: null, by_kind: {}, top: [], unit: pricing.unit, method };
+  const entries = readLedger(root);
+  if (!entries.length) return { ...base, reason: 'no turn recorded in the ledger (the Stop hook fills it in a Kaizen repo)' };
+  if (!changes.length) return { ...base, reason: 'no change reached the default branch in the window' };
+  const items = new Map(itemCosts(entries, pricing).filter((i) => i.item !== 'unattributed').map((i) => [i.item, i]));
+  const bySha = new Map((prs || []).filter((p) => p.mergeCommit?.oid).map((p) => [p.mergeCommit.oid, p]));
+  const matched = [];
+  for (const c of changes) {
+    const branch = MERGE_PR.exec(c.subject)?.[1] || MERGE_BRANCH.exec(c.subject)?.[1] || bySha.get(c.sha)?.headRefName || null;
+    const keys = [JIRA_IN_SUBJECT.exec(c.subject)?.[1], branch && jiraKey(branch), branch && `branch:${branch}`].filter(Boolean);
+    const key = keys.find((k) => items.has(k));
+    if (!key) continue;
+    const it = items.get(key);
+    const type = /^([a-z]+)(\(|!|:)/i.exec(c.subject)?.[1];
+    matched.push({ sha: c.sha.slice(0, 7), subject: c.subject, item: key, kind: (branch && kindOf(/^([a-z]+)\//i.exec(branch)?.[1])) || kindOf(type) || it.kind || 'other', cost: it.cost });
+  }
+  if (!matched.length) return { ...base, unmatched_share: 1, reason: 'no change matched a ledger item: branches without a Jira key nor a merge commit naming them, or squash merges without GitHub access' };
+  const by_kind = {};
+  for (const m of matched) (by_kind[m.kind] ||= []).push(m.cost);
+  return {
+    ...base,
+    matched: matched.length,
+    unmatched_share: round(1 - matched.length / changes.length, 2),
+    usd_median: round(median(matched.map((m) => m.cost)), 2),
+    usd_p90: round(p90(matched.map((m) => m.cost)), 2),
+    by_kind: Object.fromEntries(Object.entries(by_kind).map(([k, v]) => [k, { changes: v.length, usd_median: round(median(v), 2) }])),
+    top: [...matched].sort((a, b) => b.cost - a.cost).slice(0, 5),
+    reason: null,
+  };
+}
+
+// Where a change waits (GitHub only): PR opened → first review by someone else than its author; last review
+// before the merge → merge; and GitHub Actions jobs, created → started (the 10 latest completed runs of the
+// window). Kaizen's own review runs before the push, so before the PR: it is no "first review".
+export function waits(root, prs, from, useGitHub = true) {
+  const method =
+    'GitHub: PR opened → first review by another account (bots count); last review before the merge → merge; ' +
+    'GitHub Actions jobs created → started, over the 10 latest completed runs of the window (11 API calls at most)';
+  const none = { pr_to_first_review_hours_median: null, review_to_merge_hours_median: null, prs: 0, reviewed_prs: 0, ci_queue_minutes_median: null, ci_jobs: 0, method };
+  if (!useGitHub) return { ...none, reason: '--no-github' };
+  if (!prs) return { ...none, reason: 'GitHub unavailable: gh missing or not authenticated, or not a GitHub repository' };
+  const toReview = [];
+  const toMerge = [];
+  let reviewed = 0;
+  for (const p of prs) {
+    const created = Date.parse(p.createdAt);
+    const merged = Date.parse(p.mergedAt);
+    const author = p.author?.login || null;
+    const times = (Array.isArray(p.reviews) ? p.reviews : [])
+      .filter((r) => r.submittedAt && (!author || r.author?.login !== author))
+      .map((r) => Date.parse(r.submittedAt))
+      .filter((t) => !Number.isNaN(t));
+    if (!times.length) continue;
+    reviewed++;
+    const first = Math.min(...times);
+    if (first >= created) toReview.push((first - created) / 3600000);
+    const before = times.filter((t) => t <= merged);
+    if (before.length) toMerge.push((merged - Math.max(...before)) / 3600000);
+  }
+  const reasons = [];
+  if (!prs.length) reasons.push('no PR merged in the window');
+  else if (!reviewed) reasons.push('no merged PR was reviewed on GitHub by another account');
+  // CI queue: the Actions API (`{owner}/{repo}` is filled in by gh from the current repository).
+  const runs = ghJson(['api', `repos/{owner}/{repo}/actions/runs?status=completed&per_page=10&created=>=${from.toISOString().slice(0, 10)}`], root);
+  const queue = [];
+  if (!runs || !Array.isArray(runs.workflow_runs)) reasons.push('ci: GitHub Actions API unavailable');
+  else {
+    for (const run of runs.workflow_runs.slice(0, 10)) {
+      const jobs = ghJson(['api', `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`], root);
+      for (const j of jobs?.jobs || []) {
+        const q = (Date.parse(j.started_at) - Date.parse(j.created_at)) / 60000;
+        if (Number.isFinite(q) && q >= 0) queue.push(q);
+      }
+    }
+    if (!queue.length) reasons.push('ci: no completed GitHub Actions job in the window');
+  }
+  return {
+    pr_to_first_review_hours_median: round(median(toReview)),
+    review_to_merge_hours_median: round(median(toMerge)),
+    prs: prs.length,
+    reviewed_prs: reviewed,
+    ci_queue_minutes_median: round(median(queue)),
+    ci_jobs: queue.length,
+    method,
+    reason: reasons.length ? reasons.join('; ') : null,
+  };
 }
 
 // Cost per feature, fix… end to end (ledger.mjs): the most expensive items and the median per kind.

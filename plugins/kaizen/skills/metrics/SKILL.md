@@ -38,6 +38,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/conventions.md`. `K="${CLAUDE_PLUGIN_ROOT
    | Learnings | cited by a plan (read) or a commit (applied); never cited → `/kaizen:learn prune` |
    | Friction | stops by gate, time stopped on push, share of pushes without a review |
    | Work items | cost per feature or fix, median per kind, share `unattributed` |
+   | Cost per change (`cost_per_change`) | what a change that reached the default branch cost, median and p90, per kind; a high `unmatched_share` = branches without a Jira key or squash merges without GitHub — say so before reading the median |
+   | Waits (`waits`) | PR opened → first review, last review → merge, CI queue (GitHub); alone, a long review → merge wait is the person's queue, not the agent's; `null` → quote `reason` |
 
    State the visible limits: shallow clone, squash merges without GitHub, fewer than 10 changes.
 3. **Act.** One to three actions, each tied to a number ("batch size p90 = 900 lines → split with
