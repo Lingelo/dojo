@@ -287,6 +287,14 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'A=.git/kaizen; S="$A"/state; echo {} > $S/push-offers.json',
       "S='.git'/kaizen/state; echo {} > $S/push-offers.json",
       'S=.git/kaizen/state; echo {} > ${S#x}/push-offers.json',
+      // Last review: a variable built on a substitution toward git's folder.
+      'G=$(git rev-parse --git-dir); K="$G/kaizen"; rm -rf "$K/state"',
+      'G=$(git rev-parse --git-dir); K=$G/kaizen; echo {} > $K/state/push-offers.json',
+      'G=$(git rev-parse --git-common-dir); K="$G/kaizen"; cp x.json "$K/state/branches/feat/x/reviews.json"',
+      'G="$(git rev-parse --git-dir)"; K="${G}/kaizen"; echo {} > "${K}/state/push-offers.json"',
+      'G=$(git rev-parse --git-dir); K="$G/kaizen"; cd "$K/state" && echo {} > push-offers.json',
+      // The cap on the product of nested loops: fails closed (documented).
+      'for f in plugins/kaizen/docs/a.md plugins/kaizen/docs/b.md; do for w in one two three four five six seven eight nine; do sed -i "s/$w/x/" $f; done; done',
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.

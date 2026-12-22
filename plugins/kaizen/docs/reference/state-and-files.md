@@ -116,7 +116,9 @@ follows `cd "$S"`, an absolute `$S`, `"${S%/}/…"` as if written out: `S=.git/k
 {} > push-offers.json` is refused, `for f in plugins/kaizen/docs/*.md; do sed -i … $f; done` is free. A
 value bash would not parse again (`#`, `;`, `>`, a quote, a glob) is never put in. At most 16 readings and
 64 variables; past that, a variable counts when one of its values, dropped ones included, has a `.git`,
-`kaizen` or `state` segment (a loop over 17 or more explicit paths under `plugins/kaizen` is then refused).
+`kaizen` or `state` segment (a loop over 17 or more explicit paths under `plugins/kaizen`, or nested
+loops whose values make more than 16 combinations with one of them, is then refused). A variable built on
+one set from a substitution toward git's folder (`G=$(git rev-parse --git-dir); K="$G/kaizen"`) counts too.
 A path still unexpanded counts when its literal folder is a state folder
 (`.git/kaizen/state/branches/$K/reviews.json`; `pr/$N.json` is free while N climbs nowhere and is unset or
 set to literal values — `N=$(gh pr view …)` is refused), when the word goes through Kaizen's folder (``

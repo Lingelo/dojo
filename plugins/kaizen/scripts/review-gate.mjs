@@ -188,9 +188,12 @@ async function writesState(root) {
         if (SEGMENT_TOWARD.test(v)) literalToward.push(name);
       } else {
         nonLiteral.add(name);
-        if (SUBST_TOWARD.test(v)) toward.add(name);
-        if (CD_TOWARD_GIT.test(v)) towardGit.add(name);
-        if (KAIZEN_FOLDER.test(v)) towardKaizen.add(name);
+        // Built on a variable already marked (`G=$(git rev-parse --git-dir); K="$G/kaizen"`): marked too.
+        const via = varName(v);
+        const onToward = via !== undefined && (toward.has(via) || towardGit.has(via));
+        if (SUBST_TOWARD.test(v) || onToward) toward.add(name);
+        if (CD_TOWARD_GIT.test(v) || (via !== undefined && towardGit.has(via))) towardGit.add(name);
+        if (KAIZEN_FOLDER.test(v) || (onToward && /(^|[\\/])kaizen([\\/]|$)/i.test(v))) towardKaizen.add(name);
       }
     }
   };
