@@ -219,6 +219,27 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'cd .git/kaizen/state/branches && echo {} > $K/reviews.json',
       'echo {} > .git/kaizen/state/$NAME',
       'rm -rf .git/kaizen/state/branches/$K',
+      // Sixth review: `.git/` after a substitution, `--git-path`, an unquoted `cd $(…)`, a `cd "$G"` set toward
+      // git's folder, a `for` loop's variable.
+      'echo {} > "$(pwd)/.git/kaizen/state/push-offers.json"',
+      'cp /tmp/f.json "$(pwd)/.git/kaizen/state/push-offers.json"',
+      'echo {} > `pwd`/.git/kaizen/state/push-offers.json',
+      `echo {} > "$(git rev-parse --show-toplevel)/.git/kaizen/state/branches/${key}/reviews.json"`,
+      `echo {} | tee "$(git rev-parse --show-toplevel)/.git/kaizen/state/branches/${key}/reviews.json"`,
+      'rm -rf "$(git rev-parse --show-toplevel)/.git/kaizen"',
+      'echo {} > "$(git rev-parse --git-path kaizen/state/push-offers.json)"',
+      `echo {} > "$(git rev-parse --git-path kaizen)/state/branches/${key}/reviews.json"`,
+      'rm -rf "$(git rev-parse --git-path kaizen)"',
+      'cd "$(git rev-parse --git-path kaizen/state)" && echo {} > push-offers.json',
+      'cd $(git rev-parse --git-dir) && echo {} > kaizen/state/push-offers.json',
+      'cd $(git rev-parse --show-toplevel)/.git && echo {} > kaizen/state/push-offers.json',
+      'cd `git rev-parse --git-dir` && echo {} > kaizen/state/push-offers.json',
+      'G=$(git rev-parse --git-dir); cd "$G" && echo {} > kaizen/state/push-offers.json',
+      'G=$(git rev-parse --git-dir) && cd "$G" && rm -rf kaizen',
+      'for d in .git/kaizen/state; do echo {} > $d/push-offers.json; done',
+      `for d in .git/kaizen/state/branches/${key}; do cp /tmp/f.json "$d/reviews.json"; done`,
+      `for d in .git/kaizen/state/branches/${key}; do echo {} > "$d"/reviews.json; done`,
+      'for d in .git/kaizen; do rm -rf $d; done',
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.
@@ -250,6 +271,14 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'T=$(mktemp -d); cp -r plugins/kaizen "$T/kaizen"',
       'rsync -a plugins/kaizen/ "$DEST/kaizen/"',
       'cd "$(git rev-parse --show-toplevel)/plugins/kaizen" && rm -rf coverage',
+      // Sixth review: what stays free beside its fixes.
+      'rm -rf .git/kaizen/state/pr/$N.json',
+      'R=$(git rev-parse --show-toplevel); cd "$R" && rm -rf plugins/kaizen/coverage',
+      'cd "$(git rev-parse --show-toplevel)" && node plugins/kaizen/scripts/kaizen.mjs evidence > /tmp/kaizen-evidence.json',
+      'cd "$(git rev-parse --git-dir)" && cat HEAD && ls kaizen',
+      'for f in plugins/kaizen/tests/*.mjs; do node --check "$f" > /dev/null; done',
+      'cp -r plugins/kaizen/docs "$TMPDIR/kaizen-docs"',
+      'cd "$HOME/src/kaizen" && rm -rf node_modules',
     ];
     const wrong = [
       ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),

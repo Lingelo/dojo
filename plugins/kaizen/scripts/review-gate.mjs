@@ -51,6 +51,8 @@ const isBash = !input.tool_name || input.tool_name === 'Bash';
 const stateWrite = input.tool_name === 'Bash'
   ? TAMPER.test(flat) && /\.kaizen[\\/]?state|review-hooks\.mjs/.test(flat)
   : /(^|[\\/])\.?kaizen[\\/]state[\\/]/i.test(filePath) && TAMPER.test(filePath);
+// `git rev-parse --git-path kaizen…` prints Kaizen's folder in git's: refused on the text, read or write.
+const GIT_PATH_KAIZEN = /--git-path[\s=]+['"]?kaizen([\\/)'"`;&|]|\s|$)/i;
 const maybeCustomState = !stateWrite && (input.tool_name === 'Bash' ? TAMPER.test(flat) || /kaizen/i.test(flat) : TAMPER.test(filePath));
 const maybeCall = input.tool_name === 'Bash' && /\b(node|deno|bun)\b/.test(flat)
   && (/-gate\.mjs/.test(flat) || /\b(setPhase|writeState|gateOffer|freezeOnCodeEdit)\b/.test(flat) || (/\bcontract\b/.test(flat) && /\bopen\b/.test(flat)));
@@ -89,16 +91,17 @@ if (!stateWrite && !maybeCall && !maybeCustomState && (!isBash || !maybePush(fla
 //   resolved against the wrong folder, when they go through `kaizen` (or, the cd target being Kaizen's
 //   state folder, any of the hooks' files or folder).
 // A redirection into `"$(…)/kaizen/state/…"` is dropped by the reader: a substitution followed by Kaizen's
-// folder (`)/kaizen`, `)/kaizen/state` as a whole word, or `)/kaizen/state/…`) is refused on the text — the
-// one text test, which no commit scope `(kaizen)` and no `"$(pwd)/kaizen/README"` matches. A read such as
+// folder, `.git/` before it or not (`)/kaizen`, `)/.git/kaizen/state` as a whole word, or `)/kaizen/state/…`),
+// and `--git-path kaizen…` are refused on the text — which no commit scope `(kaizen)` and no
+// `"$(pwd)/kaizen/README"` matches. A read such as
 // `ls "$(git rev-parse --git-dir)/kaizen"` is refused with it: `kaizen status --json` names the folders.
 const KAIZEN_FOLDER = /(^|[\\/])kaizen[\\/]+state([\\/]|$)|\.git[\\/]+kaizen([\\/]|$)/i;
-const SUBST_THEN_KAIZEN = /[)`][\\/]+kaizen([\\/]+state)?[\\/]*([\s;&|<>]|$)|[)`][\\/]+kaizen[\\/]+state[\\/]/i;
+const SUBST_THEN_KAIZEN = /[)`][\\/]+(\.git[\\/]+)?kaizen([\\/]+state)?[\\/]*(['"\s;&|<>]|$)|[)`][\\/]+(\.git[\\/]+)?kaizen[\\/]+state[\\/]/i;
 const UNEXPANDED = /[$`]|(^|[\\/])~([\\/]|$)/;
 const TOWARD_STATE = /kaizen|\.git\b|git\s+rev-parse/i;
-const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absolute-git-dir)\b/i;
+const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absolute-git-dir|git-path)\b/i;
 async function writesState(root) {
-  const { relative, resolve, sep } = await import('node:path');
+  const { join, relative, resolve, sep } = await import('node:path');
   const { execFileSync } = await import('node:child_process');
   const { stateDirs } = await import('./lib.mjs');
   const d = stateDirs(root);
@@ -123,23 +126,38 @@ async function writesState(root) {
   if (input.tool_name !== 'Bash') return resolved(resolve(cwd, filePath));
 
   const { bashWritesIn, shellCommands } = await import('./shell.mjs');
-  if (SUBST_THEN_KAIZEN.test(flat)) return true;
-  // Variables this command sets toward git's or Kaizen's folder (each alternative bounded: linear).
+  if (SUBST_THEN_KAIZEN.test(flat) || GIT_PATH_KAIZEN.test(flat)) return true;
+  // Variables this command sets toward git's or Kaizen's folder (each alternative bounded: linear): by
+  // assignment, or as a `for` loop's variable over such a list.
   const toward = new Set();
-  for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
-  // `cd`/`pushd` targets (the first word that is no option: `cd -P …`) the reader cannot follow, toward git's.
-  const cds = shellCommands(command)
-    .filter((c) => /^(cd|pushd)$/.test(c.words[0]))
-    .map((c) => c.words.slice(1).find((w) => !w.startsWith('-')) || '')
-    .filter((t) => UNEXPANDED.test(t) && CD_TOWARD_GIT.test(t));
+  const towardGit = new Set();
+  for (const m of command.matchAll(/(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g)) {
+    if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
+    if (CD_TOWARD_GIT.test(m[3])) towardGit.add(m[2]);
+  }
+  for (const m of command.matchAll(/(^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;&|\n]*)/g)) {
+    if (TOWARD_STATE.test(m[3])) toward.add(m[2]);
+    if (CD_TOWARD_GIT.test(m[3])) towardGit.add(m[2]);
+  }
+  // `cd`/`pushd` targets the reader cannot follow, toward git's: the first word that is no option (`cd -P …`),
+  // and the raw text after `cd` (the reader splits an unquoted `cd $(git rev-parse --git-dir)`), or a variable
+  // set toward it (`G=$(git rev-parse --git-dir); cd "$G"`).
+  const variableToward = (t) => towardGit.has(/^["']?\$\{?([A-Za-z_]\w*)/.exec(t)?.[1]);
+  const cds = [
+    ...shellCommands(command).filter((c) => /^(cd|pushd)$/.test(c.words[0])).map((c) => c.words.slice(1).find((w) => !w.startsWith('-')) || ''),
+    ...[...command.matchAll(/(^|[\s;&|(])(cd|pushd)\s+((-\S+\s+)*)("[^"]*"|'[^']*'|\$\([^()]*\)\S*|`[^`]*`\S*|[^\s;&|]+)/g)].map((m) => m[5]),
+  ].filter((t) => UNEXPANDED.test(t) && (CD_TOWARD_GIT.test(t) || variableToward(t)));
   const cdIntoKaizen = cds.some((t) => KAIZEN_FOLDER.test(t));
+  const prs = norm(join(d.shared, 'pr'));
   const isProtected = (p) => {
     const at = p.search(UNEXPANDED);
     if (at >= 0) {
-      // The literal folder before the unexpanded part: `.git/kaizen/state/branches/$K/…` is in a state folder.
+      // The literal folder before the unexpanded part: `.git/kaizen/state/branches/$K/…` is in a state folder
+      // (but `pr/$N.json`, the cache `watch` keeps, is not).
       const head = p.slice(0, at).replace(/[\\/]+[^\\/]*$/, '');
-      if (head && resolvedFolder(head)) return true;
       const word = p.slice(at);
+      const prCache = (norm(head) === prs || norm(head).startsWith(prs + sep)) && !folderOrState(word);
+      if (head && resolvedFolder(head) && !prCache) return true;
       const variable = /^\$\{?([A-Za-z_]\w*)/.exec(word)?.[1];
       return folderOrState(word) && (KAIZEN_FOLDER.test(word) || /KAIZEN_STATE_DIR/.test(word) || (variable !== undefined && toward.has(variable)));
     }
