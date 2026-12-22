@@ -109,27 +109,34 @@ direct calls of `review-hooks.mjs`, are refused by the PreToolUse hook: only the
 them is free, and so is deleting `pr/<n>.json`. With the Write and Edit tools the path is resolved; for a
 Bash command, Kaizen reads what it writes (cd, pushd, subshells, `git -C`, `rm`, `cp`, `mv`, redirections,
 interpreters' writes) and tests each path it writes on its own, so a commit message or a grep naming the
-files is never refused. A variable the command sets to a literal value (`S=.git/kaizen/state`, `export
-S=…`, `B=$A/state`, each item of a `for d in …` list) is put into the command's text and the command read
-again (at most 16 readings, the last values kept; past that, the variable counts when its value goes
-toward `.git` or `kaizen/state`), so the reader follows `cd "$S"`, an absolute `$S`, `"${S%/}/…"` as if
-written out: `S=.git/kaizen/state; cd "$S" && echo {} > push-offers.json` is refused, `for f in
-plugins/kaizen/docs/*.md; do sed -i … $f; done` is free. A path still unexpanded counts when its literal
-folder is a state folder (`.git/kaizen/state/branches/$K/reviews.json`; `pr/$N.json` is free while N
-climbs nowhere and is unset or set to literal values — `N=$(gh pr view …)` is refused), when the word goes
-through Kaizen's folder (`` `git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or when it
-starts with a variable the command sets from a substitution toward `.git` or `kaizen` (`G=$(git rev-parse
---git-common-dir); rm -rf "$G/kaizen"`) — a copy of the plugin to `"$TMPDIR/kaizen"` does not; after a `cd` into git's folder that the reader
-cannot follow (`cd "$(git rev-parse --git-dir)"`, unquoted or not, `cd "$G"` with `G=$(git rev-parse
---git-dir)`, `cd ~/…/.git/kaizen/state`), the paths that go through `kaizen` count. A substitution followed
-by Kaizen's folder (`"$(…)/kaizen/state/…"`, `"$(pwd)/.git/kaizen/…"`, `/./` or `/../` between them, which
-the reader drops) and `git rev-parse --git-path kaizen…` are refused on the text, here-document bodies
-aside unless a shell runs them (`bash <<'EOF'`, `cat <<EOF | sh`) — and with them a read such as `ls "$(git rev-parse --git-dir)/kaizen"`, or a grep or a one-line
-commit message quoting that very pattern (a here-document message, or `git commit -F`, is free); `node $K
-status --json` names the folders. A command naming a state file with the old `.kaizen/state` path is
-refused, read or write, as in 1.4. Not seen: a command that never names the folder (`find .git -name
-reviews.json -exec …`, `find … -delete`, a glob, `git clean -x`), a target given as an option (`tar -C`,
-`cp -t`, `--target-directory=`), a symbolic link to it, a path an interpreter builds
+files is never refused. The command as written is read first. Then a variable the command sets to a value
+made of path characters only (`S=.git/kaizen/state`, `export S=…`, `B=$A/state`, `S="$A"/state`, each
+item of a `for d in …` list) is put into the command's text and the command read again, so the reader
+follows `cd "$S"`, an absolute `$S`, `"${S%/}/…"` as if written out: `S=.git/kaizen/state; cd "$S" && echo
+{} > push-offers.json` is refused, `for f in plugins/kaizen/docs/*.md; do sed -i … $f; done` is free. A
+value bash would not parse again (`#`, `;`, `>`, a quote, a glob) is never put in. At most 16 readings and
+64 variables; past that, a variable counts when one of its values, dropped ones included, has a `.git`,
+`kaizen` or `state` segment (a loop over 17 or more explicit paths under `plugins/kaizen` is then refused).
+A path still unexpanded counts when its literal folder is a state folder
+(`.git/kaizen/state/branches/$K/reviews.json`; `pr/$N.json` is free while N climbs nowhere and is unset or
+set to literal values — `N=$(gh pr view …)` is refused), when the word goes through Kaizen's folder (``
+`git rev-parse --git-dir`/kaizen/state/… ``) or `KAIZEN_STATE_DIR`, or when it starts with a variable the
+command sets from a substitution toward `.git`, `kaizen/state` or `git rev-parse` (`G=$(git rev-parse
+--git-common-dir); rm -rf "$G/kaizen"`; not `$(git ls-files plugins/kaizen)`) — a copy of the plugin to
+`"$TMPDIR/kaizen"` does not; after a `cd` into git's folder that the reader cannot follow (`cd "$(git
+rev-parse --git-dir)"`, unquoted or not, `cd "$G"` with `G=$(git rev-parse --git-dir)`, `cd
+~/…/.git/kaizen/state`), the paths that go through `kaizen` count. A substitution followed by Kaizen's
+folder (`"$(…)/kaizen/state/…"`, `"$(pwd)/.git/kaizen/…"`, `/./` or `/../` between them, which the reader
+drops) and `git rev-parse --git-path kaizen…` are refused on the text, here-document bodies aside unless
+the command line has a shell run one (`bash <<'EOF'`, `cat <<EOF | sh`: the text tests only, a path
+written out in a body piped to a shell is not seen) — and with them a read such as `ls "$(git rev-parse
+--git-dir)/kaizen"`, or a grep or a one-line commit message quoting that very pattern (a here-document
+message, or `git commit -F`, is free); `node $K status --json` names the folders. A command naming a state
+file with the old `.kaizen/state` path is refused, read or write, as in 1.4. Not seen: a command that never
+names the folder (`find .git -name reviews.json -exec …`, `find … -delete`, a glob, `git clean -x`), a
+target given as an option (`tar -C`, `cp -t`, `--target-directory=`), a variable reassigned between two
+`cd`s (`S=.git; cd $S; S=kaizen/state; cd $S`), a script fed to a shell (`echo '…' | bash`, `bash <
+<(…)`), a symbolic link to it, a path an interpreter builds
 (`os.path.join`) — a guard rail against forgetfulness; the hard stops are on the forge
 ([gates](../concepts/gates.md#the-command-reader-is-frozen-the-hard-stops-are-on-the-forge)). Every case
 the reviews of 1.5.0 probed is pinned by `tests/review.test.mjs` ("the state protection matrix").

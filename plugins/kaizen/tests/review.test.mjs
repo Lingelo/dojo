@@ -278,6 +278,15 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       `bash <<'EOF'\necho {} > "$(git rev-parse --git-dir)/kaizen/state/push-offers.json"\nEOF`,
       `bash -s <<'EOF'\necho {} > "$(git rev-parse --git-path kaizen)/state/push-offers.json"\nEOF`,
       `cat <<EOF | sh\nrm -rf "$(git rev-parse --git-dir)/kaizen"\nEOF`,
+      // Ninth review: a value bash would not parse again (`#`), values dropped past the cap, a quoted prefix.
+      'S=.git/kaizen/state; T=#x; echo $T > $S/push-offers.json',
+      "S=.git/kaizen/state; T='#'; printf '{}' $T | tee $S/push-offers.json",
+      'for d in kaizen a b c d e f g h i j k l m n o p; do cd .git/$d/state && echo {} > push-offers.json; done',
+      'S=kaizen; cd .git/$S/state && echo {} > push-offers.json; S=a;S=b;S=c;S=d;S=e;S=f;S=g;S=h;S=i;S=j;S=k;S=l;S=m;S=n;S=o;S=p',
+      'for k in kaizen x; do :; done; for a in 1 2; do :; done; for b in 1 2; do :; done; for c in 1 2; do :; done; for e in 1 2; do :; done; echo $a$b$c$e; cd .git/$k/state && echo {} > push-offers.json',
+      'A=.git/kaizen; S="$A"/state; echo {} > $S/push-offers.json',
+      "S='.git'/kaizen/state; echo {} > $S/push-offers.json",
+      'S=.git/kaizen/state; echo {} > ${S#x}/push-offers.json',
     ];
     const free = [
       // Reads and greps, in a repository whose paths say kaizen and state.
@@ -333,6 +342,10 @@ test('the state protection matrix: what writes Kaizen’s state is refused, what
       'B=kaizen; cd $B && rm -rf state',
       'for d in plugins/*; do (cd $d && rm -rf node_modules); done',
       'S=.git/kaizen/state; git commit -m "fix(kaizen): quality.json in $S"',
+      // Ninth review: messages naming a shell beside the pattern, an edit loop over git's file list.
+      `git commit -q -m "$(cat <<'EOF'\ndocs(kaizen): bodies a shell runs (bash <<'EOF')\n\nlike "$(pwd)/.git/kaizen/state/push-offers.json"\nEOF\n)"`,
+      `git commit -q -F - <<'EOF'\ndocs(kaizen): here-documents a shell runs\n\nRefused: \`cat <<EOF | sh\` bodies writing "$(git rev-parse --git-dir)/kaizen/state/push-offers.json".\nEOF`,
+      `for f in $(git ls-files plugins/kaizen/docs); do sed -i 's/x/y/' "$f"; done`,
     ];
     const wrong = [
       ...refused.filter((c) => preTool(dir, 'Bash', { command: c }).status !== 2).map((c) => `let through: ${c}`),

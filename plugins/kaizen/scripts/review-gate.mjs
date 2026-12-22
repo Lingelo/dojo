@@ -101,7 +101,6 @@ const KAIZEN_FOLDER = /(^|[\\/])kaizen[\\/]+state([\\/]|$)|\.git[\\/]+kaizen([\\
 // linear): `/./` and `/../` after the substitution included.
 const SUBST_THEN_KAIZEN = /[)`](\/\.{1,2})*\/(\.git\/)?kaizen(\/state)?\/?(['"\s;&|<>]|$)|[)`](\/\.{1,2})*\/(\.git\/)?kaizen\/state\//i;
 const UNEXPANDED = /[$`]|(^|[\\/])~([\\/]|$)/;
-const TOWARD_STATE = /kaizen|\.git\b|git\s+rev-parse/i;
 const CD_TOWARD_GIT = /kaizen[\\/]+state|\.git\b|--(git-dir|git-common-dir|absolute-git-dir|git-path)\b/i;
 async function writesState(root) {
   const { isAbsolute, join, relative, resolve, sep } = await import('node:path');
@@ -128,21 +127,28 @@ async function writesState(root) {
   };
   if (input.tool_name !== 'Bash') return resolved(resolve(cwd, filePath));
 
-  const { bashWritesIn, shellCommands, withoutHeredocs } = await import('./shell.mjs');
-  // The text tests skip the bodies of here-documents (a commit message quoting these patterns) unless a shell
-  // runs them as its script (`bash <<'EOF'`, `cat <<EOF | sh`); a redirection target sits on the line.
-  const feedsShell = /(^|[\s;&|(])(ba|z|da|k)?sh(\s+-[\w-]+)*\s*<<|\|\s*(ba|z|da|k)?sh(\s|$)/.test(command);
-  const line = feedsShell ? flat : flatCommand(withoutHeredocs(command));
+  const { bashWritesIn, shellCommands, withoutHeredocs, READ_BUDGET_MS, UnreadableCommand } = await import('./shell.mjs');
+  // The work below that is not the reader's keeps to the reader's budget: past it, the command is blocked.
+  const until = Date.now() + READ_BUDGET_MS;
+  const inTime = () => {
+    if (Date.now() > until) throw new UnreadableCommand(READ_BUDGET_MS);
+  };
+  // The text tests skip the bodies of here-documents (a commit message quoting these patterns) unless the
+  // command line has a shell run one (`bash <<'EOF'`, `cat <<EOF | sh`); a redirection target sits on the line.
+  const commandLine = withoutHeredocs(command);
+  const feedsShell = /(^|[\s;&|(])(ba|z|da|k)?sh(\s+-[\w-]+)*\s*<<|\|\s*(ba|z|da|k)?sh(\s|$)/.test(commandLine);
+  const line = feedsShell ? flat : flatCommand(commandLine);
   if (SUBST_THEN_KAIZEN.test(line.replace(/[\\/]+/g, '/')) || GIT_PATH_KAIZEN.test(line)) return true;
 
   // Variables this command sets (each alternative bounded: linear), by assignment, `export` or as a `for`
   // loop's variable, in the order written: a value naming an earlier one is expanded first (`B=$A/state`).
-  // A literal value (no substitution, no space) is put into the command's text, and the command read again
-  // per value: the reader then follows `cd "$S"`, an absolute `$S`, `"${S%/}/…"` as if written out (at most
-  // 16 readings; bash keeps the last value, so the last 16 are kept). Whatever value a variable takes, the
-  // name also counts when the value goes toward git's or Kaizen's folder — literal: `.git` or
-  // `kaizen/state`, not `plugins/kaizen`; a substitution: `kaizen`, `.git`, `git rev-parse` — so a reading
-  // left out still fails closed.
+  // A value made of path characters only is put into the command's text, and the command read again per
+  // value: the reader then follows `cd "$S"`, an absolute `$S`, `"${S%/}/…"` as if written out (bash does not
+  // parse an expanded value again, so a value with `#`, `;`, `>`, a quote or a glob is never put in). At most
+  // 16 readings and 64 variables; past that (capped), a literal value with a `.git`, `kaizen` or `state`
+  // segment marks its variable, dropped values included. A value that is not put in marks it when it goes
+  // toward git's or Kaizen's folder (`kaizen/state`, `.git`, `git rev-parse`, KAIZEN_STATE_DIR; not a bare
+  // `$(git ls-files plugins/kaizen)`), so a reading left out fails closed.
   const VAR = /\$\{([A-Za-z_]\w*)[^}]*\}|\$([A-Za-z_]\w*)/;
   const varName = (t) => VAR.exec(t)?.slice(1).find(Boolean);
   const values = new Map();
@@ -167,46 +173,40 @@ async function writesState(root) {
   const nonLiteral = new Set();
   const literalToward = [];
   let capped = false;
+  const PATH_ONLY = /^[\w./:@%+,=-]+$/;
+  const SEGMENT_TOWARD = /(^|[\\/])(\.git|kaizen|state)([\\/]|$)/i;
+  const SUBST_TOWARD = /kaizen[\\/]+state|KAIZEN_STATE_DIR|\.git\b|git\s+rev-parse/i;
   const setValue = (name, raw) => {
     assigned.add(name);
     for (const v of expandValue(raw.replace(/["']/g, ''))) {
-      const isLiteral = !UNEXPANDED.test(v) && !/[\s;&|<>()]/.test(v);
-      const marks = [
-        [isLiteral ? /\.git\b|(^|[\\/])kaizen[\\/]+state/i.test(v) : TOWARD_STATE.test(v), toward],
-        [CD_TOWARD_GIT.test(v), towardGit],
-        [KAIZEN_FOLDER.test(v), towardKaizen],
-      ];
-      if (isLiteral) {
-        // Read exactly in the readings below; the marks only count if a reading is left out (capped).
+      if (PATH_ONLY.test(v)) {
+        // Read exactly in the readings below; marked only if a reading is left out (capped).
         const list = values.get(name) || [];
         list.push(v);
         if (list.length > 16) capped = true;
         values.set(name, list.slice(-16));
-        for (const [hit, set] of marks) if (hit) literalToward.push([set, name]);
+        if (SEGMENT_TOWARD.test(v)) literalToward.push(name);
       } else {
         nonLiteral.add(name);
-        for (const [hit, set] of marks) if (hit) set.add(name);
+        if (SUBST_TOWARD.test(v)) toward.add(name);
+        if (CD_TOWARD_GIT.test(v)) towardGit.add(name);
+        if (KAIZEN_FOLDER.test(v)) towardKaizen.add(name);
       }
     }
   };
-  const ASSIGN = /(^|[\s;&|(])([A-Za-z_]\w*)=("[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s;&|]*)/g;
+  const markCapped = () => {
+    for (const name of literalToward) for (const set of [toward, towardGit, towardKaizen]) set.add(name);
+  };
+  // A value runs to the end of its word: quoted parts, substitutions and plain characters (`S="$A"/state`).
+  const ASSIGN = /(^|[\s;&|(])([A-Za-z_]\w*)=((?:"[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|\$(?!\()|[^\s;&|"'`$])*)/g;
   const FOR = /(^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;&|\n]*)/g;
   const sets = [...[...command.matchAll(ASSIGN)].map((m) => ({ m, loop: false })), ...[...command.matchAll(FOR)].map((m) => ({ m, loop: true }))];
   for (const { m, loop } of sets.sort((a, b) => a.m.index - b.m.index)) {
+    inTime();
     if (loop) for (const item of m[3].match(/"[^"]*"|'[^']*'|\$\([^()]*\)|`[^`]*`|[^\s"'`]+/g) || []) setValue(m[2], item);
     else setValue(m[2], m[3]);
   }
-  // The readings: the command as written, then with each combination of literal values put in.
-  let readings = [command];
-  for (const [name, list] of values) {
-    const re = new RegExp(`\\$\\{${name}([^}\\w][^}]*)?\\}|\\$${name}(?!\\w)`, 'g');
-    if (!re.test(command)) continue;
-    const next = [];
-    for (const r of readings.length > 1 ? readings.slice(1) : [command]) for (const v of list) next.push(r.replace(re, () => v));
-    if (next.length > 16) capped = true;
-    readings = [command, ...next.slice(-16)];
-  }
-  if (capped) for (const [set, name] of literalToward) set.add(name);
+  if (capped) markCapped();
 
   const prs = norm(join(d.shared, 'pr'));
   const writesIn = (text) => {
@@ -241,6 +241,27 @@ async function writesState(root) {
     };
     return bashWritesIn(text, cwd, isProtected).length > 0;
   };
+  // The command as written first: a path written out is refused whatever else the command holds.
+  if (writesIn(command)) return true;
+  // Then with each combination of literal values put in (the variables the command uses, at most 64).
+  const used = new Set([...command.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]));
+  const names = [...values.keys()].filter((n) => used.has(n));
+  if (names.length > 64) capped = true;
+  let readings = [];
+  for (const name of names.slice(0, 64)) {
+    const re = new RegExp(`\\$\\{${name}([^}\\w][^}]*)?\\}|\\$${name}(?!\\w)`, 'g');
+    const next = [];
+    for (const r of readings.length ? readings : [command]) {
+      inTime();
+      for (const v of values.get(name)) next.push(r.replace(re, () => v));
+    }
+    if (next.length > 16) capped = true;
+    readings = next.slice(-16);
+  }
+  if (capped) {
+    markCapped();
+    if (writesIn(command)) return true;
+  }
   return readings.some(writesIn);
 }
 // Which reading of the command was running if it ran out of budget: the gate the stop is logged under.
