@@ -68,25 +68,29 @@ export function reviewSourceOf(toolName, toolInput = {}) {
 export { findingsOf, verdictOf } from './review-reader.mjs';
 const counts = (f) => (f ? Object.fromEntries(SEVERITIES.map((s) => [s, f[s] || 0])) : null);
 
-// A review under way, kept in `review-pending.json` until it is over (settleReview, review-turns.mjs):
-//   the skill    { session, source, branch, at }, then `snapshot` once a turn ended with its background work
-//                still running, and `unread` once its last message gave no verdict (a later one may);
-//   the persona  { …, agents: [{ task, call, model, at, snapshot }] } — launched in the background.
+// The reviews under way in this checkout, kept in `review-pending.json` until they are over (settleReview,
+// review-turns.mjs). One mark: { session, source, branch, at } and
+//   the skill    (source `code-review-and-quality`) `snapshot` once a turn ended with its background work still
+//                running; `unread` once its last message gave no verdict (a later one may); `result` when it ended
+//                on another branch; `elsewhere` when the branch changed while it ran;
+//   the personas launched in the background: `agents: [{ task, call, model, snapshot, gone }]`, beside the skill or alone.
 // The Skill tool returns before the review is written: the PostToolUse hook leaves the mark.
 export const setPendingReview = (root, mark) => writeJson(root, 'review-pending.json', mark);
+export const isSkillMark = (mark) => Boolean(mark) && mark.source !== 'code-reviewer';
 
 export function markPendingReview(root, { session = null, source }) {
-  setPendingReview(root, { session, source, branch: currentBranch(root), at: new Date().toISOString() });
+  const agents = pendingReview(root, session)?.agents;
+  setPendingReview(root, { session, source, branch: currentBranch(root), at: new Date().toISOString(), ...(agents ? { agents } : {}) });
 }
 
 // The persona launched in the background: its review comes with its notification, for the code it was launched on.
 // During the review skill it is one of its checks: the skill's own message is the review.
 export function markPendingAgent(root, { session = null, source, task, call = null, model = null }) {
   const mark = pendingReview(root, session);
-  if (mark && !mark.agents && !mark.unread) return;
-  const snapshot = snapshotOf(root);
+  if (isSkillMark(mark) && !mark.unread) return;
   const at = new Date().toISOString();
-  setPendingReview(root, { session, source, branch: snapshot.branch, at, agents: [...(mark?.agents || []), { task, call, model, at, snapshot }] });
+  const snapshot = { ...snapshotOf(root), at };
+  setPendingReview(root, { ...(mark || { session, source, branch: snapshot.branch }), at, agents: [...(mark?.agents || []), { task, call, model, snapshot }] });
 }
 
 // The mark of `session` (any session when not given), unless it has expired: an agent that never returns.
@@ -110,7 +114,7 @@ export function recordReview(root, { verdict, source, session = null, model = nu
   // Nothing was read: its findings are unknown, not zero.
   if (verdict === 'unread') findings = null;
   const state = readJson(root, 'reviews.json', {});
-  const entry = { ...(snapshot || snapshotOf(root)), verdict, depth: 'agent-skills', reviewers: [source], model, session, findings: counts(findings), at: new Date().toISOString(), ...(launched ? { launched } : {}) };
+  const entry = { ...(snapshot ? { branch: snapshot.branch, head: snapshot.head, tree: snapshot.tree } : snapshotOf(root)), verdict, depth: 'agent-skills', reviewers: [source], model, session, findings: counts(findings), at: new Date().toISOString(), ...(launched ? { launched } : {}) };
   state[branch] = entry;
   writeJson(root, 'reviews.json', state);
   const titles = findings ? findings.items.filter((i) => i.severity === 'critical' || i.severity === 'required').slice(0, 10).map((i) => `${i.severity}: ${i.text.slice(0, 160)}`) : [];
@@ -124,11 +128,15 @@ export function recordOf(root) {
   return branch ? readJson(root, 'reviews.json', {})[branch] || null : null;
 }
 
-// A review of the current branch started in this checkout after `rec` and not over, in words; else null.
+// A review of the current branch started in this checkout and not over, in words; else null. The session that made
+// the record `rec` may await another one; one of another session counts when it started after the record.
 export function reviewUnderWay(root, rec) {
   const p = pendingReview(root);
-  if (!p || p.unread || p.branch !== currentBranch(root) || Date.parse(p.at) < Date.parse(rec?.at)) return null;
-  return `a review started at ${p.at} is not over: it is recorded when the background work it started is done; if it never ends (or its session was closed), run /kaizen:review again`;
+  const branch = currentBranch(root);
+  if (!p || !branch) return null;
+  const awaited = (isSkillMark(p) && !p.unread && (p.snapshot?.branch ?? p.branch) === branch) || p.agents?.some((a) => !a.gone && a.snapshot.branch === branch);
+  if (!awaited || (p.session !== rec?.session && Date.parse(p.at) < Date.parse(rec?.at))) return null;
+  return `a review started at ${p.at} is not over: it is recorded when the background work it started is done. Stop what will not end; if its session was closed, run /kaizen:review again`;
 }
 
 const UNREAD = 'the last review has no verdict Kaizen can read: run /kaizen:review again and end it with "Verdict: APPROVE" or "Verdict: REQUEST CHANGES"';

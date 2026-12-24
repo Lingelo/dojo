@@ -117,12 +117,18 @@ reviewer evaluation.
   `ready` in force. Trade-off: `status --json` can carry a fourth value.
 - **Any work the review started holds it, shells included.** Trade-off: a server the review leaves running
   must be stopped before the verdict; the gate's message says so.
-- **The verdict's first sentence decides.** "APPROVE. The changes requested last time are in" approves.
-  Trade-off: a reservation in a later sentence is read only when it opens with "but".
+- **`ready` takes an approval understood as a whole** (first review). A verdict line not understood, or an
+  approval beside a negation or a condition not understood, is `unread`; any sentence of the verdict that asks
+  for changes wins. "APPROVE. The changes requested last time are in" still approves. Trade-off: "Approved after
+  corrections", which may look back or ahead, is `unread`.
+- **The skill's own message is the review**, over the personas it launched; one launched before it is awaited
+  apart, and the worse verdict stands on the same code.
+- **A review that changes branch on the way approves neither branch**, but from the default branch it reviews the
+  one it checks out. Trade-off: a review run from a feature branch on another one has to be run again there.
 - **List items keep 1.7.0's strict rule** ("None — nothing blocks the merge." is a finding). A paragraph,
   which 1.7.0 ignored, is read more leniently.
 - **The push gate keeps letting `concerns` out**: unchanged. The evidence is the bar for a pull request.
-- **A newer review still under way holds the evidence**, even over a recorded `ready`: it may contradict it.
+- **A review still under way holds the evidence**, even over a recorded `ready`: it may contradict it.
   Trade-off: a session closed mid-review holds it for 6 h, or until a new review.
 - **An agent `background_tasks` lists and the transcript does not show holds the review**: the documentation
   says the transcript may be written late.
@@ -131,6 +137,9 @@ reviewer evaluation.
 
 - `background_tasks` was not observed live; if its ids differed from the transcript's, a review could be read
   too early — as `unread` when it has no verdict yet, never `ready` by default.
+- What a review says outside its verdict line and its Critical and Required sections is not weighed against an
+  approving verdict.
+- One mark per checkout: a second session's review replaces the one awaited.
 - A review whose last message does not repeat its verdict ("Done, see above") is `unread`.
 - A persona resumed with SendMessage is not recorded: run a new review.
 - Severities written only in a table are not counted.

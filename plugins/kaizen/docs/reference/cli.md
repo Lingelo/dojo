@@ -293,7 +293,7 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 
 `ready` is true only when a review is recorded for the branch, covers HEAD, has a verdict Kaizen can read, no
 Critical nor Required finding and asks for no change (1.7.1; [the verdict](../concepts/gates.md#the-review-before-push)),
-no newer review started in this checkout is still under way, the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at
+no review started in this checkout is still under way, the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at
 least one success criterion and every one has a `verify` in `pass`. At `exploration`, the push may go
 out unreviewed, but `ready` still needs the review.
 `missing` holds one sentence per failed condition, with what to do. Within `kaizen.evidence/1`, keys are

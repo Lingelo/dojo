@@ -249,6 +249,50 @@ test('the verdict clause by clause: negation, conditions, what was done, the wor
   assert.equal(verdictOf('## Revue : changements demandés'), 'concerns', 'in the title');
 });
 
+// Phrasings the first review of 1.7.1 found read as ready, with others of the same families. Each is read alone and
+// above empty sections: neither may be ready. Which of `concerns` and `unread` does not matter: both hold.
+const HELD = {
+  'refusals': ['I cannot approve this yet: the refund is applied twice.', "Can't approve this as is", 'Unable to approve', 'Approval denied', 'No approval yet', 'Approval withheld until the test is added', "Je n'approuve pas", 'Je ne peux pas approuver', "Ne peut être fusionné en l'état", 'Ne peut pas encore être approuvé', "Don't merge yet", 'Not mergeable', 'Disapproved', 'Désapprouvé', 'NACK', 'Rejected: the refund is applied twice', 'Refusé', 'Hold', 'Go / No-go: no-go', "En l'état, non", 'merge impossible'],
+  'the forge spelling, and words not understood': ['REQUEST_CHANGES', '`REQUEST_CHANGES`', 'CHANGES_REQUESTED', 'REQUEST-CHANGES', 'REQUESTING CHANGES', 'Request for changes', 'DEMANDE DE CHANGEMENTS', 'Needs revision', 'One required change left', 'FAILED', '❌ Changes', 'see below'],
+  'conditional approvals': ['Approve, subject to adding a test', 'APPROVE conditional on R1', 'Approve pending a test for the refund', 'APPROVE once the two required points are done', 'Approve if R1 is handled', 'Approve after fixing R1', 'Ready to merge after R1', 'I would approve this if the total were right', 'Approuvé sous condition', 'Approuvé avec réserves', 'Approuvé dès que R1 est corrigé', "Approuvé, à condition d'ajouter un test", 'Fusionnable moyennant une correction', 'Bon pour fusion une fois R1 traité', 'Approve? Not until the total is right', 'Approve with reservations'],
+  'approvals that take something back': ['APPROVE, but the total must be fixed', 'APPROVE. However, R1 must be fixed.', 'APPROVE. Fix R1 before merging.', 'APPROVE. The total has to be corrected before merge.', 'Approuvé. Il faut corriger le total.', 'LGTM, except the total is wrong', 'Approuvé sauf le point 2', 'Approved in principle, the total has to be corrected', 'Almost ready to merge, one bug left', 'Presque prêt à fusionner', 'Approve with required changes', 'approve — needs another round'],
+};
+for (const [family, lines] of Object.entries(HELD)) {
+  test(`never ready: ${family}`, () => {
+    for (const line of lines) {
+      for (const text of [`**Verdict:** ${line}`, `**Verdict : ${line}**\n\n### Critical Issues\n- None\n\n### Required\n- None`]) {
+        assert.ok(['concerns', 'unread'].includes(verdictOf(text)), `${verdictOf(text)}: ${text}`);
+      }
+    }
+  });
+}
+
+test('never ready: verdicts under other labels, or said in the text, above empty sections', () => {
+  for (const line of ['My verdict is REQUEST CHANGES.', 'Mon verdict : changements demandés.', 'Verdict (round 2): REQUEST CHANGES', '**Verdict** REQUEST CHANGES', '| Verdict | REQUEST CHANGES |', '**Decision:** REQUEST CHANGES', '**Recommendation:** Request changes', 'Conclusion : je demande des changements.', 'I am requesting changes.', 'I cannot approve this change yet.', 'I recommend not merging until the test is fixed.', 'Still checking the migration, more to come.', '### Verdict\n\nThe change is sound.\n\nI request changes on the total.']) {
+    assert.ok(['concerns', 'unread'].includes(verdictOf(`${line}\n\n### Critical Issues\n- None\n`)), line);
+  }
+  // Advice under those labels is no verdict.
+  assert.equal(verdictOf('**Verdict:** APPROVE\n\n### Optional\n- a name\n\n**Recommendation:** add an index later.\n**Conclusion:** the code is clean.'), 'ready');
+});
+
+test('approvals that name changes, fixes and refusals stay ready', () => {
+  for (const line of ['APPROVE — the previously requested changes are in', 'APPROVE with optional changes', 'APPROVE with minor suggestions', 'APPROVE — correctly rejects bad tokens', 'APPROVE — the rejected-token case is handled', 'APPROVE, no longer blocked', 'APPROVE — nothing blocked', 'APPROVE — I found nothing that must be fixed', 'APPROVE. No blockers, nothing to fix before merge.', 'APPROVE — no required change left', 'APPROVE — the 9 Required findings of pass 1 are fixed', 'APPROVE — after the fixes, everything holds', 'APPROVE: the change does not break the merge path', 'APPROVE. If you want, change the name later.', 'APPROVE. If CI is green, merge it.', 'Approuvé — les deux points requis sont corrigés', 'Approuvé : la correction demandée est en place', 'Approuvé. Mais rien de bloquant.', "Approuvé, aucune correction n'est requise", "Approuvé, je n'ai rien trouvé de bloquant", "Fusionnable en l'état", 'Safe to merge']) {
+    assert.equal(verdictOf(`**Verdict:** ${line}\n\n### Critical Issues\n- None`), 'ready', line);
+  }
+  for (const none of ['_(none)_', '(none)', '*None.*', 'None at this time.', '✅ None', '- Aucun 🎉', '- None remaining.', "Aucun pour l'instant."]) {
+    assert.deepEqual(read(`**Verdict:** APPROVE\n\n### Critical Issues\n${none}\n\n### Required\n${none}`), ['ready', 0, 0], none);
+  }
+});
+
+test('headings and labels that ask for changes under other names', () => {
+  for (const h of ['Major', 'High', 'High priority', 'Should fix', 'Needs fixing', 'Must fix', 'À traiter', 'Points à traiter', 'Indispensable', 'À faire avant fusion', '🔴 Requis']) {
+    assert.deepEqual(read(`### Critical Issues\n- None\n\n### ${h}\n- a finding`), ['concerns', 0, 1], h);
+  }
+  assert.deepEqual(read('Critical Issues:\n- rows are dropped\n\nVerdict: APPROVE'), ['blocked', 1, 0], 'a plain line as a heading');
+  assert.deepEqual(read('### Critical Issues\nNone.\n\nHowever, all rows are dropped.'), ['blocked', 1, 0], 'an objection a paragraph further');
+  assert.deepEqual(read('### Critical Issues\n• rows are dropped\n• and the total'), ['blocked', 2, 0]);
+});
+
 test('without a verdict line the sections decide: Required findings ask for changes, empty ones approve', () => {
   assert.equal(verdictOf('### Critique\nAucun.\n### Requis\nAucun.\n'), 'ready');
   assert.equal(verdictOf('### Critique\nAucun.\n### Requis\n- le total perd un centime\n'), 'concerns');
@@ -281,5 +325,9 @@ test('the reader keeps linear on a long text', () => {
   const long = `**Verdict : ${'aucun point critique, '.repeat(5000)}**\n### Critical\n${'none '.repeat(20000)}\n${'**1. x** '.repeat(5000)}\n`;
   const t0 = Date.now();
   verdictOf(long);
-  assert.ok(Date.now() - t0 < 2000, `${Date.now() - t0} ms`);
+  for (const word of ['if ', 'approve if ', 'not to be ', 'fix a ', "ne n'", 'required a ', 'a_', 'pending ', 'changements a b ']) {
+    verdictOf(`Verdict: ${word.repeat(60000 / word.length)}`);
+    verdictOf(`### Critical\n${word.repeat(60000 / word.length)}`);
+  }
+  assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
 });

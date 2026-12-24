@@ -335,6 +335,116 @@ test('two personas in the background: the worst of what came in decides; one tha
   assert.equal(recorded(failed), null);
 });
 
+test('a persona already awaited when the review skill starts is not forgotten, nor lifted by a milder review', () => {
+  const dir = repo();
+  const s = session(dir);
+  s.launch('p1', { type: 'kaizen:code-reviewer' });
+  s.skill();
+  s.stop(APPROVE, ['p1']);
+  assert.equal(recorded(dir).verdict, 'ready');
+  const e = evidence(dir);
+  assert.equal(e.code, 3, 'the persona still runs');
+  assert.match(e.json.missing.join('\n'), /a review started at .* is not over/);
+  s.deliver('p1', { result: CHANGES });
+  s.stop('The reviewer is back.', []);
+  assert.deepEqual([recorded(dir).verdict, recorded(dir).reviewers], ['concerns', ['code-reviewer']]);
+
+  // Back while the skill runs: its worse verdict stands on the same code.
+  const during = repo();
+  const t = session(during);
+  t.launch('p1', { type: 'kaizen:code-reviewer' });
+  t.skill();
+  t.deliverMidTurn('p1', { result: CHANGES });
+  t.stop(APPROVE, []);
+  assert.equal(recorded(during).verdict, 'concerns');
+});
+
+test('two personas: evidence waits for the second; one that is gone without a word holds nothing', () => {
+  const dir = repo();
+  const s = session(dir);
+  s.launch('p1', { type: 'kaizen:code-reviewer' });
+  s.launch('p2', { type: 'kaizen:code-reviewer' });
+  s.deliver('p1', { result: APPROVE });
+  s.stop('One is in.', ['p2']);
+  assert.equal(recorded(dir).verdict, 'ready');
+  assert.equal(evidence(dir).code, 3);
+  s.stop('The other one was stopped.', []);
+  assert.equal(evidence(dir).code, 0);
+  s.deliver('p2', { result: CHANGES });
+  s.stop('It was late.', []);
+  assert.equal(recorded(dir).verdict, 'concerns', 'a late notification is still read');
+});
+
+test('a persona that comes back empty is unread, as in the foreground', () => {
+  const dir = repo();
+  personaReview(dir);
+  const s = session(dir);
+  s.launch('p1', { type: 'kaizen:code-reviewer' });
+  s.deliver('p1', { result: '' });
+  s.stop('Nothing came.', []);
+  assert.equal(recorded(dir).verdict, 'unread');
+});
+
+test('an unread review does not lift a newer one', () => {
+  const dir = repo();
+  const s = session(dir);
+  s.skill();
+  s.stop('Done.', []);
+  personaReview(dir, '### Critical Issues\n- the refund is applied twice\n');
+  s.stop(APPROVE, []);
+  assert.equal(recorded(dir).verdict, 'blocked', 'on the same code, the worse one stands');
+
+  const moved = repo();
+  const t = session(moved);
+  t.skill();
+  t.stop('Done.', []);
+  writeFiles(moved, { 'app.js': 'a\nb\nc\nd\n' });
+  personaReview(moved, CHANGES);
+  const { tree } = recorded(moved);
+  t.stop(APPROVE, []);
+  assert.deepEqual([recorded(moved).tree, recorded(moved).verdict], [tree, 'concerns'], 'the newer code’s review stands');
+});
+
+test('the branch changed while the skill reviewed: neither branch is approved', () => {
+  const dir = repo();
+  gitc(dir, ['branch', 'feat/y']);
+  personaReview(dir);
+  const s = session(dir);
+  s.skill();
+  gitc(dir, ['checkout', '-q', 'feat/y']);
+  s.stop(APPROVE, []);
+  assert.equal(readState(dir, 'reviews.json', {})['feat/y'].verdict, 'unread');
+  assert.equal(evidence(dir).code, 3);
+  gitc(dir, ['checkout', '-q', BRANCH]);
+  assert.equal(evidence(dir).code, 3, 'its older ready does not cover a review that may have asked for changes');
+
+  // From the default branch, the skill reviews the branch it checks out.
+  const from = repo();
+  gitc(from, ['checkout', '-q', 'main']);
+  const t = session(from);
+  t.skill();
+  gitc(from, ['checkout', '-q', BRANCH]);
+  t.stop(CHANGES, []);
+  assert.equal(recorded(from).verdict, 'concerns');
+});
+
+test('a review held, then over on another branch, is recorded at the return to its own', () => {
+  const dir = repo();
+  personaReview(dir);
+  const s = session(dir);
+  s.skill();
+  s.launch('a1');
+  s.stop(INTERIM, ['a1']);
+  gitc(dir, ['checkout', '-qb', 'feat/other']);
+  s.deliver('a1');
+  s.stop(CHANGES, []);
+  assert.equal(readState(dir, 'reviews.json', {})['feat/other'], undefined);
+  gitc(dir, ['checkout', '-q', BRANCH]);
+  assert.equal(evidence(dir).code, 3, 'not recorded yet, and said so');
+  s.stop('Back on the branch.', []);
+  assert.deepEqual([recorded(dir).verdict, recorded(dir).findings.required], ['concerns', 1]);
+});
+
 test('a persona the review skill launched in the background is a check: the skill’s own message is the review', () => {
   const dir = repo();
   const s = session(dir);

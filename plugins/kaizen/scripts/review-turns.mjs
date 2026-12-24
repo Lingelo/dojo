@@ -11,7 +11,8 @@
 // turn that pushes). It records what is over and leaves the rest marked. Nothing is recorded from a guess.
 
 import { readFileSync } from 'node:fs';
-import { currentBranch, findingsOf, pendingReview, recordOf, recordReview, setPendingReview, snapshotOf, verdictOf } from './review-state.mjs';
+import { defaultBranch } from './lib.mjs';
+import { currentBranch, findingsOf, isSkillMark, pendingReview, recordOf, recordReview, setPendingReview, snapshotOf, verdictOf } from './review-state.mjs';
 import { statedVerdict } from './review-reader.mjs';
 
 // --- The transcript --------------------------------------------------------------------------------------------
@@ -97,78 +98,106 @@ const ends = (n, l, launches) => (n.call && l.call && launches.some((x) => x.cal
 
 const OVER = /^(completed|failed|killed|stopped|cancell?ed)$/;
 
-// The tasks launched since `since` that still run. `tasks`: the Stop hook's background_tasks (null: unknown).
-function stillRunning(entries, since, tasks) {
-  const { launches, notices } = backgroundWork(entries);
-  const mine = launches.filter((l) => !(l.time < since));
-  const over = (l, delivered) => notices.some((n) => n.delivered === delivered && ends(n, l, launches));
-  const open = mine.filter((l) => !over(l, true));
-  if (!Array.isArray(tasks)) return open;
-  const running = tasks.filter((t) => t && !OVER.test(String(t.status || '')));
-  const unknown = running.filter((t) => !launches.some((l) => l.task === String(t.id)));
-  const listed = new Set(running.map((t) => String(t.id)));
-  return [
-    // Not listed: over, unless its notification is queued (a turn is about to start from it), or the list has ids
-    // the transcript has never seen (the two may not speak of the same ids: the transcript decides).
-    ...open.filter((l) => unknown.length || listed.has(l.task) || over(l, false)),
-    // An agent the transcript does not show: it may be written late, so the review may have launched it.
-    ...unknown.filter((t) => /^(subagent|workflow)$/.test(String(t.type))),
-  ];
+// The Stop hook's list of what is in flight, beside the transcript's. Not listed = over, unless its notification is
+// queued (a turn is about to start from it), or the list has ids the transcript has never seen (the two may not
+// speak of the same ids: the transcript decides). No list: the transcript decides.
+function flight({ launches, notices }, tasks) {
+  const ended = (l, delivered) => notices.find((n) => n.delivered === delivered && ends(n, l, launches));
+  const running = Array.isArray(tasks) ? tasks.filter((t) => t && !OVER.test(String(t.status || ''))) : null;
+  const unknown = (running || []).filter((t) => !launches.some((l) => l.task === String(t.id)));
+  const listed = new Set((running || []).map((t) => String(t.id)));
+  return {
+    unknown,
+    notice: (l) => ended(l, true),
+    runs: (l) => !ended(l, true) && (!running || unknown.length > 0 || listed.has(l.task) || Boolean(ended(l, false))),
+  };
+}
+
+// Does work launched since `since` still run? An agent only the list knows counts: the transcript may be written late.
+function stillRunning(work, since, tasks) {
+  const f = flight(work, tasks);
+  return work.launches.some((l) => !(l.time < since) && f.runs(l)) || f.unknown.some((t) => /^(subagent|workflow)$/.test(String(t.type)));
 }
 
 // --- Settling ----------------------------------------------------------------------------------------------------
 
-// The session's marked review, recorded if it is over. `turnOver`: called at the end of a turn, `message` being its
-// last answer when the hook input gives it.
+// The session's marked reviews, recorded when they are over. `turnOver`: called at the end of a turn, `message` being
+// its last answer when the hook input gives it.
 export function settleReview(root, { session = null, transcript = null, tasks = null, message = null, turnOver = false } = {}) {
   const mark = pendingReview(root, session);
   if (!mark) return;
-  if (mark.agents) return settleAgents(root, mark, transcript, session);
-  if (!turnOver) return;
   const entries = transcript ? readTranscript(transcript) : [];
-  if (stillRunning(entries, Date.parse(mark.at), tasks).length) {
-    // What is edited from now on was not read by the review.
-    if (!mark.snapshot) setPendingReview(root, { ...mark, snapshot: snapshotOf(root) });
-    return;
-  }
-  const last = lastAnswer(entries);
-  const text = typeof message === 'string' && message.trim() ? message : last.text;
-  // Recorded unread already: only a verdict given in words replaces it.
-  if (mark.unread && !['approve', 'changes'].includes(statedVerdict(text))) return;
-  const snapshot = mark.snapshot || snapshotOf(root);
-  const verdict = verdictOf(text);
-  recordReview(root, { verdict, findings: findingsOf(text), source: mark.source, session, model: last.model, snapshot });
-  setPendingReview(root, verdict === 'unread' ? { ...mark, snapshot, unread: true } : null);
+  const ctx = { root, session, entries, work: backgroundWork(entries), tasks, message, turnOver, branch: currentBranch(root) };
+  let left = mark;
+  if (mark.agents) left = { ...left, agents: mark.agents.map((a) => settleAgent(ctx, a)).filter(Boolean) };
+  if (isSkillMark(mark)) left = settleSkill(ctx, left);
+  if (!isSkillMark(left) && !left.agents?.length) left = null;
+  if (JSON.stringify(left) !== JSON.stringify(mark)) setPendingReview(root, left);
 }
 
-// Personas launched in the background: each review is the report its notification carries, for the tree it was
-// launched on. One that failed gave no review.
 const MILDEST_FIRST = ['ready', 'unread', 'concerns', 'blocked'];
 const milder = (a, b) => MILDEST_FIRST.indexOf(a) < MILDEST_FIRST.indexOf(b);
 
-// A review recorded since `a` was launched stands against it: on the same tree, unless `a` found worse; on another
-// one, when it started later (it read newer code).
-function outdated(a, verdict, rec) {
-  const since = Date.parse(a.at);
+// A review recorded since `snapshot` was taken stands against the one that read it: on the same tree, unless this one
+// found worse; on another tree, when it started later (it read newer code).
+function outdated(snapshot, verdict, rec) {
+  const since = Date.parse(snapshot.at);
   if (!rec || !(Date.parse(rec.at) > since)) return false;
-  return rec.tree === a.snapshot.tree ? milder(verdict, rec.verdict) : Date.parse(rec.launched || rec.at) > since;
+  return rec.tree === snapshot.tree ? milder(verdict, rec.verdict) : Date.parse(rec.launched || rec.at) > since;
 }
 
-function settleAgents(root, mark, transcript, session) {
-  const { launches, notices } = backgroundWork(transcript ? readTranscript(transcript) : []);
-  const branch = currentBranch(root);
-  const waiting = [];
-  for (const a of mark.agents) {
-    const notice = notices.find((n) => n.delivered && ends(n, { task: a.task, call: a.call, at: -1 }, launches));
-    // Another branch is checked out: kept for the return to its own.
-    if (!notice || a.snapshot.branch !== branch) {
-      waiting.push(a);
-      continue;
-    }
-    if (notice.status !== 'completed' || !notice.result?.trim()) continue;
-    const verdict = verdictOf(notice.result);
-    if (outdated(a, verdict, recordOf(root))) continue;
-    recordReview(root, { verdict, findings: findingsOf(notice.result), source: mark.source, session, model: a.model, snapshot: a.snapshot, launched: a.at });
+// A persona launched in the background: its review is the report its notification carries, for the code it was
+// launched on. Returns what is still awaited: null once recorded or failed; `gone` when nothing runs any more and no
+// notification came (it holds nothing, but a late one is still read).
+function settleAgent({ root, session, work, tasks, turnOver, branch }, a) {
+  const f = flight(work, tasks);
+  const launch = { task: a.task, call: a.call, at: -1 };
+  const notice = f.notice(launch);
+  if (!notice) return turnOver ? { ...a, gone: !f.runs(launch) } : a;
+  if (a.snapshot.branch !== branch) return a; // kept for the return to its own branch
+  if (notice.status !== 'completed') return null;
+  const text = notice.result || '';
+  const verdict = verdictOf(text);
+  if (!outdated(a.snapshot, verdict, recordOf(root))) {
+    recordReview(root, { verdict, findings: findingsOf(text), source: 'code-reviewer', session, model: a.model, snapshot: a.snapshot, launched: a.snapshot.at });
   }
-  if (waiting.length < mark.agents.length) setPendingReview(root, waiting.length ? { ...mark, agents: waiting } : null);
+  return null;
+}
+
+// The review skill: its review is the message that ends it. Returns what is left of the mark.
+function settleSkill({ root, session, entries, work, tasks, message, turnOver, branch }, mark) {
+  const over = { ...mark, source: 'code-reviewer' }; // only its awaited personas, if any
+  const record = ({ verdict, findings, model }, snapshot, frozen) => {
+    const rec = recordOf(root);
+    // A persona launched before the skill, back since: the skill did not order it, its worse verdict stands.
+    const before = rec?.launched && Date.parse(rec.launched) < Date.parse(mark.at) && outdated({ ...snapshot, at: mark.at }, verdict, rec) && rec.tree === snapshot.tree;
+    if (!before && !(frozen && outdated(snapshot, verdict, rec))) recordReview(root, { verdict, findings, source: mark.source, session, model, snapshot });
+  };
+  const now = () => ({ ...snapshotOf(root), at: new Date().toISOString() });
+  if (mark.result) {
+    if (branch !== mark.snapshot.branch) return mark;
+    record(mark.result, mark.snapshot, true);
+    return over;
+  }
+  if (!turnOver) return mark;
+  // The branch changed since the skill was loaded: which one did it read? Neither is approved. From the default
+  // branch, which has no review of its own, it went to the one it reviews.
+  if (!mark.snapshot && mark.branch && mark.branch !== branch && mark.branch !== defaultBranch(root)) {
+    if (!mark.elsewhere) recordReview(root, { verdict: 'unread', source: mark.source, session });
+    return { ...mark, elsewhere: true };
+  }
+  if (stillRunning(work, Date.parse(mark.at), tasks)) {
+    // What is edited from now on was not read by the review.
+    return mark.snapshot ? mark : { ...mark, snapshot: now() };
+  }
+  const last = lastAnswer(entries);
+  const text = typeof message === 'string' && message.trim() ? message : last.text;
+  // Recorded unread already: only a verdict given in words replaces it, on the branch it was given for.
+  if (mark.unread && (branch !== mark.snapshot.branch || !['approve', 'changes'].includes(statedVerdict(text)))) return mark;
+  const result = { verdict: verdictOf(text), findings: findingsOf(text), model: last.model };
+  // Over, but on another branch by now: recorded at the return to its own.
+  if (mark.snapshot && mark.snapshot.branch !== branch) return { ...mark, result };
+  const snapshot = mark.snapshot || now();
+  record(result, snapshot, Boolean(mark.snapshot));
+  return result.verdict === 'unread' ? { ...mark, unread: true, snapshot: { ...snapshot, at: new Date().toISOString() } } : over;
 }

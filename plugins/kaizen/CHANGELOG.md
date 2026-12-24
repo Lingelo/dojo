@@ -4,7 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [1.7.1] - 2026-12-24
 
-A review that asks for changes is never recorded as `ready`. `kaizen.evidence/1` keeps its keys and exit codes.
+A review that asks for changes no longer passes for `ready`, and one Kaizen cannot read never does.
+`kaizen.evidence/1` keeps its keys and exit codes.
 
 **Verdicts recorded by 1.7.0 and earlier may be wrong** in three cases: the review was written in French, it
 waited for a background agent, or the `code-reviewer` persona ran in the background. They read `ready` with no
@@ -21,12 +22,14 @@ on one.
 - **French reviews are read like the English ones**: verdicts (`corrections demandées`, `une correction requise`,
   `approuvé`…), headings (`## Requis`, `## À corriger avant fusion`), and in both languages bold numbered items
   and a single paragraph as findings. "Aucun point critique" is not a finding.
-- **A text Kaizen cannot read is no longer `ready`**: new verdict **`unread`**. The push gate treats it as no
-  review, `evidence` is not ready, and both say what to do.
+- **`ready` takes an approval understood as a whole**: new verdict **`unread`** for a text with no verdict, one
+  Kaizen does not understand ("I cannot approve" is read, "see below" is not), or an approval beside a condition or
+  a negation it does not know. The push gate treats it as no review, `evidence` is not ready, and both say what
+  to do. `REQUEST_CHANGES`, "Approve, subject to…" and headings such as `Major` or `À traiter` are read.
 
 ### Changed
 - **A Required finding, or a review that asks for changes, makes `evidence` not ready** (exit 3), with a line in
-  `missing`; so does a newer review still under way. Before, only a Critical finding did. The push gate is
+  `missing`; so does a review still under way. Before, only a Critical finding did. The push gate is
   unchanged for them. `status` names `/kaizen:review` instead of `/kaizen:ship`. There is no command to accept a
   finding: a person does by merging, a factory by its own rule ([limits](docs/concepts/gates.md#known-limits)).
 - A review skill loaded inside a subagent no longer marks the main session's turn as a review.
