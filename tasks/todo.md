@@ -443,13 +443,13 @@ only when it is over, on the tree frozen at the first held Stop; the background 
 notification, on the tree it was launched on.
 
 **Acceptance criteria:**
-- [ ] One or several background agents, a shell, an agent that never returns, a closed session, a queued notification
+- [x] One or several background agents, a shell, an agent that never returns, a closed session, a queued notification
   verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
-- [ ] A background persona: nothing at launch, its review at its notification
+- [x] A background persona: nothing at launch, its review at its notification
   verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/review-turns.test.mjs plugins/kaizen/tests/review.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/review-turns.test.mjs plugins/kaizen/tests/review.test.mjs`
 
 **Dependencies:** Task 19
 
@@ -464,9 +464,9 @@ notification, on the tree it was launched on.
 `status` stops proposing `/kaizen:ship` for them.
 
 **Acceptance criteria:**
-- [ ] `evidence` not ready with one clear line per cause, same keys and exit codes
+- [x] `evidence` not ready with one clear line per cause, same keys and exit codes
   verify: `node --test plugins/kaizen/tests/evidence.test.mjs`
-- [ ] The push gate says what to do on `unread`
+- [x] The push gate says what to do on `unread`
   verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
 
 **Verification:**

@@ -310,6 +310,10 @@ try {
   const pushes = gitPushes(command);
   if (!pushes.length || pushes.every(publishesNoCode)) process.exit(0);
 
+  // A persona launched in the background may have delivered its review in this very turn (1.7.1).
+  try {
+    (await import('./review-turns.mjs')).settleReview(root, { session: input.session_id || null, transcript: input.transcript_path || null });
+  } catch {} // not recorded: the push is decided on what is
   const { checkPush } = await import('./review-state.mjs');
   const res = checkPush(root);
   // Risk critical (1.6.0): reviewed and covering HEAD, the push still goes to the person — every time, no

@@ -3,7 +3,8 @@
 // recorded facts: a field with no source is null, never guessed.
 //
 // `ready` = a review is recorded for the branch, it covers HEAD exactly (no line changed since, unlike the
-// push gate's `review.max_unreviewed_lines` tolerance), its verdict lets the push out (no Critical finding),
+// push gate's `review.max_unreviewed_lines` tolerance), nothing in it holds the branch (1.7.1, `reviewHolds`: a
+// verdict Kaizen can read, no Critical nor Required finding, no changes asked), no newer review is under way,
 // and — when the risk is `critical` (1.6.0) — every success criterion has a `verify` command that passed on
 // HEAD's content (the last `kaizen criteria --run`, criteria.json).
 // `missing` says, one sentence per condition, why it is not.
@@ -17,7 +18,7 @@ import { itemCosts, pricingOf, readLedger, workItem } from './ledger.mjs';
 import { loadLearnings } from './learnings.mjs';
 import { candidatesOf } from './learn.mjs';
 import { readFriction } from './metrics.mjs';
-import { currentBranch } from './review-state.mjs';
+import { currentBranch, reviewHolds, reviewUnderWay } from './review-state.mjs';
 import { collectChanges, findWeakening } from './weakening.mjs';
 import { defaultBranch, git, loadConfig, readState } from './lib.mjs';
 
@@ -72,7 +73,11 @@ export function evidence(root, { base: explicit = null } = {}) {
   }
   if (!branch) missing.push('detached HEAD: no branch, so no review can be recorded — check out a branch');
   else if (!rec) missing.push(`no review recorded for ${branch}: run /kaizen:review (or the kaizen:code-reviewer persona) before the PR`);
-  if (rec?.verdict === 'blocked') missing.push('the last review found Critical issues (verdict blocked): fix them, then review again');
+  const holds = reviewHolds(rec);
+  if (holds) missing.push(holds);
+  // A review started in this checkout and not over: its verdict may contradict the record.
+  const underWay = branch ? reviewUnderWay(root, rec) : null;
+  if (underWay) missing.push(underWay);
   const review = { recorded: Boolean(rec), head_reviewed: headReviewed, sha: rec?.head || null, at: rec?.at || null, model: rec?.model ?? null, findings: rec?.findings ? (Number(rec.findings.critical) || 0) + (Number(rec.findings.required) || 0) : null };
   // findings: the Critical and Required findings the review hook counted (findingsOf, 1.7.0); null for a review recorded before.
 

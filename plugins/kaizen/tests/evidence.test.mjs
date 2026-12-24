@@ -80,6 +80,39 @@ test('ready only when a review that lets the push out covers HEAD: exit 0, other
   }
 });
 
+test('a review that covers HEAD but holds the branch: one missing line per cause, the same keys (1.7.1)', () => {
+  const dir = feature();
+  try {
+    const held = (review, line, findings) => {
+      personaReview(dir, review);
+      const { code, json } = cli(dir, ['evidence', '--json']);
+      assert.deepEqual([code, json.ready, json.review.recorded, json.review.head_reviewed, json.review.findings], [3, false, true, true, findings], review);
+      assert.equal(json.missing.length, 1, json.missing.join('\n'));
+      assert.match(json.missing[0], line);
+      assert.deepEqual(Object.keys(json.review), ['recorded', 'head_reviewed', 'sha', 'at', 'model', 'findings']);
+    };
+    // Approved in words, with Required findings: `ready, 0 critical, 3 required` was ready evidence in 1.7.0.
+    held('**Verdict:** APPROVE\n\n### Critical Issues\n- None\n\n### Required\n- one\n- two\n- three\n', /3 Required findings open: fix them, then run \/kaizen:review again/, 3);
+    held('**Verdict : une correction requise avant le merge, aucun point critique.**\n\n## Requis\n\n**1. Le total est arrondi trop tôt**\n', /1 Required finding open: fix it/, 1);
+    held('**Verdict:** REQUEST CHANGES\n', /asks for changes \(verdict concerns\)/, 0);
+    held('### Critical Issues\n- the total is wrong\n\n### Required\n- one\n', /Critical issues \(verdict blocked\)/, 2);
+    held('Done.', /no verdict Kaizen can read: run \/kaizen:review again/, null);
+
+    personaReview(dir, '**Verdict : approuvé, aucun point critique ni requis.**\n\n## Suggestions\n- renommer une variable\n');
+    assert.equal(cli(dir, ['evidence', '--json']).code, 0);
+    // A newer review is under way: what it finds may contradict the record.
+    writeState(dir, 'review-pending.json', { session: 'S2', source: 'code-review-and-quality', branch: 'feat/SHOP-9-totals', at: new Date(Date.now() + 1000).toISOString() });
+    const { code, json } = cli(dir, ['evidence', '--json']);
+    assert.equal(code, 3);
+    assert.match(json.missing.join('\n'), /a review started at .* is not over/);
+    // One that never ended stops holding when its mark expires.
+    writeState(dir, 'review-pending.json', { session: 'S2', source: 'code-review-and-quality', branch: 'feat/SHOP-9-totals', at: new Date(Date.now() - 7 * 3600 * 1000).toISOString() });
+    assert.equal(cli(dir, ['evidence', '--json']).code, 0);
+  } finally {
+    cleanup(dir);
+  }
+});
+
 test('the facts come from what was recorded: quality gate, friction of the branch, cost, cited learnings, weakening', () => {
   const dir = feature();
   try {

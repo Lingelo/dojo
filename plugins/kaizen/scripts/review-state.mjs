@@ -3,9 +3,9 @@
 // The review itself is agent-skills': its five-axis skill (`/review` loads `code-review-and-quality`
 // through the Skill tool) or its `code-reviewer` persona (`/ship` launches it as a subagent). Kaizen never
 // asks the agent to declare a review: the hooks see the skill or the persona run, read the verdict it
-// wrote (`Verdict: APPROVE | REQUEST CHANGES`, a non-empty **Critical** section) and record the tree it
-// reviewed. At push time, that tree is compared to HEAD: beyond `review.max_unreviewed_lines` lines
-// changed since, the push waits for a new review.
+// wrote once it is over (review-turns.mjs, review-reader.mjs) and record the tree it reviewed. At push time,
+// that tree is compared to HEAD: beyond `review.max_unreviewed_lines` lines changed since, the push waits for
+// a new review. A review whose verdict cannot be read (`unread`, 1.7.1) counts as none.
 //
 // Skipping the review is the user's call: the push is stopped once so Claude asks them, the review
 // first; pushing again reaches Claude Code's own permission prompt, which Claude cannot answer.
@@ -47,8 +47,9 @@ function branchLines(root, config, ref = 'HEAD') {
   return base ? changedLines(root, base, ref, config.pr.ignore) ?? 0 : 0;
 }
 
-function snapshot(root, branch) {
-  return { branch, head: git(root, ['rev-parse', 'HEAD']), tree: worktreeTree(root) };
+// What a review reads: the branch, its commit and the working tree, now.
+export function snapshotOf(root) {
+  return { branch: currentBranch(root), head: git(root, ['rev-parse', 'HEAD']), tree: worktreeTree(root) };
 }
 
 // --- agent-skills' review, seen by the hooks ------------------------------------------------------------
@@ -67,35 +68,80 @@ export function reviewSourceOf(toolName, toolInput = {}) {
 export { findingsOf, verdictOf } from './review-reader.mjs';
 const counts = (f) => (f ? Object.fromEntries(SEVERITIES.map((s) => [s, f[s] || 0])) : null);
 
-// The Skill tool returns before the review is written: the PostToolUse hook leaves a mark, the Stop hook
-// reads the turn's final text and records the review (takePendingReview).
+// A review under way, kept in `review-pending.json` until it is over (settleReview, review-turns.mjs):
+//   the skill    { session, source, branch, at }, then `snapshot` once a turn ended with its background work
+//                still running, and `unread` once its last message gave no verdict (a later one may);
+//   the persona  { …, agents: [{ task, call, model, at, snapshot }] } — launched in the background.
+// The Skill tool returns before the review is written: the PostToolUse hook leaves the mark.
+export const setPendingReview = (root, mark) => writeJson(root, 'review-pending.json', mark);
+
 export function markPendingReview(root, { session = null, source }) {
-  writeJson(root, 'review-pending.json', { session, source, branch: currentBranch(root), at: new Date().toISOString() });
+  setPendingReview(root, { session, source, branch: currentBranch(root), at: new Date().toISOString() });
 }
 
-export function takePendingReview(root, session) {
+// The persona launched in the background: its review comes with its notification, for the code it was launched on.
+// During the review skill it is one of its checks: the skill's own message is the review.
+export function markPendingAgent(root, { session = null, source, task, call = null, model = null }) {
+  const mark = pendingReview(root, session);
+  if (mark && !mark.agents && !mark.unread) return;
+  const snapshot = snapshotOf(root);
+  const at = new Date().toISOString();
+  setPendingReview(root, { session, source, branch: snapshot.branch, at, agents: [...(mark?.agents || []), { task, call, model, at, snapshot }] });
+}
+
+// The mark of `session` (any session when not given), unless it has expired: an agent that never returns.
+export function pendingReview(root, session = null) {
   const p = readJson(root, 'review-pending.json', null);
-  if (!p || (p.session && session && p.session !== session) || Date.now() - Date.parse(p.at) > PENDING_MAX_AGE_MS) return null;
-  writeJson(root, 'review-pending.json', null);
+  if (!p || (p.session && session && p.session !== session) || !(Date.now() - Date.parse(p.at) <= PENDING_MAX_AGE_MS)) return null;
   return p;
 }
 
-// Records the reviewed tree of the current branch.
+// Records the review of the current branch; null when `snapshot` was taken on another one.
+// `snapshot`: what the review read, when it is not the working tree of now; `launched`: when, for a persona in the
+// background.
 // `model`: the model the hook saw run the review (null when it could not see one).
 // `findings`: findingsOf's result (1.7.0) — the counts kept with the review, the Critical and Required
 // titles logged with the event: friction.jsonl is the reviews' history (`kaizen learn suggest` compares a
 // review with the next one on the branch), reviews.json only the last one.
-export function recordReview(root, { verdict, source, session = null, model = null, findings = null }) {
+export function recordReview(root, { verdict, source, session = null, model = null, findings = null, snapshot = null, launched = null }) {
   const branch = currentBranch(root);
-  if (!branch) return null;
+  if (!branch || (snapshot && snapshot.branch !== branch)) return null;
   if (!VERDICTS.includes(verdict)) throw new Error(`verdict expected: ${VERDICTS.join(' | ')}`);
+  // Nothing was read: its findings are unknown, not zero.
+  if (verdict === 'unread') findings = null;
   const state = readJson(root, 'reviews.json', {});
-  const entry = { ...snapshot(root, branch), verdict, depth: 'agent-skills', reviewers: [source], model, session, findings: counts(findings), at: new Date().toISOString() };
+  const entry = { ...(snapshot || snapshotOf(root)), verdict, depth: 'agent-skills', reviewers: [source], model, session, findings: counts(findings), at: new Date().toISOString(), ...(launched ? { launched } : {}) };
   state[branch] = entry;
   writeJson(root, 'reviews.json', state);
   const titles = findings ? findings.items.filter((i) => i.severity === 'critical' || i.severity === 'required').slice(0, 10).map((i) => `${i.severity}: ${i.text.slice(0, 160)}`) : [];
-  logFriction(root, { gate: 'push', kind: 'review_recorded', depth: entry.depth, verdict, branch, head: entry.head, ...(findings ? { findings: entry.findings, titles } : {}) });
+  logFriction(root, { gate: 'push', kind: verdict === 'unread' ? 'review_unread' : 'review_recorded', depth: entry.depth, verdict, branch, head: entry.head, ...(findings ? { findings: entry.findings, titles } : {}) });
   return entry;
+}
+
+// The review recorded for the current branch.
+export function recordOf(root) {
+  const branch = currentBranch(root);
+  return branch ? readJson(root, 'reviews.json', {})[branch] || null : null;
+}
+
+// A review of the current branch started in this checkout after `rec` and not over, in words; else null.
+export function reviewUnderWay(root, rec) {
+  const p = pendingReview(root);
+  if (!p || p.unread || p.branch !== currentBranch(root) || Date.parse(p.at) < Date.parse(rec?.at)) return null;
+  return `a review started at ${p.at} is not over: it is recorded when the background work it started is done; if it never ends (or its session was closed), run /kaizen:review again`;
+}
+
+const UNREAD = 'the last review has no verdict Kaizen can read: run /kaizen:review again and end it with "Verdict: APPROVE" or "Verdict: REQUEST CHANGES"';
+
+// Why a recorded review does not clear its branch, whatever changed since; null when it does. Shared by
+// `kaizen evidence` and `status`. The push gate stops on `blocked` and `unread` only.
+export function reviewHolds(rec) {
+  if (!rec) return null;
+  if (rec.verdict === 'unread') return UNREAD;
+  if (rec.verdict === 'blocked') return 'the last review found Critical issues (verdict blocked): fix them, then review again';
+  const required = Number(rec.findings?.required) || 0;
+  if (required) return `the last review has ${required} Required finding${required > 1 ? 's' : ''} open: fix ${required > 1 ? 'them' : 'it'}, then run /kaizen:review again`;
+  return rec.verdict === 'concerns' ? 'the last review asks for changes (verdict concerns): make them, then run /kaizen:review again' : null;
 }
 
 // --- Practices a critical change calls for (1.6.0), seen run by the same hook -----------------------------
@@ -157,10 +203,11 @@ function decidePush(root, config) {
   const factor = Math.max(1, Number(config.risk?.exploration_factor) || 1);
   const max = tier === 'critical' ? 0 : tier === 'exploration' ? Math.round(ceiling * factor) : ceiling;
   const rec = readJson(root, 'reviews.json', {})[branch];
-  if (!rec && tier === 'exploration' && lines <= max) {
+  const unread = rec?.verdict === 'unread';
+  if ((!rec || unread) && tier === 'exploration' && lines <= max) {
     return { allowed: true, branch, risk: tier, exploration: true, reason: `risk exploration: ${lines} line(s) on the branch, within ${max} (review.max_unreviewed_lines × risk.exploration_factor) — no review required`, branch_lines: lines };
   }
-  if (!rec) return { allowed: false, branch, risk: tier, reason: `no review recorded for this branch${tier === 'exploration' ? ` (risk exploration: ${lines} lines on the branch, beyond ${max})` : ''}`, branch_lines: lines };
+  if (!rec || unread) return { allowed: false, branch, risk: tier, ...(unread ? { review: rec } : {}), reason: `${unread ? UNREAD : ['no review recorded for this branch', reviewUnderWay(root, null)].filter(Boolean).join(' — ')}${tier === 'exploration' ? ` (risk exploration: ${lines} lines on the branch, beyond ${max})` : ''}`, branch_lines: lines };
   // Only what is pushed counts: a file the review read while untracked (a plan, a spec) and HEAD never
   // contained shows up as a full deletion between the reviewed tree and HEAD — it is not part of the push.
   // At critical, "covers HEAD" is evidence's strict count: a file deleted since, a binary change or a path
@@ -209,7 +256,7 @@ export function reviewStatus(root) {
   const branch = currentBranch(root);
   return {
     branch,
-    review: branch ? readJson(root, 'reviews.json', {})[branch] || null : null,
+    review: recordOf(root),
     push: checkPush(root),
   };
 }
