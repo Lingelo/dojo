@@ -40,7 +40,7 @@ documentation. Test first at each step.
 - [x] Task 22: documentation, CHANGELOG, 1.7.1
 
 ### Checkpoint: Complete
-- [ ] Review by the code-reviewer persona, in the foreground, two passes at most; its text compared with the record
+- [x] Review by the code-reviewer persona, in the foreground, two passes at most; its text compared with the record
 - [ ] Branch pushed, PR to main, not merged
 
 ## Risks and Mitigations
