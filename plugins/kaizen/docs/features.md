@@ -184,7 +184,8 @@ It never merges. Needs `gh`. → [the watch guide](guides/watch.md) · [`pr` com
 
 `node $K evidence --json` says whether the branch is ready by Kaizen's standards, in one stable JSON a
 factory reads before it accepts the pull request (`kaizen.evidence/1`): the review recorded and whether
-it covers HEAD exactly, the model that ran it and its Critical/Required findings, the quality gate's last result, weakening findings,
+it covers HEAD exactly, the model that ran it and its Critical/Required findings (one left open, or a review
+whose verdict cannot be read, is not ready), the quality gate's last result, weakening findings,
 friction, cost, cited learnings and learning candidates of the branch, the risk tier and the success criteria with their last
 result, `ready` and the `missing` reasons. Exit 0 ready, 3
 not. `node $K status --json` (`kaizen.status/1`) gives an orchestrator the next command and why.

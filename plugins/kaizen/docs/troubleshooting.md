@@ -32,6 +32,8 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | No review yet | `/kaizen:review`, then push |
 | "N lines changed since the review" | beyond `review.max_unreviewed_lines`: `/kaizen:review` again |
 | "the last review found Critical issues" | fix them, then `/kaizen:review` again |
+| "the last review has no verdict Kaizen can read" (verdict `unread`) | the review ended without a verdict or a Critical/Required section Kaizen recognises: ask for its verdict in the same session, or `/kaizen:review` again, ending with `Verdict: APPROVE` or `Verdict: REQUEST CHANGES` |
+| "a review started at … is not over" | background work the review started still runs (an agent, a shell, a server it left on): wait for it or stop it — its verdict is recorded at the end of the next turn. The session was closed, or the agent never returned: `/kaizen:review` again |
 | "risk exploration: N lines on the branch, beyond M" | the exploration branch outgrew its unreviewed ceiling (`max_unreviewed_lines × risk.exploration_factor`): review it, or split the spike |
 | "ceiling 0: risk critical, the review covers HEAD exactly" | at `critical` a single line after the review stops the push: review again |
 | "risk critical: the person confirms every push" (Claude Code's prompt, every time) | intended: you read and push critical work yourself ([Risk tiers](concepts/gates.md#risk-tiers)). Headless or bypass mode, the push is refused: route the prompt to a person (`--permission-prompt-tool`) or push the reviewed branch yourself. The work is not critical: change the spec's `Risk:` line with `/kaizen:spec` (a contract change) |
@@ -43,6 +45,7 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | A command that does not push is stopped (it says "push") | only a real `git … push` counts — a commit message, an `echo`, a `grep` or anything in single quotes does not; a `"$(git push)"` or a backticked push inside double quotes does run. If a command with no push is stopped, report it with the command |
 | A push went out without the gate | it was not a `git push` the reader can see: a script (`./release.sh`, `npm run …`), a shell alias or function, a git alias (`git p`), a command built at run time (`$CMD`, `echo "git push" \| sh`), PowerShell or `cmd` (`pwsh -c`). Push with `git push` itself, and protect the branch on the forge for a hard stop ([forge guide](guides/forge.md)) — the reader is frozen, it will not learn that construct ([freeze policy](concepts/gates.md#freeze-policy)) |
 | A review written in French ("Critical: Aucun." or a Critical section saying "Aucun") was recorded as `blocked` (Kaizen ≤ 1.6) | 1.7.0 reads `Aucun`, `Rien`, `Néant`, `Sans objet`, `Pas de problème` as an empty section; with an older Kaizen, write `None` |
+| A review that asked for changes was recorded as `ready` with no finding (Kaizen ≤ 1.7.0) | it was written in French, or it waited for a background agent and Kaizen read the interim message. 1.7.1 reads both; what was recorded before is not corrected: review those branches again |
 
 ## `git commit` is refused: "possible secret(s)"
 
@@ -193,6 +196,9 @@ The branch does not look ready to a factory: `missing` (or the text output) says
 | `N line(s) changed since the review` | the review does not cover HEAD: review again |
 | `the reviewed tree (…) cannot be found: history rewritten since the review?` | the branch was rebased or amended after the review: review again |
 | `the last review found Critical issues (verdict blocked)` | fix them, then review again |
+| `the last review has N Required finding(s) open`, `the last review asks for changes` | fix them, then review again. To accept one knowingly, a person merges at the forge, or the factory decides on this line: Kaizen records no acceptance ([why](concepts/gates.md#known-limits)) |
+| `the last review has no verdict Kaizen can read` | `/kaizen:review` again, ending with `Verdict: APPROVE` or `Verdict: REQUEST CHANGES` |
+| `a review started at … is not over` | wait for its background work, or review again when it will not end (session closed, agent lost) |
 | `detached HEAD: no branch, so no review can be recorded` | check the branch out (`git switch <branch>`); a factory works on a named branch |
 | `risk critical: N of T success criteria not proven (x without verify, y not run on HEAD, z failed)` | add a `verify:` line under each success criterion of the spec (a contract change while building: `/kaizen:spec`), then `node $K criteria --run` after the last commit — a commit after the run makes the results `not_run` again |
 | `risk critical: <spec> has no success criteria` | a critical change is proven by its criteria: write them in the spec's `## Success Criteria` |

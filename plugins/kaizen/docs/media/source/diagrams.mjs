@@ -296,12 +296,12 @@ written.push(
     d.box('rv', 44, 106, 140, 60, 'agent', '/kaizen:review', 'skill, in the\nconversation');
     d.box('sh', 202, 106, 140, 60, 'agent', '/kaizen:ship', 'code-reviewer\npersona');
     d.box('mark', 44, 196, 140, 64, 'gate', 'PostToolUse Skill', 'leaves a mark\nreview-pending.json');
-    d.box('stopr', 44, 290, 140, 64, 'gate', 'Stop --stop', 'reads the turn’s\nlast message');
-    d.box('agent', 202, 196, 140, 64, 'gate', 'PostToolUse Agent', 'reads the\npersona’s return');
+    d.box('stopr', 44, 290, 140, 64, 'gate', 'Stop --stop', 'reads the message\nthat ends the review');
+    d.box('agent', 202, 196, 140, 64, 'gate', 'PostToolUse Agent', 'reads its return,\nor waits for it');
     d.arrow(['rv.b', 'mark.t'], { tone: 'accent' });
     d.arrow(['mark.b', 'stopr.t'], {});
     d.arrow(['sh.b', 'agent.t'], { tone: 'accent' });
-    d.box('verdict', 44, 384, 298, 64, 'plain', 'verdict', 'Critical finding → blocked\nVerdict: REQUEST CHANGES → concerns · else ready');
+    d.box('verdict', 44, 384, 298, 64, 'plain', 'verdict', 'Critical → blocked · changes asked → concerns\napproved → ready · nothing recognised → unread');
     d.arrow(['stopr.b', [114, 384]], {});
     d.arrow(['agent.b', [272, 384]], {});
     d.box('rf', 44, 476, 298, 66, 'state', 'reviews.json[branch]', 'tree · head · verdict · reviewer', { round: 10 });
@@ -311,7 +311,7 @@ written.push(
     const checks = [
       ['k1', 'require_before_push: false?', 'allow'],
       ['k2', 'default branch or no new code?', 'allow'],
-      ['k3', 'no review recorded?', 'stop'],
+      ['k3', 'no review, or unread?', 'stop'],
       ['k4', 'reviewed tree not found?', 'stop'],
       ['k5', 'blocked and unchanged since?', 'stop'],
       ['k6', '> 80 lines since the review?', 'stop'],

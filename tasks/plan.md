@@ -30,14 +30,14 @@ documentation. Test first at each step.
 - [x] `node --test plugins/kaizen/tests/review-reader.test.mjs` and the full suite green
 
 ### Phase 2: Record
-- [ ] Task 20: the message that ends the review, the background persona, the frozen tree
-- [ ] Task 21: the push gate, `evidence` and `status` on what is recorded
+- [x] Task 20: the message that ends the review, the background persona, the frozen tree
+- [x] Task 21: the push gate, `evidence` and `status` on what is recorded
 
 ### Checkpoint: Record
-- [ ] The full suite green
+- [x] The full suite green
 
 ### Phase 3: Release
-- [ ] Task 22: documentation, CHANGELOG, 1.7.1
+- [x] Task 22: documentation, CHANGELOG, 1.7.1
 
 ### Checkpoint: Complete
 - [ ] Review by the code-reviewer persona, in the foreground, two passes at most; its text compared with the record

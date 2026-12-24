@@ -90,7 +90,7 @@ The quality gate (Stop hook). It turns itself on when a session edits a code fil
 
 | Key | Default | Role |
 |---|---|---|
-| `review.require_before_push` | `true` | `true`: an unreviewed push is stopped once, Claude asks you, and you can push without a review by confirming in Claude Code's prompt; `false`: no check |
+| `review.require_before_push` | `true` | `true`: an unreviewed push — no review recorded, or one whose verdict could not be read (`unread`) — is stopped once, Claude asks you, and you can push without a review by confirming in Claude Code's prompt; `false`: no check |
 | `review.max_unreviewed_lines` | `80` | lines changed since the last review beyond which the push needs a new one |
 | `review.cost_weights` | `{}` | **deprecated**, see [`cost`](#cost): one relative weight per model family, every token type alike. Still honoured while `cost.prices` is empty — `kaizen cost` and metrics then count in relative units (former defaults `haiku` 1, `sonnet` 3, `opus` 5) and say it is deprecated |
 

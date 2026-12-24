@@ -122,6 +122,10 @@ reviewer evaluation.
 - **List items keep 1.7.0's strict rule** ("None — nothing blocks the merge." is a finding). A paragraph,
   which 1.7.0 ignored, is read more leniently.
 - **The push gate keeps letting `concerns` out**: unchanged. The evidence is the bar for a pull request.
+- **A newer review still under way holds the evidence**, even over a recorded `ready`: it may contradict it.
+  Trade-off: a session closed mid-review holds it for 6 h, or until a new review.
+- **An agent `background_tasks` lists and the transcript does not show holds the review**: the documentation
+  says the transcript may be written late.
 
 ## Known Limits
 

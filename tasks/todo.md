@@ -470,7 +470,7 @@ notification, on the tree it was launched on.
   verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 19, 20
 
@@ -485,11 +485,11 @@ notification, on the tree it was launched on.
 diagrams, README, positioning if it changes, CHANGELOG with the warning on older records, version, CLAUDE.md.
 
 **Acceptance criteria:**
-- [ ] Every behaviour documented; version 1.7.1 in the manifest and the CHANGELOG
+- [x] Every behaviour documented; version 1.7.1 in the manifest and the CHANGELOG
   verify: `node --test plugins/kaizen/tests/contracts.test.mjs plugins/kaizen/tests/diagrams.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** Tasks 19–21
 

@@ -23,7 +23,7 @@ on the forge, outside its reach. This guide sets it up, on GitHub and on GitLab.
 |---|---|---|
 | Branch protection | a push to the default branch by any means | [Protect the default branch](#protect-the-default-branch) |
 | Required checks | a weakened test or a secret, however it was committed | [The checks in CI](#the-checks-in-ci) |
-| The evidence as a check | a branch whose review does not cover its HEAD | [The evidence in CI](#the-evidence-in-ci) |
+| The evidence as a check | a branch whose review does not cover its HEAD, or leaves a Critical or Required finding open | [The evidence in CI](#the-evidence-in-ci) |
 | Code owners | `critical` work merged without the people it needs | [Critical work needs people](#critical-work-needs-people) |
 
 ## Protect the default branch

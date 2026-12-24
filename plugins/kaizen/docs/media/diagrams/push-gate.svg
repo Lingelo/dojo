@@ -81,19 +81,19 @@
 <text class="sub" x="114" y="247" text-anchor="middle" style="font-size:11.4px">review-pending.json</text>
 <rect class="gate" x="44" y="290" width="140" height="64" rx="8" stroke-width="1.5"/>
 <text class="label" x="114" y="312" text-anchor="middle">Stop --stop</text>
-<text class="sub" x="114" y="327" text-anchor="middle">reads the turn’s</text>
-<text class="sub" x="114" y="341" text-anchor="middle">last message</text>
+<text class="sub" x="114" y="327" text-anchor="middle">reads the message</text>
+<text class="sub" x="114" y="341" text-anchor="middle" style="font-size:10.9px">that ends the review</text>
 <rect class="gate" x="202" y="196" width="140" height="64" rx="8" stroke-width="1.5"/>
 <text class="label" x="272" y="218" text-anchor="middle" style="font-size:10.8px">PostToolUse Agent</text>
-<text class="sub" x="272" y="233" text-anchor="middle">reads the</text>
-<text class="sub" x="272" y="247" text-anchor="middle">persona’s return</text>
+<text class="sub" x="272" y="233" text-anchor="middle">reads its return,</text>
+<text class="sub" x="272" y="247" text-anchor="middle">or waits for it</text>
 <path class="line accent" d="M114,166 L114,196" marker-end="url(#h-accent)"/>
 <path class="line" d="M114,260 L114,290" marker-end="url(#h-default)"/>
 <path class="line accent" d="M272,166 L272,196" marker-end="url(#h-accent)"/>
 <rect class="plain" x="44" y="384" width="298" height="64" rx="8" stroke-width="1.5"/>
 <text class="label" x="193" y="406" text-anchor="middle">verdict</text>
-<text class="sub" x="193" y="421" text-anchor="middle">Critical finding → blocked</text>
-<text class="sub" x="193" y="435" text-anchor="middle" style="font-size:10.5px">Verdict: REQUEST CHANGES → concerns · else ready</text>
+<text class="sub" x="193" y="421" text-anchor="middle" style="font-size:11.2px">Critical → blocked · changes asked → concerns</text>
+<text class="sub" x="193" y="435" text-anchor="middle" style="font-size:10.9px">approved → ready · nothing recognised → unread</text>
 <path class="line" d="M114,354 L114,384" marker-end="url(#h-default)"/>
 <path class="line" d="M272,260 L272,384" marker-end="url(#h-default)"/>
 <rect class="state" x="44" y="476" width="298" height="66" rx="10" stroke-width="1.5"/>
@@ -108,7 +108,7 @@
 <rect class="gate" x="396" y="238" width="300" height="44" rx="8" stroke-width="1.5"/>
 <text class="label" x="546" y="264" text-anchor="middle">default branch or no new code?</text>
 <rect class="gate" x="396" y="300" width="300" height="44" rx="8" stroke-width="1.5"/>
-<text class="label" x="546" y="326" text-anchor="middle">no review recorded?</text>
+<text class="label" x="546" y="326" text-anchor="middle">no review, or unread?</text>
 <rect class="gate" x="396" y="362" width="300" height="44" rx="8" stroke-width="1.5"/>
 <text class="label" x="546" y="388" text-anchor="middle">reviewed tree not found?</text>
 <rect class="gate" x="396" y="424" width="300" height="44" rx="8" stroke-width="1.5"/>
