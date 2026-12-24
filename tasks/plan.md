@@ -13,7 +13,8 @@ documentation. Test first at each step.
 
 ## Architecture Decisions
 
-- The reader stays in `review-state.mjs`, one for the hooks, `evidence` and the reviewer evaluation.
+- One reader, `review-reader.mjs` (re-exported by `review-state.mjs`, as its callers import it), for the hooks,
+  `evidence` and the reviewer evaluation.
 - `review-turns.mjs` (new) reads the transcript: the work launched since the mark, what is still running, the
   report a notification carries. The hook and the push gate both call its `settleReview`.
 - `reviewHolds(rec)` (review-state.mjs) says why a recorded review does not clear a branch: `evidence` and
@@ -23,10 +24,10 @@ documentation. Test first at each step.
 ## Task List
 
 ### Phase 1: Read
-- [ ] Task 19: the reader — French, bold items, negation, `unread`
+- [x] Task 19: the reader — French, bold items, negation, `unread`
 
 ### Checkpoint: Reader
-- [ ] `node --test plugins/kaizen/tests/review-reader.test.mjs` and the full suite green
+- [x] `node --test plugins/kaizen/tests/review-reader.test.mjs` and the full suite green
 
 ### Phase 2: Record
 - [ ] Task 20: the message that ends the review, the background persona, the frozen tree

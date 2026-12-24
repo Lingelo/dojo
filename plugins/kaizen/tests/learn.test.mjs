@@ -105,7 +105,7 @@ test('a review written in French: "Aucun." is no finding, and no blocked verdict
   const fr = '### Critical Issues\n- Aucun.\n### Required Changes\n- Rien à signaler\n- [a.js:3] le total perd un centime\nCritical: Aucune\n';
   const f = findingsOf(fr);
   assert.deepEqual([f.critical, f.required], [0, 1]);
-  assert.equal(verdictOf(fr), 'ready');
+  assert.equal(verdictOf(fr), 'concerns', 'no verdict line: its Required finding asks for changes (1.7.1)');
   assert.equal(verdictOf('### Critical Issues\n- Néant\n'), 'ready');
   assert.equal(verdictOf('### Critical Issues\n- Aucun test ne couvre le remboursement\n'), 'blocked', 'a finding that starts with "Aucun" is still one');
 });

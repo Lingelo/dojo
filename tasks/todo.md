@@ -421,13 +421,13 @@ negation, French sections, bold numbered items, a paragraph under a required hea
 recognised.
 
 **Acceptance criteria:**
-- [ ] The phrasings observed on 22–24/12 are read as asking for changes, with their finding
+- [x] The phrasings observed on 22–24/12 are read as asking for changes, with their finding
   verify: `node --test plugins/kaizen/tests/review-reader.test.mjs`
-- [ ] Approving reviews in English and French stay ready; a negated mention is no finding
+- [x] Approving reviews in English and French stay ready; a negated mention is no finding
   verify: `node --test plugins/kaizen/tests/review-reader.test.mjs`
 
 **Verification:**
-- [ ] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
 
 **Dependencies:** None
 

@@ -15,9 +15,10 @@
 
 import { riskOf } from './agentskills.mjs';
 import { linesSince } from './criteria.mjs';
+import { SEVERITIES } from './review-reader.mjs';
 import { changedLines, defaultBranch, diffBase, git, loadConfig, logFriction, readState, worktreeTree, writeState } from './lib.mjs';
 
-export const VERDICTS = ['ready', 'concerns', 'blocked'];
+export const VERDICTS = ['ready', 'concerns', 'blocked', 'unread'];
 const PENDING_MAX_AGE_MS = 6 * 3600 * 1000;
 const OFFER_MAX_AGE_MS = 30 * 60 * 1000;
 
@@ -62,78 +63,8 @@ export function reviewSourceOf(toolName, toolInput = {}) {
   return null;
 }
 
-// French too (1.7.0): a review written in the user's language says "Aucun." — read as a Critical finding, it
-// blocked the push (found by the reviewer evaluation, evals/reviewer/).
-// The whole line says "nothing", and nothing else: "None — nothing blocks the merge." still counts as a
-// finding (fail-closed). Reading the explanation was tried and dropped in the second review of 1.7.0:
-// "Nothing, at any point, escapes name before the query" is a finding that starts with a none-word.
-const NONE = /^(none|n\/a|nothing|—|-|0|no (critical )?(issues?|findings?)|aucun(e)?|rien|néant|neant|sans objet|pas de (problème|probleme|point)s?( bloquants?)?)(\s+(found|identified|noted|so far|trouvée?s?|relevée?s?|identifiée?s?|à signaler))?\s*\.?$/i;
-// The verdict of an agent-skills review, from its text: a Critical finding blocks (same as a ⛔ review),
-// "REQUEST CHANGES" asks for changes, anything else approves.
-export function verdictOf(text) {
-  const lines = String(text || '').replace(/\r/g, '').split('\n');
-  let inCritical = false;
-  for (const raw of lines) {
-    const line = raw.trim();
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
-    if (heading) {
-      inCritical = /^critical\b/i.test(heading[1].replace(/\*/g, ''));
-      continue;
-    }
-    const label = /^(?:[-*]\s+)?\**critical\**\s*[:—–]\s*\**\s*(.*)$/i.exec(line);
-    if (label && label[1] && !NONE.test(label[1].replace(/\*/g, '').trim())) return 'blocked';
-    if (inCritical) {
-      const item = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(line);
-      if (item && !NONE.test(item[1].replace(/[*_`]/g, '').trim())) return 'blocked';
-    }
-  }
-  // The findings' reader decides too (1.7.0): a Critical finding it counts — a numbered list, a `[Critical]`
-  // label — never leaves the branch `ready` beside `findings.critical > 0`.
-  if (findingsOf(text).critical > 0) return 'blocked';
-  const t = lines.join('\n');
-  if (/verdict\**\s*:?\**\s*(request changes|changes requested)/i.test(t) || /\[x\]\s*\**request changes/i.test(t)) return 'concerns';
-  return 'ready';
-}
-
-// The findings of an agent-skills review, by severity (1.7.0): its template's sections (`### Critical Issues`,
-// `### Required Changes`, `### Optional`, `### Nits`) and its labelled lines (`**Critical** — …`, `- Required:
-// …`). Top-level list items only (a sub-bullet details its finding); "None" and the like are not findings.
-// One reader for the review hook (friction, reviews.json), `kaizen evidence` and the reviewer evaluation.
-export const SEVERITIES = ['critical', 'required', 'optional', 'nit'];
-const SECTION = [
-  [/^critical\b/i, 'critical'],
-  [/^(required|important|must[- ]fix)\b/i, 'required'],
-  [/^(optional|suggestions?)\b/i, 'optional'],
-  [/^nits?\b/i, 'nit'],
-];
-const LABEL = /^(?:[-*]\s+)?\**\[?(critical|required|optional|nits?)\]?\**\s*[:—–]\s*\**\s*(.*)$/i;
-export function findingsOf(text) {
-  const out = { critical: 0, required: 0, optional: 0, nit: 0, items: [] };
-  let section = null;
-  const add = (severity, raw) => {
-    const t = raw.replace(/\*\*/g, '').trim();
-    if (!t || NONE.test(t.replace(/[*_`]/g, '').trim())) return;
-    out[severity]++;
-    out.items.push({ severity, text: t });
-  };
-  for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
-    const line = raw.trim();
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
-    if (heading) {
-      const h = heading[1].replace(/[*_]/g, '').trim();
-      section = SECTION.find(([re]) => re.test(h))?.[1] || null;
-      continue;
-    }
-    const label = LABEL.exec(line);
-    if (label && label[2]) {
-      add(label[1].toLowerCase().replace(/s$/, ''), label[2]);
-      continue;
-    }
-    const item = /^ ?(?:[-*]|\d+[.)])\s+(.*)$/.exec(raw);
-    if (section && item) add(section, item[1]);
-  }
-  return out;
-}
+// The review's text is read by review-reader.mjs, for the hooks, `kaizen evidence` and the reviewer evaluation.
+export { findingsOf, verdictOf } from './review-reader.mjs';
 const counts = (f) => (f ? Object.fromEntries(SEVERITIES.map((s) => [s, f[s] || 0])) : null);
 
 // The Skill tool returns before the review is written: the PostToolUse hook leaves a mark, the Stop hook

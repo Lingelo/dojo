@@ -67,7 +67,7 @@ that a task was killed silently. Both are read.
 
 ### 3. One reader, two languages
 
-`verdictOf` and `findingsOf` (review-state.mjs) stay the only reader, for the hooks, `evidence` and the
+`verdictOf` and `findingsOf` (review-reader.mjs) stay the only reader, for the hooks, `evidence` and the
 reviewer evaluation.
 
 - **Verdict**: a `Verdict:` line, the line under a `Verdict` heading, a heading ending in the verdict, a

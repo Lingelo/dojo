@@ -664,7 +664,7 @@ const transcript = (dir, text) => {
   return f;
 };
 
-test('verdict: Critical findings block, REQUEST CHANGES asks for changes, otherwise ready', () => {
+test('verdict: Critical findings block, REQUEST CHANGES asks for changes, an approval is ready, nothing is unread', () => {
   assert.equal(verdictOf('## Review Summary\n\n**Verdict:** APPROVE\n\n### Critical Issues\n- None\n\n### Nits\n- [a.js:1] name'), 'ready');
   assert.equal(verdictOf('**Verdict:** APPROVE\n\n### Critical Issues\n\n### Required Changes\n- x'), 'ready');
   assert.equal(verdictOf('### Critical Issues\n- [api.js:12] SQL injection on `name`'), 'blocked');
@@ -672,7 +672,7 @@ test('verdict: Critical findings block, REQUEST CHANGES asks for changes, otherw
   assert.equal(verdictOf('Critical: none'), 'ready');
   assert.equal(verdictOf('**Verdict:** REQUEST CHANGES\n\n### Critical Issues\n- None found'), 'concerns');
   assert.equal(verdictOf('### Verdict\n- [x] **Request changes** — missing tests'), 'concerns');
-  assert.equal(verdictOf(''), 'ready');
+  assert.equal(verdictOf(''), 'unread', 'fail closed (1.7.1)');
 });
 
 test('the code-reviewer persona (/kaizen:ship) records its review at once; other agents do not', () => {
