@@ -368,8 +368,8 @@ everything the hooks cannot read.
   or a heading such as "Critical fixes verified" blocks an approving review. Some approvals are held too: "Ship it"
   or "Looks good to me" alone is `unread`, and so is an approval only quoted (`> APPROVE`). A sentence beside the approval
   that names a requested correction, even one that can wait ("The name should be changed in a follow-up"), or a
-  blocked push can read as `concerns`; one that restricts, even to describe the change ("It touches docs only"), as
-  `unread`. The other way round, an approval stays `ready` beside an objection in words Kaizen does not weigh: "R1
+  blocked push can read as `concerns`; one that restricts, even to describe the change ("It touches docs only", "All good except two
+  nits"), or that names the approval again under a condition ("Nothing is left before this can be merged"), as `unread`. The other way round, an approval stays `ready` beside an objection in words Kaizen does not weigh: "R1
   remains open", "Merge only after R1", or an obligation whose verb it does not know ("The null check must be
   implemented", "The input must be escaped before merge"). A negation without its object under a Critical heading ("No
   security in this code.") is read as "none", not counted. Ask the reviewer to end with `Verdict: APPROVE` alone, what

@@ -246,13 +246,18 @@ const NOT = /\b(?:pas|not|non|never|jamais|none|aucune?|nothing|rien)\b|n't\b/;
 const MORE = `(?:(?:${WHAT}|new|other|further|remaining|more|left|else|any|find|found|see|reasons?|raisons?|nouve(?:au|lle|aux)|autres?|trouve|releve|vu|de|nor|or|ou)\\b|d')`;
 const LEAD = "^[^a-z0-9]*(?:(?:but|so|also|mais|donc|there (?:is|are|was|were)|there's|il n'y a|i (?:see|found)|je ne vois|je n'ai trouve) )?";
 const DIRECT = new RegExp(`\\b(?:no|not|nothing|without|zero|0|aucune?|pas|sans|rien|ni)(?: ${MORE}){0,6}( (?:that|which|qui)(?: ne)?)? ?$`);
-const SUBJECT = new RegExp(`${LEAD}(?:no|none|nothing|zero|aucune?|rien)(?: [a-z'-]+){0,2}(?: ne)? ?$`);
-const BEFORE_VERB = /(?:\b(?:no longer|not|never|ne|plus)|n't) $/;
+const SUBJECT = new RegExp(`${LEAD}(?:(?:no|aucune?)(?: [a-z']+)?|nothing|rien|(?:none of|aucune? des)(?: the)?(?: [a-z']+)?)(?: ${MORE}){0,6}(?: ne| is| est| n'est)? ?$`);
+const BEFORE_VERB = /(?:\b(?:no longer|not|never|ne)|n't) $/;
 const NOTHING = new RegExp(`${LEAD}(?:no|nothing|without|zero|0|aucune?|pas d[e']|sans|rien)\\b`);
 // Is the noun after `before` denied? ("no required change")
 const deniesNoun = (before) => (DIRECT.test(before) && !BEFORE_VERB.test(before)) || SUBJECT.test(before);
 // Is the verb after `before` denied? ("nothing must", "R1 no longer blocks", "nothing that must")
 const deniesVerb = (before) => SUBJECT.test(before) || BEFORE_VERB.test(before) || Boolean(DIRECT.exec(before)?.[1]);
+// Said of a denied request: "no required fix was applied", not "… remain now that R1 is fixed" nor "… are in this diff".
+const SINCE = / (?:now that|since|because|as|that|which|car|puisque|maintenant que|qui) .*$/;
+const NOT_DONE = new RegExp(`(?:^ |\\b(?:was|were|is|are|been|has|have|ete|est|sont|semble(?:nt)?)[ ](?:\\w+ )?)${DONE.source}(?! (?:this|the|ce|cette)\\b)`);
+// "Critical issues: none": the label, then nothing.
+const NONE_LISTED = /^(?:none|aucune?|neant|rien|zero|0)$/;
 // What may wait, unless the same clause makes it an obligation.
 const WAITS = /\b(?:optionnel|facultati|optional|non[- ]?bloquant|non-?blocking|plus tard|later|follow-?up|another pr|autre pr)/;
 const OBLIGES = /\b(?:before|avant|requi|request|demand|(?<!non[- ]?)blo(?:ck|qu))/;
@@ -262,10 +267,11 @@ const HEDGED = /\b(?:would|could|might|pourrait|serait|aurai[st]|almost|nearly|p
 // Beside an approval, any of these takes something back.
 const OBJECTION = /\b(?:needs?|lacks?|missing|manque\w*|il reste|remains? to|has to|have to)\b/;
 // A restriction, wherever the verdict puts it: the approval is not of the whole. "Only" is one when it opens or ends a
-// clause, or stands in the approving one ("touches only the docs" describes the change); "only nits" is none.
+// clause, or stands in the approving one ("touches only the docs" describes the change); "only two nits" is none.
 const LIMITED = /\b(?:except|sauf|hormis|modulo|caveats?|in principle|sur le principe|not until|partially|partly|partiellement|en partie)\b|^[^a-z0-9]*(?:only|seulement|uniquement|seule?s?)\b|(?<!-)\b(?:only|seulement|uniquement)[^a-z0-9]*$/;
 const ONLY = /(?<!-)\b(?:only|seulement|uniquement)\b(?! (?:if|when|once|after|si|quand|apres|une fois)\b)/;
-const SMALL = /\b(?:nits?|suggestions?|follow-?ups?|details?|remarques?|mineure?s?|(?:optional|minor) \w+s)\b/;
+const SMALL = '(?:(?:an?|one|two|three|few|some|une?|deux|trois|quelques|\\d+|minor|optional) ){0,3}(?:nits?|suggestions?|follow-?ups?|details?|remarques?|(?:optional|minor) \\w+s)';
+const ONLY_SMALL = new RegExp(`\\b(?:only|seulement|uniquement|seule?s?) ${SMALL}\\b(?! \\d)|^[^a-z0-9]*${SMALL} (?:only|seulement|uniquement)[^a-z0-9]*$`);
 const CONDITION = /\b(?:subject to|conditional\w*|conditionnel\w*|contingent|provided|assuming|sous reserve|sous conditions?|a condition|moyennant|pending|avec (?:des )?reserves?|with reservations?|(?:with|avec) (?!optional|suggested|no )(?:\w+ )?(?:changes|fixes|changements|corrections|modifications))\b/;
 const WHEN = /\b(?:once|when|if|unless|until|une fois|des que|tant que|quand|lorsque|si)\b/;
 const CI_GREEN = /\b(?:ci|pipeline|build|checks?|tests?)\b.{0,40}\b(?:green|pass\w*|verte?s?|succe\w*|ok|finish\w*)\b/;
@@ -299,7 +305,7 @@ const worst = (list) => WORST_FIRST.find((v) => list.includes(v)) || null;
 
 // One sentence of a verdict, clause by clause: 'changes', 'unclear', 'approve' or null.
 function sentenceVerdict(sentence) {
-  const said = sentence.split(/[,;:()]| [—–-] | (?:mais|but|et|and) /).map((raw) => {
+  const said = sentence.split(/[,;:()]| [—–-] | (?:mais|but|et|and) /).map((raw, i, clauses) => {
     const clause = raw.trim();
     const approval = APPROVES.exec(clause);
     const condition = conditionIn(clause, Boolean(approval));
@@ -308,6 +314,7 @@ function sentenceVerdict(sentence) {
     if (refused && !deniesVerb(clause.slice(0, refused.index))) return 'changes';
     const asked = TO_CHANGE.exec(clause);
     let nothing = false;
+    if (asked && asked[0] === clause && NONE_LISTED.test((clauses[i + 1] ?? '').trim())) return null;
     if (asked) {
       const before = clause.slice(0, asked.index);
       const rest = clause.slice(asked.index + asked[0].length);
@@ -316,16 +323,16 @@ function sentenceVerdict(sentence) {
       if (must) {
         if (!deniesVerb(clause.slice(0, must.index))) return 'changes';
       } else if (deniesNoun(before)) {
-        // "No required fix was applied": denied, it is not done. "In this pass" is no "pass".
-        if (![undefined, 'pass'].includes(DONE.exec(rest)?.[0])) return 'changes';
+        if (NOT_DONE.test(rest.replace(SINCE, ''))) return 'changes';
         // "Aucune correction requise" approves; "aucun point critique", "no blockers" alone say nothing of the rest.
         nothing = NOTHING.test(before) && !/criti|^block/.test(asked[0]);
       } else if (!WAITS.test(clause) || OBLIGES.test(clause)) {
         if (!(DONE.test(around) || (PRESENT.test(around) && !/finding|issue|point|probleme|defaut/.test(asked[0]))) || NOT.test(around)) return 'changes';
       }
     }
-    const limited = LIMITED.exec(clause) || (approval && ONLY.exec(clause));
-    if (limited && !SMALL.test(clause) && !deniesNoun(clause.slice(0, limited.index))) return 'unclear';
+    const whole = clause.replace(ONLY_SMALL, '');
+    const limited = LIMITED.exec(whole) || (approval && ONLY.exec(whole));
+    if (limited && !deniesNoun(whole.slice(0, limited.index))) return 'unclear';
     const objection = OBJECTION.exec(clause);
     const objects =
       objection &&
