@@ -918,6 +918,7 @@ export function askUser(input, reason, safe, context = null) {
 // Why a push was refused, as a stable key for metrics (checkPush's reason is a sentence).
 export function pushReasonKey(res) {
   if (!res.review) return 'no_review';
+  if (res.review.verdict === 'unread') return 'unread_review';
   if (res.unreviewed_lines > 0 && /lines changed since the review/.test(res.reason)) return 'stale';
   if (/⛔/.test(res.reason)) return 'blocked_verdict';
   return 'other';

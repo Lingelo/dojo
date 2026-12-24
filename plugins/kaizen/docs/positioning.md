@@ -1,6 +1,6 @@
 # Kaizen — positioning
 
-*Kaizen 1.7.0 with agent-skills 0.6.19 (December 22, 2026); the comparison with other tools dates from
+*Kaizen 1.7.1 with agent-skills 0.6.19 (December 24, 2026); the comparison with other tools dates from
 November 11, 2026 — the risk tiers and reviewer measured rows were added after it and are not assessed
 for the other tools.*
 

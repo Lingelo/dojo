@@ -2,10 +2,11 @@
 // Kaizen — hooks that record what the agent cannot declare itself.
 //
 //   --evidence  (PostToolUse, Agent/Task/Skill): agent-skills' review. Its code-reviewer persona (`/ship`)
-//               returns its review: recorded at once, verdict read from its text. Its review skill
-//               (`/kaizen:review`) only loads instructions: a mark is left for --stop.
-//   --stop      (Stop): the turn that loaded the review skill has ended — its last message is the review;
-//               the verdict is read from it and the reviewed tree recorded.
+//               returns its review: recorded at once, verdict read from its text — launched in the background, it
+//               returns a launch notice: marked for --stop. Its review skill (`/kaizen:review`) only loads
+//               instructions: marked for --stop.
+//   --stop      (Stop): the marked review is recorded from the message that ends it, with the tree it read. While
+//               background work it started still runs, nothing is recorded (review-turns.mjs).
 //   --heartbeat (SessionStart): records that Claude Code runs Kaizen's hooks in this repo
 //               (`hooks-seen.json`, shared state), read by `kaizen doctor`.
 // Always exit 0: these hooks observe, they block nothing. Inactive outside a Kaizen repo.
@@ -21,23 +22,6 @@ const mode = ['heartbeat', 'stop'].find((m) => process.argv.includes(`--${m}`)) 
 
 // Cheap filter before any import: this hook sees every tool call.
 if (mode === 'evidence' && !/^(Agent|Task|Skill)$/.test(String(input.tool_name || ''))) process.exit(0);
-
-// Text of a tool response or of the transcript's last assistant message.
-const textOf = (v) => (typeof v === 'string' ? v : Array.isArray(v) ? v.map(textOf).join('\n') : v && typeof v === 'object' ? textOf(v.text ?? v.content ?? v.result ?? '') : '');
-// The turn's last answer: its text (the review) and the model that wrote it (null when not said).
-function lastAssistant(file) {
-  try {
-    const lines = readFileSync(file, 'utf8').trim().split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const e = JSON.parse(lines[i]);
-      if (e.type === 'assistant' || e.message?.role === 'assistant') {
-        const t = textOf((e.message?.content || []).filter((c) => c.type === 'text'));
-        if (t.trim()) return { text: t, model: e.message?.model || null };
-      }
-    }
-  } catch {}
-  return { text: '', model: null };
-}
 
 try {
   const { existsSync } = await import('node:fs');
@@ -55,19 +39,22 @@ try {
     // not proof of what ran (`kaizen evidence` says null rather than guess).
     const model = typeof input.tool_input?.model === 'string' ? input.tool_input.model : null;
     if (source === 'code-reviewer') {
+      const { launchOf, textOf } = await import('./review-turns.mjs');
+      const launch = launchOf(input.tool_response);
       const text = textOf(input.tool_response);
-      state.recordReview(root, { verdict: state.verdictOf(text), findings: state.findingsOf(text), source, session, model });
+      // In a subagent, the notification goes to that subagent: its review is never seen here.
+      if (launch) {
+        if (launch.task && !input.agent_id) state.markPendingAgent(root, { session, source, model, task: launch.task, call: input.tool_use_id || null });
+      } else state.recordReview(root, { verdict: state.verdictOf(text), findings: state.findingsOf(text), source, session, model });
     }
-    else if (source) state.markPendingReview(root, { session, source });
+    // Loaded by a subagent, the skill's review ends in that subagent, not at this session's Stop.
+    else if (source && !input.agent_id) state.markPendingReview(root, { session, source });
     // The doubt and security practices a critical change calls for (1.6.0).
     const practice = state.practiceOf(input.tool_name, input.tool_input);
     if (practice) state.recordPractice(root, practice, { session });
   } else if (mode === 'stop') {
-    const p = state.takePendingReview(root, session);
-    if (p && input.transcript_path) {
-      const last = lastAssistant(input.transcript_path);
-      state.recordReview(root, { verdict: state.verdictOf(last.text), findings: state.findingsOf(last.text), source: p.source, session, model: last.model });
-    }
+    const { settleReview } = await import('./review-turns.mjs');
+    settleReview(root, { session, transcript: input.transcript_path || null, tasks: input.background_tasks ?? null, message: input.last_assistant_message ?? null, turnOver: true });
   }
 } catch (err) {
   process.stderr.write(`[kaizen] review-hooks: ${err.message}\n`);

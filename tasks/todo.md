@@ -411,3 +411,89 @@ CHANGELOG, 1.7.0, the site if a number changes.
 - `plugins/kaizen/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `CLAUDE.md`
 
 **Estimated scope:** M
+
+<!-- 1.7.1: SPEC-review-verdict.md -->
+
+## Task 19: the review reader
+
+**Description:** `verdictOf` and `findingsOf` read French and English alike: verdict clause by clause with
+negation, French sections, bold numbered items, a paragraph under a required heading; `unread` when nothing is
+recognised.
+
+**Acceptance criteria:**
+- [x] The phrasings observed on 22–24/12 are read as asking for changes, with their finding
+  verify: `node --test plugins/kaizen/tests/review-reader.test.mjs`
+- [x] Approving reviews in English and French stay ready; a negated mention is no finding
+  verify: `node --test plugins/kaizen/tests/review-reader.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+
+**Dependencies:** None
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/review-state.mjs`, `plugins/kaizen/tests/review-reader.test.mjs`
+
+**Estimated scope:** M
+
+## Task 20: the message that ends the review
+
+**Description:** `review-turns.mjs` reads what the review launched and what still runs; the Stop hook records
+only when it is over, on the tree frozen at the first held Stop; the background persona is read from its
+notification, on the tree it was launched on.
+
+**Acceptance criteria:**
+- [x] One or several background agents, a shell, an agent that never returns, a closed session, a queued notification
+  verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
+- [x] A background persona: nothing at launch, its review at its notification
+  verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/review-turns.test.mjs plugins/kaizen/tests/review.test.mjs`
+
+**Dependencies:** Task 19
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/review-turns.mjs`, `review-hooks.mjs`, `review-state.mjs`, `review-gate.mjs`
+
+**Estimated scope:** M
+
+## Task 21: what the record means
+
+**Description:** the push gate stops on `unread`; `evidence` holds on `unread`, `concerns` and Required findings;
+`status` stops proposing `/kaizen:ship` for them.
+
+**Acceptance criteria:**
+- [x] `evidence` not ready with one clear line per cause, same keys and exit codes
+  verify: `node --test plugins/kaizen/tests/evidence.test.mjs`
+- [x] The push gate says what to do on `unread`
+  verify: `node --test plugins/kaizen/tests/review-turns.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+
+**Dependencies:** Tasks 19, 20
+
+**Files likely touched:**
+- `plugins/kaizen/scripts/evidence.mjs`, `review-state.mjs`, `kaizen.mjs`, `metrics.mjs`
+
+**Estimated scope:** S
+
+## Task 22: documentation and release 1.7.1
+
+**Description:** gates, features, configuration, cli, state-and-files, troubleshooting, headless and forge guides,
+diagrams, README, positioning if it changes, CHANGELOG with the warning on older records, version, CLAUDE.md.
+
+**Acceptance criteria:**
+- [x] Every behaviour documented; version 1.7.1 in the manifest and the CHANGELOG
+  verify: `node --test plugins/kaizen/tests/contracts.test.mjs plugins/kaizen/tests/diagrams.test.mjs`
+
+**Verification:**
+- [x] Tests pass: `node --test plugins/kaizen/tests/*.test.mjs`
+
+**Dependencies:** Tasks 19–21
+
+**Files likely touched:**
+- `plugins/kaizen/docs/**`, `plugins/kaizen/README.md`, `plugins/kaizen/CHANGELOG.md`, `CLAUDE.md`
+
+**Estimated scope:** S

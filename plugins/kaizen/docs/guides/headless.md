@@ -67,7 +67,8 @@ refused — only the orchestrator's process (or your terminal) opens it.
 **One pass instead.** A single `claude -p` can run the whole cycle, but the review skill
 (`/kaizen:review`) is only recorded when the turn ends — after a push in the same turn, which the gate
 then stops. In one pass, ask for the review by the **`kaizen:code-reviewer` persona** (the Agent tool):
-its review is recorded as soon as it returns. Phases stay the better default: shorter turns, one model per
+its review is recorded as soon as it returns — in the foreground: launched in the background, it is recorded
+when its notification arrives, and lost if the session ends before. Phases stay the better default: shorter turns, one model per
 phase ([Models per phase](../concepts/the-loop.md#models-per-phase)), and a failed phase retried alone.
 
 **The risk tier.** The spec's `Risk:` line sets how much the gates ask ([Risk tiers](../concepts/gates.md#risk-tiers)).
@@ -93,9 +94,11 @@ needs the review: a factory never opens an unreviewed PR, whatever the tier.
 - **It never writes or fixes code** itself, nor edits `SPEC.md`, `tasks/` or the tests between phases: what
   it changes is not reviewed, not gated, and not charged to the work item.
 - **It refuses a PR whose evidence is not ready.** `node $K evidence --json` exits 0 only when a review is
-  recorded, covers HEAD exactly, and found no Critical issue (and, at `critical`, every success criterion
-  passed its `verify:` command). Exit 3: run a fix and review phase again
-  (`missing` says what is missing), never a push by hand.
+  recorded, covers HEAD exactly, can be read and leaves no Critical nor Required finding open (and, at
+  `critical`, every success criterion passed its `verify:` command). Exit 3: run a fix and review phase again
+  (`missing` says what is missing), never a push by hand. A factory that accepts a Required finding does it
+  by its own rule on `missing`, and says so in the PR: Kaizen has no command for it, since the generator could
+  run it too.
 
 ## What the factory tells the next cycle
 

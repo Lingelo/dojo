@@ -80,8 +80,9 @@ For a bug: `/kaizen:test` with the symptom — a reproduction that fails first, 
 ```
 
 The five-axis review (correctness, readability, architecture, security, performance). **Kaizen records
-it by itself**: the reviewed tree and the verdict the review wrote. A Critical finding blocks the push of
-that same tree; fix it and review again.
+it by itself**, once the review is over: the reviewed tree and the verdict the review wrote. A Critical
+finding blocks the push of that same tree, a Required one keeps [`evidence`](reference/cli.md#evidence---json---base-ref)
+from being ready; fix them and review again.
 
 ## 7. Ship and watch
 

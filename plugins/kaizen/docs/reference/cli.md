@@ -146,8 +146,8 @@ or the orchestrator**: Claude running it is refused. `close`: freezes it again.
 
 ### `review status` · `review check`
 
-`status`: the recorded review (tree, verdict, source — `code-review-and-quality` or `code-reviewer`)
-and the push decision. `check`: the push decision alone, exit 1 when a push would be
+`status`: the recorded review (tree, verdict — `ready`, `concerns`, `blocked` or `unread` —, source —
+`code-review-and-quality` or `code-reviewer`) and the push decision. `check`: the push decision alone, exit 1 when a push would be
 stopped. The review records itself: there is no command to record one by hand.
 [The review before push](../concepts/gates.md#the-review-before-push).
 
@@ -284,15 +284,16 @@ pinned by a test; a field Kaizen has no record for is `null`, never guessed.
 | `risk` | the [risk tier](../concepts/gates.md#risk-tiers) in effect (1.6.0): the spec in effect's `Risk:` line, else `risk.default` (`routine`) — also without a spec; `null` when the line holds no tier (`Risk: high`: the gates apply `critical`, and `ready` is false). `null` from Kaizen 1.5.0, which had no tiers |
 | `spec` | the spec in effect — the active delta spec the plan names (`Source spec:`), else the only active delta spec, else `SPEC.md`/`docs/SPEC.md`; `criteria_total`: its success criteria, read as the [frozen contract](../concepts/gates.md#the-frozen-contract) reads them; `criteria_with_verify`: those with a `verify:` line |
 | `criteria` | the spec's success criteria (not the tasks'), in order: `id` (`c` + 8 hex digits of the text's SHA-1), `text`, `verify` (`null` without), `status` from the last [`criteria --run`](#criteria---json---run) — `pass` / `fail` when it ran on HEAD's content (any line changed since, as for the review: `not_run`), `not_run`, `no_verify`. `evidence` never runs a command |
-| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings` (1.7.0): the Critical and Required findings of that review, counted from its sections or `Critical:`/`Required:` lines (`None`, `Aucun`… count zero), `null` for a review recorded before 1.7.0 |
+| `review` | the branch's recorded review: `head_reviewed` when nothing changed between the reviewed tree and HEAD — **no line**, no `pr.ignore`; a binary change, an empty file, a mode change or a file deleted since count (stricter than the push gate's `review.max_unreviewed_lines`); only a scratch file that was in the reviewed tree but never committed is left out, and nothing is when the reviewed commit is gone; `sha` the HEAD it saw; `model` the model the hook saw run it (the persona's `model` parameter, or the session's last answer for the review skill), else `null`; `findings` (1.7.0): the Critical and Required findings of that review, counted from its sections or `Critical:`/`Required:` lines (`None`, `Aucun`… count zero), `null` for a review recorded before 1.7.0 or whose verdict could not be read (1.7.1) |
 | `quality_gate` | `red` while the gate is on with blocks; else its last result on the branch (`quality.json`) **if it ran on HEAD's content** (the tree it checked, committed or not, is HEAD's): `green`, `red` (blocked or released); `unknown` when it never ran, the budget skipped a check, or commits came after it; `blocks` of that episode |
 | `weakening` | the findings of `weakening scan --base <base>` (`null` without a merge base) |
 | `friction` | the events logged on this branch, by `<gate>.<kind>` |
 | `cost` | the branch's work item in the ledger (`kaizen cost`); `usd` `null` in the deprecated relative units; all `null` on the default branch (unattributed) |
 | `learnings` | `cited`: learnings whose path is written in the spec, `tasks/plan.md`, `tasks/todo.md` or a commit message of the branch; `candidates` (1.7.0): the learning candidates of this branch not yet decided ([`learn suggest`](#learn-suggest---json---since-90d); an inbox report counts when it names the branch), `null` when they cannot be read or HEAD is detached |
 
-`ready` is true only when a review is recorded for the branch, covers HEAD, its verdict is not blocked (a
-Critical finding), the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at
+`ready` is true only when a review is recorded for the branch, covers HEAD, has a verdict Kaizen can read, no
+Critical nor Required finding and asks for no change (1.7.1; [the verdict](../concepts/gates.md#the-review-before-push)),
+no review started in this checkout is still under way, the `Risk:` line holds a tier, and — when the tier is `critical` — the spec has at
 least one success criterion and every one has a `verify` in `pass`. At `exploration`, the push may go
 out unreviewed, but `ready` still needs the review.
 `missing` holds one sentence per failed condition, with what to do. Within `kaizen.evidence/1`, keys are
@@ -348,14 +349,15 @@ Registered by `hooks/hooks.json`, not meant to be called by hand (Claude calling
 | `review-gate.mjs` | PreToolUse: no unreviewed `git push` without your confirmation in Claude Code's prompt; no direct write to Kaizen's gate state, no `contract open` by Claude |
 | `contract-gate.mjs` | PreToolUse on Write, Edit, MultiEdit, Bash: while frozen, a change to a criterion or to `CONSTRAINTS.md` is stopped once, then asks you |
 | `post-edit.mjs` | PostToolUse on Write, Edit, MultiEdit, NotebookEdit: quality gate on, learnings brought back, contract frozen again on a code edit, the session's edited files kept |
-| `review-hooks.mjs --evidence` | PostToolUse on Agent, Task, Skill: agent-skills' review recorded (persona) or marked (skill) |
+| `review-hooks.mjs --evidence` | PostToolUse on Agent, Task, Skill: agent-skills' review recorded (persona) or marked until it is over (skill, persona in the background) |
 | `quality-gate.mjs` | Stop: verification while the gate is on |
 | `weakening-gate.mjs --stop` | Stop: the session's uncommitted changes that weaken verification, blocked once per findings set |
-| `review-hooks.mjs --stop` | Stop: reads the review agent-skills' skill wrote this turn, and records it |
+| `review-hooks.mjs --stop` | Stop: reads the marked review from the message that ends it, and records it; nothing while background work it started still runs |
 | `ledger-hook.mjs` | Stop: the turn's tokens charged to the work item |
 | `run-bounded.mjs <ms> <command>` | internal: runs a command and kills its whole process tree on timeout |
 
-The other scripts are modules the CLI loads: `lib.mjs`, `review-state.mjs`,
+The other scripts are modules the CLI loads: `lib.mjs`, `review-state.mjs`, `review-reader.mjs`
+(a review's text → verdict and findings), `review-turns.mjs` (when a review is over),
 `learnings.mjs`, `agentskills.mjs`, `secrets.mjs`, `contract.mjs`, `weakening.mjs`, `doctor.mjs`,
 `metrics.mjs`, `ledger.mjs`, `evidence.mjs`, `pr.mjs`, and `aliases.mjs`, which generates `commands/` and `agents/`
 from agent-skills' commands and personas, plus `/kaizen:build-fork` and its `kaizen:fork-builder` agent

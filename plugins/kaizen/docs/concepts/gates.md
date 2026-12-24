@@ -59,22 +59,58 @@ say why. `"gate": { "enabled": false }` turns it off for the repository.
 The review is agent-skills'. Kaizen records it **without asking the agent to declare anything**:
 
 - `/kaizen:review` loads agent-skills' `code-review-and-quality` skill through the Skill tool: the
-  PostToolUse hook leaves a mark, and at the end of the turn the Stop hook reads the review Claude wrote;
-- `/kaizen:ship` launches agent-skills' `code-reviewer` persona: its return is read at once.
+  PostToolUse hook leaves a mark, and the Stop hook reads the review Claude wrote, from the message that ends it;
+- `/kaizen:ship` launches agent-skills' `code-reviewer` persona: its return is read at once — or, launched in
+  the background, from the notification that brings it, for the code it was launched on.
 
-The verdict comes from the text: a non-empty **Critical** section or a `Critical:` finding → `blocked`;
-`Verdict: REQUEST CHANGES` → `concerns`; otherwise `ready`. A section that only says there is nothing
-(`None`, `N/A`, `No issues found`, and since 1.7.0 the French `Aucun`, `Rien`, `Néant`, `Sans objet`, `Pas
-de problème`) is empty. Since 1.7.0 Kaizen also counts the findings per section — Critical, Required,
-Optional, Nits, top-level items only — for [`evidence`](../reference/cli.md#evidence---json---base-ref)
+**When the review is over** (1.7.1). The end of a turn is not the end of a review: one that delegated a check
+to a background agent ends its turn on "no verdict yet", and the real review comes in the turn the agent's
+notification starts. While work the review started still runs (agents, shells), nothing is recorded, and what
+is edited meanwhile is unreviewed. Kaizen reads what runs from the session's transcript and from the
+`background_tasks` Claude Code gives the Stop hook. An agent that never returns, or a session closed in
+between: nothing is ever recorded, and the gate and `evidence` say a review is not over. Stop what will not end
+— a server the review left running included —, or run the review again (what is awaited expires after 6 hours,
+the only way out for a background persona lost on a Claude Code that does not list `background_tasks`).
+
+Several reviews: a persona launched in the background before another review is still awaited, and the worse
+verdict stands for the same code; a review of newer code stands against one of older code. A review that
+changes branch on the way approves neither: `unread` on the branch it ends on, still awaited on the one it
+started from — unless it started from the default branch, to review the one it checks out.
+
+**The verdict** comes from the text, in English or in French (1.7.1):
+
+| The review says | Recorded |
+|---|---|
+| a finding in a **Critical** section, or on a `Critical:` line | `blocked` |
+| it asks for changes (`Verdict: REQUEST CHANGES`, `Verdict : corrections demandées avant fusion`, "APPROVE, but the total must be fixed"), or gives no verdict Kaizen understands and has a Required finding | `concerns` |
+| it approves in words (`Verdict: APPROVE`, `Verdict : approuvé`) | `ready` |
+| none of these: no verdict — empty Critical and Required sections are no approval —, a verdict said to be pending, a verdict line it does not understand (`Verdict: see below`), an approval beside a condition or a negation it does not understand (`Approved after corrections`) | `unread` |
+
+`unread` is not an approval: it replaces an older `ready`, the push gate treats it as no review, and
+`evidence` is not ready. The next message of that session that states a verdict replaces it; else run
+`/kaizen:review` again and end it with `Verdict: APPROVE` or `Verdict: REQUEST CHANGES`.
+
+**The findings** are counted per section — Critical, Required, Optional, Nits, under their English or French
+headings (`## Requis`, `## À corriger avant fusion`): top-level list items, bold numbered items
+(`**1. Title**`), or a single paragraph. A section that only says there is nothing (`None`, `N/A`, `No issues
+found`, `Aucun`, `Rien`, `Néant`, `Sans objet`, `Pas de problème`) is empty, and "aucun point critique" is no
+finding. They serve [`evidence`](../reference/cli.md#evidence---json---base-ref)
 (`review.findings`) and the [learning candidates](learnings.md#candidates-from-the-friction-learn-suggest)
-(a review whose Critical/Required findings the next one no longer has). Kaizen records the **tree** the review saw
+(a review whose Critical/Required findings the next one no longer has).
+
+**A Required finding holds the evidence, not the push** (1.7.1). `evidence` is not ready while the recorded
+review has a Critical or Required finding or asks for changes, whatever its verdict line says; `status` then
+names `/kaizen:review` instead of `/kaizen:ship`. The push gate keeps stopping on `blocked` and `unread` only.
+To accept a finding knowingly: a person merges at the forge, or a factory decides on exit 3 and `missing`.
+Kaizen has no command for it ([known limits](#known-limits)).
+
+Kaizen records the **tree** the review saw
 (committed and uncommitted) in the branch's `reviews.json`, under the clone's `.git/` — so a review made in
 one worktree still counts once that worktree is gone ([where the state lives](../reference/state-and-files.md#where-the-state-lives)).
 It also records the model the hook saw run the review (the persona's `model` parameter, or the session's
 last answer for the skill), read back by [`kaizen evidence`](../reference/cli.md#evidence---json---base-ref).
 
-**Headless, in one pass.** The skill's review is recorded when the turn ends: a push in the same turn
+**Headless, in one pass.** The skill's review is recorded when it ends, at the end of a turn: a push in the same turn
 comes first and is stopped. In a single `claude -p` pass, review with the `kaizen:code-reviewer` persona
 (recorded at once), or split the run into phases ([headless guide](../guides/headless.md)).
 
@@ -110,8 +146,8 @@ At a push (any spelling above, `HEAD:main`…), the PreToolUse hook decides, fir
 |---|---|
 | `review.require_before_push: false` | allowed |
 | default branch, or no code change on the branch | allowed |
-| [risk](#risk-tiers) `exploration`, no review, and the branch within `review.max_unreviewed_lines` × `risk.exploration_factor` (400) lines | allowed (logged `exploration_unreviewed`) |
-| no review recorded | stopped |
+| [risk](#risk-tiers) `exploration`, no review (or an `unread` one), and the branch within `review.max_unreviewed_lines` × `risk.exploration_factor` (400) lines | allowed (logged `exploration_unreviewed`) |
+| no review recorded, or the last one `unread` | stopped |
 | the reviewed tree cannot be found (history rewritten) | stopped |
 | last review `blocked` and nothing changed since | stopped |
 | more lines changed since the review than the ceiling — `review.max_unreviewed_lines` (80); × `risk.exploration_factor` at `exploration`; **0** at `critical` | stopped |
@@ -324,6 +360,27 @@ everything the hooks cannot read.
 - **The phase depends on the commands you type.** Whether UserPromptExpansion fires for a slash command
   passed to `claude -p` is not something Kaizen can verify: in a headless run, use `contract open` /
   `close` around the spec phase.
+- **A review is read, not understood** (1.7.1). A verdict in words Kaizen does not know is `unread`, never
+  `ready`; one written around what it knows can still be misread, and what a review says outside its verdict
+  line and its Critical and Required sections is not weighed against an approving verdict. A review whose last message does not
+  repeat its verdict ("Done, see above") is `unread`. Severities given only in a table are not counted; a heading such as "Required
+  changes from the first pass" counts its items as open findings, and under a Critical heading "None. All of the previous ones are fixed."
+  or a heading such as "Critical fixes verified" blocks an approving review. Some approvals are held too: "Ship it"
+  or "Looks good to me" alone is `unread`, and so is an approval only quoted (`> APPROVE`). A sentence beside the approval
+  that names a requested correction, even one that can wait ("The name should be changed in a follow-up"), or a
+  blocked push can read as `concerns`; one that restricts, even to describe the change ("It touches docs only", "All good except two
+  nits"), or that names the approval again under a condition ("Nothing is left before this can be merged"), as `unread`. The other way round, an approval stays `ready` beside an objection in words Kaizen does not weigh: "R1
+  remains open", "Merge only after R1", or an obligation whose verb it does not know ("The null check must be
+  implemented", "The input must be escaped before merge"). A negation without its object under a Critical heading ("No
+  security in this code.") is read as "none", not counted. Ask the reviewer to end with `Verdict: APPROVE` alone, what
+  must change under Required, what can wait under Optional, and "None" under empty headings. `evidence` may not mention a persona launched in the background after another session's review was
+  recorded on the same branch. A
+  persona resumed with SendMessage is not recorded: run a new review. A later review may downgrade a
+  finding: Kaizen reads what the reviewer wrote. One mark per checkout: a review started by another session
+  in the same checkout replaces the one awaited.
+- **Accepting a Required finding is not recorded.** Whatever Claude Code could record, the agent could write
+  too, so nothing is built: the acceptance is the merge, by a person, or the factory's own rule. Records
+  written by 1.7.0 and earlier are not corrected: review again.
 - **The push gate reads the command, not what it calls.** A push from a script (`./release.sh`,
   `npm run deploy`), a shell alias or function, a git alias (`git p`), a command assembled at run
   time (`$CMD`, `eval "$(…)"`, `echo "git push" | sh`), PowerShell or `cmd` (`pwsh -c`, `cmd //c`), or

@@ -44,7 +44,7 @@ import { decide, formatSuggestions, suggestions } from './learn.mjs';
 import { formatFindings, scan as scanSecrets } from './secrets.mjs';
 import { collectChanges, findWeakening, formatWeakening } from './weakening.mjs';
 import { contractStatus, setPhase } from './contract.mjs';
-import { checkPush, currentBranch, practicesOf, reviewStatus } from './review-state.mjs';
+import { checkPush, currentBranch, practicesOf, reviewHolds, reviewStatus } from './review-state.mjs';
 import { DEFAULT_CONFIG, changedFiles, defaultBranch, detectStack, diffBase, docsRoot, git, launchFor, loadConfig, readState, repoRoot, runVerify, stateDir, stateDirs, stateFile, verifyCommands, walkMarkdown } from './lib.mjs';
 
 const argv = process.argv.slice(2);
@@ -237,9 +237,10 @@ function repoStatus(root) {
   else if (code) {
     // Already pushed as reviewed (the upstream is HEAD): what is left is the PR and its follow-up.
     const pushed = !dirty && git(root, ['rev-parse', '@{u}'], { allowFail: true }) === git(root, ['rev-parse', 'HEAD'], { allowFail: true });
+    const holds = reviewHolds(review?.review);
     if (review?.review && review.push.allowed && ahead && pushed) say('/kaizen:watch', `branch ${branch} reviewed and pushed: open the PR if it is not (gh pr create), then follow it until it looks ready`);
-    else if (review?.review && review.push.allowed && ahead && !dirty) say('/kaizen:ship', `branch ${branch} reviewed (${review.push.reason}): push, open the PR, then /kaizen:watch`);
-    else say('/kaizen:review', `branch ${branch}: ${review?.review ? review.push.reason : 'changes not reviewed yet'}${dirty ? ' (uncommitted included)' : ''}`);
+    else if (review?.review && review.push.allowed && ahead && !dirty && !holds) say('/kaizen:ship', `branch ${branch} reviewed (${review.push.reason}): push, open the PR, then /kaizen:watch`);
+    else say('/kaizen:review', `branch ${branch}: ${review?.review ? (review.push.allowed && holds) || review.push.reason : 'changes not reviewed yet'}${dirty ? ' (uncommitted included)' : ''}`);
   }
   // Learning candidates (1.7.0): after the cycle's command (next[0] stays the cycle's), before the next spec
   // when the cycle is done; not while the quality gate is red. A failure to read them never breaks status.

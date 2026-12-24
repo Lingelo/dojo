@@ -2,6 +2,41 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [SemVer](https://semver.org/).
 
+## [1.7.1] - 2026-12-24
+
+A review that asks for changes no longer passes for `ready`, and one Kaizen cannot read never does.
+`kaizen.evidence/1` keeps its keys and exit codes.
+
+**Verdicts recorded by 1.7.0 and earlier may be wrong** in three cases: the review was written in French, it
+waited for a background agent, or the `code-reviewer` persona ran in the background. They read `ready` with no
+finding, whatever the review asked. They are not corrected: run `/kaizen:review` again on the branches that rely
+on one.
+
+### Fixed
+- **The review is recorded from the message that ends it** ([gates](docs/concepts/gates.md#the-review-before-push)).
+  1.7.0 read the first end of turn: a review waiting for a background agent was recorded from "no verdict
+  yet", and the real one never read. While work the review started still runs (agents, shells), nothing is
+  recorded; what is edited meanwhile is unreviewed.
+- **The persona launched in the background** was recorded from its launch notice. Its review is now read from
+  its notification, for the code it was launched on.
+- **French reviews are read like the English ones**: verdicts (`corrections demandées`, `une correction requise`,
+  `approuvé`…), headings (`## Requis`, `## À corriger avant fusion`), and in both languages bold numbered items
+  and a single paragraph as findings. "Aucun point critique" is not a finding.
+- **`ready` takes an approval understood as a whole**: new verdict **`unread`** for a text with no verdict —
+  empty Critical and Required sections no longer approve —, one Kaizen does not understand ("I cannot approve" is read, "see below" is not), or an approval beside a condition or
+  a negation it does not know. An approval that is quoted, limited ("the first commit only") or followed by something
+  that must change or blocks is not `ready` either. The push gate treats `unread` as no review, `evidence` is not ready, and both say what
+  to do. `REQUEST_CHANGES`, "Approve, subject to…" and headings such as `Major` or `À traiter` are read.
+
+### Changed
+- **A Required finding, or a review that asks for changes, makes `evidence` not ready** (exit 3), with a line in
+  `missing`; so does a review still under way. Before, only a Critical finding did. The push gate is
+  unchanged for them. `status` names `/kaizen:review` instead of `/kaizen:ship`. There is no command to accept a
+  finding: a person does by merging, a factory by its own rule ([limits](docs/concepts/gates.md#known-limits)).
+- A review skill loaded inside a subagent no longer marks the main session's turn as a review.
+- `friction.jsonl`: new kind `push.review_unread`, not counted among the reviews; new push stop reason
+  `unread_review`.
+
 ## [1.7.0] - 2026-12-22
 
 The loop learns from where it hurt, the reviewer is measured, and the hard stops are written down where
