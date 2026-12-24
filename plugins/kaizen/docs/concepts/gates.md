@@ -364,7 +364,12 @@ everything the hooks cannot read.
   `ready`; one written around what it knows can still be misread, and what a review says outside its verdict
   line and its Critical and Required sections is not weighed against an approving verdict. A review whose last message does not
   repeat its verdict ("Done, see above") is `unread`. Severities given only in a table are not counted; a heading such as "Required
-  changes from the first pass" counts its items as open findings. A
+  changes from the first pass" counts its items as open findings, and under a Critical heading "None. All of the previous ones are fixed."
+  or a heading such as "Critical fixes verified" blocks an approving review. Some approvals are held too: "Ship it"
+  or "Looks good to me" alone is `unread`, and a sentence beside the approval that names a requested correction or a
+  blocked push can read as `concerns`. Ask the reviewer to end with `Verdict: APPROVE` alone and "None" under empty
+  headings. `evidence` may not mention a persona launched in the background after another session's review was
+  recorded on the same branch. A
   persona resumed with SendMessage is not recorded: run a new review. A later review may downgrade a
   finding: Kaizen reads what the reviewer wrote. One mark per checkout: a review started by another session
   in the same checkout replaces the one awaited.
