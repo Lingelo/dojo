@@ -69,7 +69,8 @@ notification starts. While work the review started still runs (agents, shells), 
 is edited meanwhile is unreviewed. Kaizen reads what runs from the session's transcript and from the
 `background_tasks` Claude Code gives the Stop hook. An agent that never returns, or a session closed in
 between: nothing is ever recorded, and the gate and `evidence` say a review is not over. Stop what will not end
-— a server the review left running included —, or run the review again (the mark expires after 6 hours).
+— a server the review left running included —, or run the review again (what is awaited expires after 6 hours,
+the only way out for a background persona lost on a Claude Code that does not list `background_tasks`).
 
 Several reviews: a persona launched in the background before another review is still awaited, and the worse
 verdict stands for the same code; a review of newer code stands against one of older code. A review that
@@ -81,9 +82,9 @@ started from — unless it started from the default branch, to review the one it
 | The review says | Recorded |
 |---|---|
 | a finding in a **Critical** section, or on a `Critical:` line | `blocked` |
-| it asks for changes (`Verdict: REQUEST CHANGES`, `Verdict : corrections demandées avant fusion`), or gives no verdict line and has a Required finding | `concerns` |
-| it approves (`Verdict: APPROVE`, `Verdict : approuvé`), or gives no verdict line and its Critical and Required sections say there is nothing | `ready` |
-| none of these: no verdict and no Critical or Required section Kaizen recognises, a verdict said to be pending, a verdict line it does not understand (`Verdict: see below`), an approval beside a condition or a negation it does not understand (`Approved after corrections`) | `unread` |
+| it asks for changes (`Verdict: REQUEST CHANGES`, `Verdict : corrections demandées avant fusion`, "APPROVE, but the total must be fixed"), or gives no verdict Kaizen understands and has a Required finding | `concerns` |
+| it approves in words (`Verdict: APPROVE`, `Verdict : approuvé`) | `ready` |
+| none of these: no verdict — empty Critical and Required sections are no approval —, a verdict said to be pending, a verdict line it does not understand (`Verdict: see below`), an approval beside a condition or a negation it does not understand (`Approved after corrections`) | `unread` |
 
 `unread` is not an approval: it replaces an older `ready`, the push gate treats it as no review, and
 `evidence` is not ready. The next message of that session that states a verdict replaces it; else run
@@ -362,7 +363,8 @@ everything the hooks cannot read.
 - **A review is read, not understood** (1.7.1). A verdict in words Kaizen does not know is `unread`, never
   `ready`; one written around what it knows can still be misread, and what a review says outside its verdict
   line and its Critical and Required sections is not weighed against an approving verdict. A review whose last message does not
-  repeat its verdict ("Done, see above") is `unread`. Severities given only in a table are not counted. A
+  repeat its verdict ("Done, see above") is `unread`. Severities given only in a table are not counted; a heading such as "Required
+  changes from the first pass" counts its items as open findings. A
   persona resumed with SendMessage is not recorded: run a new review. A later review may downgrade a
   finding: Kaizen reads what the reviewer wrote. One mark per checkout: a review started by another session
   in the same checkout replaces the one awaited.

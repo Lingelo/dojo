@@ -669,7 +669,8 @@ test('verdict: Critical findings block, REQUEST CHANGES asks for changes, an app
   assert.equal(verdictOf('**Verdict:** APPROVE\n\n### Critical Issues\n\n### Required Changes\n- x'), 'ready');
   assert.equal(verdictOf('### Critical Issues\n- [api.js:12] SQL injection on `name`'), 'blocked');
   assert.equal(verdictOf('- **Critical:** the token is logged in clear'), 'blocked');
-  assert.equal(verdictOf('Critical: none'), 'ready');
+  assert.equal(verdictOf('Critical: none\n\nVerdict: APPROVE'), 'ready');
+  assert.equal(verdictOf('Critical: none'), 'unread', 'no finding is no approval (1.7.1)');
   assert.equal(verdictOf('**Verdict:** REQUEST CHANGES\n\n### Critical Issues\n- None found'), 'concerns');
   assert.equal(verdictOf('### Verdict\n- [x] **Request changes** — missing tests'), 'concerns');
   assert.equal(verdictOf(''), 'unread', 'fail closed (1.7.1)');

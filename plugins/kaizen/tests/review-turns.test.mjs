@@ -375,6 +375,40 @@ test('two personas: evidence waits for the second; one that is gone without a wo
   assert.equal(recorded(dir).verdict, 'concerns', 'a late notification is still read');
 });
 
+test('a persona launched on another branch than the one the skill still reviews is awaited for its own', () => {
+  const dir = repo();
+  gitc(dir, ['branch', 'feat/y']);
+  const s = session(dir);
+  s.skill();
+  s.launch('a1');
+  s.stop(INTERIM, ['a1']);
+  gitc(dir, ['checkout', '-q', 'feat/y']);
+  personaReview(dir);
+  assert.equal(evidence(dir).code, 0);
+  s.launch('p1', { type: 'kaizen:code-reviewer' });
+  assert.equal(evidence(dir).code, 3, 'awaited');
+  s.deliver('p1', { result: CHANGES });
+  s.stop('The reviewer is back.', ['a1']);
+  assert.equal(readState(dir, 'reviews.json', {})['feat/y'].verdict, 'concerns');
+  // The skill's review of the first branch goes on.
+  gitc(dir, ['checkout', '-q', BRANCH]);
+  s.deliver('a1');
+  s.stop(CHANGES, []);
+  assert.deepEqual([recorded(dir).verdict, recorded(dir).reviewers], ['concerns', ['code-review-and-quality']]);
+});
+
+test('each awaited review expires on its own', () => {
+  const dir = repo();
+  const old = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
+  const s = session(dir);
+  s.launch('p1', { type: 'kaizen:code-reviewer' });
+  const mark = readState(dir, 'review-pending.json', null);
+  writeState(dir, 'review-pending.json', { ...mark, agents: mark.agents.map((a) => ({ ...a, snapshot: { ...a.snapshot, at: old } })) });
+  s.skill();
+  s.stop(APPROVE);
+  assert.equal(evidence(dir).code, 0, 'the lost persona no longer holds the new review');
+});
+
 test('a persona that comes back empty is unread, as in the foreground', () => {
   const dir = repo();
   personaReview(dir);

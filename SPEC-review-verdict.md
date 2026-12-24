@@ -57,7 +57,7 @@ that a task was killed silently. Both are read.
 
 ### 2. Fail closed: the verdict `unread`
 
-- `unread` = no verdict and no Critical or Required section that Kaizen recognises. Its findings are `null`.
+- `unread` = no verdict Kaizen understands, and no Critical or Required finding. Its findings are `null`.
 - It replaces an older record: an older `ready` must not cover the branch after a review nobody could read.
 - The mark stays after an `unread`: a later answer of the session with an explicit verdict replaces it, for
   the tree frozen at the first one.
@@ -73,8 +73,7 @@ reviewer evaluation.
 - **Verdict**: a `Verdict:` line, the line under a `Verdict` heading, a heading ending in the verdict, a
   verdict alone on its line, a ticked box. Read clause by clause on its first sentence, with negation; the
   worst one wins.
-- **Without a verdict line**: Critical findings → `blocked`, Required → `concerns`, sections that say there is
-  nothing → `ready`, nothing recognised → `unread`.
+- **Without a verdict line**: Critical findings → `blocked`, Required → `concerns`, else `unread`.
 - **Sections**: French headings beside the English ones, and a bold line used as a heading.
 - **Findings**: list items; bold numbered items (the bullets under them are their details); deeper headings;
   else one paragraph. "Aucun point critique", "No critical finding" are not findings.
@@ -121,6 +120,9 @@ reviewer evaluation.
   approval beside a negation or a condition not understood, is `unread`; any sentence of the verdict that asks
   for changes wins. "APPROVE. The changes requested last time are in" still approves. Trade-off: "Approved after
   corrections", which may look back or ahead, is `unread`.
+- **Empty sections are no approval** (second review): `ready` needs the verdict in words, as agent-skills' template
+  has it — so have the 12 real reviews kept from this repository. Trade-off: a review that only says "Critical:
+  none" has to be asked for its verdict.
 - **The skill's own message is the review**, over the personas it launched; one launched before it is awaited
   apart, and the worse verdict stands on the same code.
 - **A review that changes branch on the way approves neither branch**, but from the default branch it reviews the
@@ -142,6 +144,7 @@ reviewer evaluation.
 - One mark per checkout: a second session's review replaces the one awaited.
 - A review whose last message does not repeat its verdict ("Done, see above") is `unread`.
 - A persona resumed with SendMessage is not recorded: run a new review.
-- Severities written only in a table are not counted.
+- Severities written only in a table are not counted; "Required changes from the first pass" counts its items.
+- Without `background_tasks` (older Claude Code), a background persona lost without a word holds the evidence for 6 h.
 - A later review may downgrade a finding to Optional: Kaizen reads what the reviewer wrote.
 - Records written by 1.7.0 and earlier are not corrected.

@@ -284,6 +284,34 @@ test('approvals that name changes, fixes and refusals stay ready', () => {
   }
 });
 
+test('the verdict under its heading, whatever the heading looks like', () => {
+  for (const h of ['## Verdict', '## Overall verdict', '### Verdict (second pass)', '## 5. Verdict', '**Verdict**', '**Verdict :**', 'Verdict:']) {
+    const v = (line) => verdictOf(`### Critical Issues\n- None\n\n${h}\n\n${line}\n`);
+    assert.equal(v('**APPROVE** — all good.'), 'ready', h);
+    assert.equal(v('Not ready to merge: the total is wrong.'), 'concerns', h);
+  }
+  assert.equal(verdictOf('**APPROVE** — ready to merge.\n\n### Critical Issues\n- None'), 'ready', 'alone on its line, with its reason');
+});
+
+test('an approval followed by something to do before the merge asks for changes', () => {
+  for (const line of ['APPROVE. The off-by-one should be fixed before merge.', 'APPROVE. Add the missing test before merging.', 'APPROVE but please add a test before merging', 'APPROVE. Address R1 before merging.', 'APPROVE. Please fix R1.', 'APPROVE. The required finding below should be fixed.', 'APPROVE. One thing to do before merge: add a test.', 'Approuvé, mais il faut ajouter un test.', 'Approuvé. Le point 1 est à traiter avant la fusion.', 'Approuvé, mais le total devrait être corrigé avant la fusion.', 'Approuvé. Ajouter le test manquant avant la fusion.']) {
+    assert.equal(verdictOf(`**Verdict:** ${line}\n\n### Critical Issues\n- None`), 'concerns', line);
+  }
+});
+
+test('ordinary words of an approving second pass', () => {
+  for (const line of ['APPROVE. All required changes are implemented.', 'APPROVE. The required findings are closed.', 'APPROVE. The requested changes look right.', 'APPROVE. Both critical issues are gone.', 'APPROVE. Pushes are blocked when the review is unread.', 'APPROVE. The missing test was added before merge.', 'APPROVE. Les corrections demandées sont toutes présentes.', 'APPROVE. Les deux points bloquants ont disparu.', 'APPROVE. Le point critique ne se reproduit plus.']) {
+    assert.equal(verdictOf(`**Verdict:** ${line}\n\n### Critical Issues\n- None`), 'ready', line);
+  }
+  assert.equal(verdictOf('**Verdict:** APPROVE. The required findings are present below.'), 'concerns');
+  for (const none of ['None found in this diff.', 'There are no critical issues.', 'No new critical issues.', 'No critical issues in this diff.', 'I did not find any critical issue.', 'Aucun nouveau problème.', "Il n'y a aucun problème critique.", 'Aucun point critique dans ce diff.', 'No critical issues remain.']) {
+    assert.deepEqual(read(`**Verdict:** APPROVE\n\n### Critical Issues\n${none}\n\n### Required\n- ${none}\n`), ['ready', 0, 0], none);
+  }
+  for (const some of ['There are no tests for the refund.', 'No critical issue is raised when the token is wrong.', "Il n'y a aucun test.", 'No issues are logged in this branch of the code when it fails.']) {
+    assert.deepEqual(read(`**Verdict:** APPROVE\n\n### Critical Issues\n${some}\n`), ['blocked', 1, 0], some);
+  }
+});
+
 test('headings and labels that ask for changes under other names', () => {
   for (const h of ['Major', 'High', 'High priority', 'Should fix', 'Needs fixing', 'Must fix', 'À traiter', 'Points à traiter', 'Indispensable', 'À faire avant fusion', '🔴 Requis']) {
     assert.deepEqual(read(`### Critical Issues\n- None\n\n### ${h}\n- a finding`), ['concerns', 0, 1], h);
@@ -293,8 +321,11 @@ test('headings and labels that ask for changes under other names', () => {
   assert.deepEqual(read('### Critical Issues\n• rows are dropped\n• and the total'), ['blocked', 2, 0]);
 });
 
-test('without a verdict line the sections decide: Required findings ask for changes, empty ones approve', () => {
-  assert.equal(verdictOf('### Critique\nAucun.\n### Requis\nAucun.\n'), 'ready');
+test('without a verdict line, findings decide, and empty sections approve nothing', () => {
+  assert.equal(verdictOf('### Critique\nAucun.\n### Requis\nAucun.\n'), 'unread');
+  for (const rest of ['The total must be fixed before merging.', "La branche n'est pas prête à être fusionnée.", '**Status:** Changes needed', '**Recommendation:** fix R1 before merging', '### Issues\n- the total is wrong', '### À reprendre\n- le total est faux', '## Conclusion\n\nNot ready to merge: the total is wrong.']) {
+    assert.ok(['concerns', 'unread'].includes(verdictOf(`### Critical Issues\n- None\n\n${rest}`)), rest);
+  }
   assert.equal(verdictOf('### Critique\nAucun.\n### Requis\n- le total perd un centime\n'), 'concerns');
   assert.equal(verdictOf('### Critique\n- le total perd un centime\n'), 'blocked');
 });

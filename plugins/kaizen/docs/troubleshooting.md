@@ -32,7 +32,7 @@ That is the push gate: in a Kaizen repository, a branch does not leave without a
 | No review yet | `/kaizen:review`, then push |
 | "N lines changed since the review" | beyond `review.max_unreviewed_lines`: `/kaizen:review` again |
 | "the last review found Critical issues" | fix them, then `/kaizen:review` again |
-| "the last review has no verdict Kaizen can read" (verdict `unread`) | the review ended without a verdict or a Critical/Required section Kaizen recognises: ask for its verdict in the same session, or `/kaizen:review` again, ending with `Verdict: APPROVE` or `Verdict: REQUEST CHANGES`. A review that changed branch on the way is `unread` too: run it from the branch it reviews |
+| "the last review has no verdict Kaizen can read" (verdict `unread`) | the review ended without a verdict Kaizen understands (empty Critical and Required sections are not one): ask for its verdict in the same session, or `/kaizen:review` again, ending with `Verdict: APPROVE` or `Verdict: REQUEST CHANGES`. A review that changed branch on the way is `unread` too: run it from the branch it reviews |
 | "a review started at … is not over" | background work the review started still runs (an agent, a shell, a server it left on): wait for it or stop it — its verdict is recorded at the end of the next turn. The session was closed, or the agent never returned: `/kaizen:review` again |
 | "risk exploration: N lines on the branch, beyond M" | the exploration branch outgrew its unreviewed ceiling (`max_unreviewed_lines × risk.exploration_factor`): review it, or split the spike |
 | "ceiling 0: risk critical, the review covers HEAD exactly" | at `critical` a single line after the review stops the push: review again |

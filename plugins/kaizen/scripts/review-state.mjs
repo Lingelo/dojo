@@ -84,20 +84,28 @@ export function markPendingReview(root, { session = null, source }) {
 }
 
 // The persona launched in the background: its review comes with its notification, for the code it was launched on.
-// During the review skill it is one of its checks: the skill's own message is the review.
+// While the review skill reviews this branch it is one of its checks: the skill's own message is the review.
 export function markPendingAgent(root, { session = null, source, task, call = null, model = null }) {
   const mark = pendingReview(root, session);
-  if (isSkillMark(mark) && !mark.unread) return;
   const at = new Date().toISOString();
   const snapshot = { ...snapshotOf(root), at };
-  setPendingReview(root, { ...(mark || { session, source, branch: snapshot.branch }), at, agents: [...(mark?.agents || []), { task, call, model, snapshot }] });
+  const running = isSkillMark(mark) && !mark.unread && !mark.result && !mark.elsewhere;
+  if (running && (reviewedBranch(mark) === snapshot.branch || (!mark.snapshot && mark.branch === defaultBranch(root)))) return;
+  // The skill's own mark keeps its date: it says which work the skill started.
+  const base = isSkillMark(mark) ? mark : { session, source, branch: snapshot.branch, at };
+  setPendingReview(root, { ...base, agents: [...(mark?.agents || []), { task, call, model, snapshot }] });
 }
+const reviewedBranch = (mark) => mark.snapshot?.branch ?? mark.branch;
 
-// The mark of `session` (any session when not given), unless it has expired: an agent that never returns.
+// The mark of `session` (any session when not given), without what has expired: an agent that never returns.
 export function pendingReview(root, session = null) {
   const p = readJson(root, 'review-pending.json', null);
-  if (!p || (p.session && session && p.session !== session) || !(Date.now() - Date.parse(p.at) <= PENDING_MAX_AGE_MS)) return null;
-  return p;
+  if (!p || (p.session && session && p.session !== session)) return null;
+  const fresh = (at) => Date.now() - Date.parse(at) <= PENDING_MAX_AGE_MS;
+  const agents = p.agents?.filter((a) => fresh(a.snapshot?.at));
+  const skill = isSkillMark(p) && fresh(p.at);
+  if (!skill && !agents?.length) return null;
+  return { ...p, ...(skill ? {} : { source: 'code-reviewer' }), ...(agents ? { agents } : {}) };
 }
 
 // Records the review of the current branch; null when `snapshot` was taken on another one.
@@ -134,7 +142,7 @@ export function reviewUnderWay(root, rec) {
   const p = pendingReview(root);
   const branch = currentBranch(root);
   if (!p || !branch) return null;
-  const awaited = (isSkillMark(p) && !p.unread && (p.snapshot?.branch ?? p.branch) === branch) || p.agents?.some((a) => !a.gone && a.snapshot.branch === branch);
+  const awaited = (isSkillMark(p) && !p.unread && reviewedBranch(p) === branch) || p.agents?.some((a) => !a.gone && a.snapshot.branch === branch);
   if (!awaited || (p.session !== rec?.session && Date.parse(p.at) < Date.parse(rec?.at))) return null;
   return `a review started at ${p.at} is not over: it is recorded when the background work it started is done. Stop what will not end; if its session was closed, run /kaizen:review again`;
 }

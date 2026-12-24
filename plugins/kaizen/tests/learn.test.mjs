@@ -106,7 +106,7 @@ test('a review written in French: "Aucun." is no finding, and no blocked verdict
   const f = findingsOf(fr);
   assert.deepEqual([f.critical, f.required], [0, 1]);
   assert.equal(verdictOf(fr), 'concerns', 'no verdict line: its Required finding asks for changes (1.7.1)');
-  assert.equal(verdictOf('### Critical Issues\n- Néant\n'), 'ready');
+  assert.equal(verdictOf('**Verdict:** APPROVE\n\n### Critical Issues\n- Néant\n'), 'ready');
   assert.equal(verdictOf('### Critical Issues\n- Aucun test ne couvre le remboursement\n'), 'blocked', 'a finding that starts with "Aucun" is still one');
 });
 
@@ -116,7 +116,7 @@ test('one reader for the verdict and the findings: a numbered Critical list bloc
   assert.equal(verdictOf(numbered), 'blocked', 'never ready beside findings.critical = 1');
   assert.equal(verdictOf('### Critical Issues\n1) the refund double-credits\n'), 'blocked');
   assert.equal(verdictOf('**[Critical]** — the token is logged\n'), 'blocked');
-  const plain = '### Critical Issues\n- None.\n- No issues found\n- Aucun\n';
+  const plain = '**Verdict:** APPROVE\n\n### Critical Issues\n- None.\n- No issues found\n- Aucun\n';
   assert.deepEqual([findingsOf(plain).critical, verdictOf(plain)], [0, 'ready']);
   for (const back of [
     '- None — nothing blocks the merge.', // fail-closed: the explanation is not read
@@ -234,7 +234,7 @@ test('learn suggest: a review whose findings a later review cleared, with the co
     writeFiles(dir, { 'app.js': 'fixed\n' });
     gitc(dir, ['add', '-A'], ['commit', '-qm', 'fix: stop logging the token']);
     assert.deepEqual(suggest(dir).candidates, [], 'not reviewed again yet: the fix is not proven');
-    personaReview(dir, '### Critical Issues\n- None\n');
+    personaReview(dir, '**Verdict:** APPROVE\n\n### Critical Issues\n- None\n');
     const [c] = suggest(dir).candidates;
     assert.equal(c.source, 'review');
     assert.match(c.symptom, /found 1 Critical\/Required finding\(s\) on feat\/SHOP-7-totals, none left at the next review: \[app\.js:1\] the refund token is logged in clear/);

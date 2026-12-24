@@ -35,10 +35,21 @@ const NONE = new RegExp(
     `|(?:aucune?|pas de|no|zero|0) ${WHAT}(?: (?:(?:ni|nor|or|ou|et|and) )?${WHAT})*)` +
     "(?: (?:n'a ete |n'ont ete |was |were )?(?:found|identified|noted|remaining|left|trouvee?s?|relevee?s?|identifiee?s?))?(?: a signaler)?(?: so far| at this (?:time|point|stage)| for now| pour (?:le moment|l'instant)| a ce stade)?$",
 );
+// The same in a sentence: "There are no critical issues in this diff.", "Il n'y a aucun nouveau problème."
+const NO_SUCH = new RegExp(
+  "^(?:(?:there (?:are|is|were) |(?:i|we) (?:found|see) )?(?:no|none|nothing)|(?:there (?:are|is|were) not|(?:i|we) (?:did not|didn't|could not|do not|don't) (?:find|see|spot)) any" +
+    "|(?:il n'y a |(?:je n'ai|nous n'avons|on n'a) (?:trouve |releve |vu )?)?(?:aucune?|pas (?:de|d')|rien(?: de)?))" +
+    `(?: (?:new|other|further|remaining|security|nouve(?:au|lle|aux)|autres?))?(?: ${WHAT})*(?: de securite)?` +
+    "(?: (?:was |were |have been |has been |remains?|n'a ete |n'ont ete )?(?:found|identified|noted|seen|left|remaining|trouvee?s?|relevee?s?|identifiee?s?|restante?s?)?)?" +
+    '(?: (?:in|on|from|dans|sur|pour) (?:this|the|these|ce|cet|cette|ces|le|la) (?:first |second |previous |last |premiere |seconde )?(?:diff|changes?|branch|pr|patch|code|commit|pass|review|scope|revue|branche|passe|changement|lot))?$',
+);
 // A list item says "nothing" as a whole, or it is a finding: "None — nothing blocks the merge." still counts
 // (fail closed, second review of 1.7.0).
 // Dressed or not: `_(none)_`, `✅ None.`.
-const isNone = (text) => NONE.test(fold(text).replace(/^[^a-z0-9—-]+(?=[a-z0-9])/, '').replace(/(?<=[a-z0-9])[^a-z0-9]+$/, ''));
+function isNone(text) {
+  const t = fold(text).replace(/^[^a-z0-9—-]+(?=[a-z0-9])/, '').replace(/(?<=[a-z0-9])[^a-z0-9]+$/, '');
+  return NONE.test(t) || NO_SUCH.test(t.replace(/ $/, ''));
+}
 
 const OBJECTS = /^(?:mais|but|however|cependant|toutefois|en revanche|except|sauf|though)\b/;
 const CONTRAST = /\b(mais|but|except\w*|sauf|hormis|however|cependant|toutefois|though|only|seulement|unless|a part)\b/;
@@ -103,18 +114,14 @@ function findingsIn(section) {
   return of('text').filter((b, i) => i > 0 || !empty).map((b) => b.text);
 }
 
-// { findings, recognised }: recognised = a Critical or Required section or label was read, empty or not.
-function readFindings(text) {
+// The findings of a review by severity: { critical, required, optional, nit, items: [{ severity, text }] }.
+export function findingsOf(text) {
   const findings = { critical: 0, required: 0, optional: 0, nit: 0, items: [] };
-  let recognised = false;
   let section = null;
   let blank = true;
   const add = (severity, raw) => {
     findings[severity]++;
     findings.items.push({ severity, text: raw.replace(/\*\*/g, '').trim() });
-  };
-  const see = (severity) => {
-    if (severity === 'critical' || severity === 'required') recognised = true;
   };
   const close = () => {
     if (section) for (const t of findingsIn(section)) add(section.severity, t);
@@ -122,7 +129,6 @@ function readFindings(text) {
   };
   const open = (severity, level, inline = '') => {
     close();
-    see(severity);
     section = { severity, level, inline: inline.trim(), blocks: [] };
   };
   for (const raw of String(text ?? '').replace(/\r/g, '').split('\n')) {
@@ -149,10 +155,8 @@ function readFindings(text) {
     const label = LABEL.exec(line);
     if (label) {
       const severity = severityOf(label[1] || label[2]);
-      if (label[3]) {
-        see(severity);
-        if (!isNone(label[3])) add(severity, label[3]);
-      } else open(severity, 7);
+      if (!label[3]) open(severity, 7);
+      else if (!isNone(label[3])) add(severity, label[3]);
       continue;
     }
     // A short bold line used as a heading: `**À corriger avant fusion :**`.
@@ -172,11 +176,8 @@ function readFindings(text) {
     else if (last.kind === 'text' && !afterBlank) last.text += ` ${line}`;
   }
   close();
-  return { findings, recognised };
+  return findings;
 }
-
-// The findings of a review by severity: { critical, required, optional, nit, items: [{ severity, text }] }.
-export const findingsOf = (text) => readFindings(text).findings;
 
 // --- The verdict ---------------------------------------------------------------------------------------------
 
@@ -188,20 +189,22 @@ const ROUND = "(?: (?:final|global|de (?:la |ma |cette )?revue|of (?:the|this|my
 const VERDICT_LINE = new RegExp(`^[^a-z]*${WHOSE}verdict${ROUND} ?(?:[:|—–-] ?|(?:is |est )?(?=(?:not |non )?(?:request|approv|changes|approuv|changement|correction|modification)))(.+)$`);
 // Other labels carry a verdict only when their first words say one: "Recommendation: add an index" is advice.
 const OTHER_LABEL = new RegExp(`^[^a-z]*${WHOSE}(?:decision|recommendation|recommandation|conclusion|avis|outcome|status|statut|assessment)${ROUND} ?[:|—–-] ?(.+)$`);
-const VERDICT_ALONE = new RegExp(`^[^a-z]*(${APPROVED}|${CHANGES_ASKED})[^a-z]*$`);
+const VERDICT_ALONE = new RegExp(`^[^a-z]*(${APPROVED}|lgtm|${CHANGES_ASKED})[^a-z]*$`);
+// "APPROVE — ready to merge." on its own line, outside a list.
+const VERDICT_FIRST = new RegExp(`^(?![-+•] |\\d+[.)] )([^a-z#]*(?:${APPROVED}|lgtm|${CHANGES_ASKED})(?: ?[—–:,.] ?| - ).*)$`);
 const VERDICT_IN_TITLE = new RegExp(`^#+ .*[:—–-] ?(${APPROVED}|${CHANGES_ASKED})[^a-z]*$`);
-// Words that refuse wherever they stand, on a line that is no verdict line.
+// A line that is only a verdict's label, whatever its dress: the next line is the verdict.
+const VERDICT_HEADING = new RegExp(`^#* ?[^a-z]*${WHOSE}verdict${ROUND}[^a-z]*$`);
+// Plain words that refuse, under those other labels.
 const REFUSAL = new RegExp(
   `\\b(?:${CHANGES_ASKED}|demande (?:des|de) (?:changements|corrections|modifications)` +
     "|(?:do not|don't|cannot|can't|not) (?:merg|approv)\\w*|(?:ne|n'|ne peux|ne peut) ?(?:pas |etre |encore )*(?:merg|fusionn|approuv)\\w*|non approuve\\w*)\\b",
 );
-// Words of a review that is not over.
-const UNFINISHED = /\b(?:still (?:running|checking|reviewing|waiting|reading)|more to come|(?:no|without a?) ?verdict yet|review (?:is )?(?:not (?:over|finished)|in progress)|pas encore (?:de |mon )?verdict|tourne (?:encore|toujours)|(?:revue|verification) (?:est )?(?:encore )?en cours)\b/;
 
 // The verdict's own words on a line that gives one, folded; null on any other line.
 function verdictIn(line) {
   const t = fold(line);
-  const words = (VERDICT_LINE.exec(t) || VERDICT_IN_TITLE.exec(t) || (sectionOf(line) ? null : VERDICT_ALONE.exec(t)))?.[1];
+  const words = (VERDICT_LINE.exec(t) || VERDICT_IN_TITLE.exec(t) || (sectionOf(line) ? null : VERDICT_ALONE.exec(t) || VERDICT_FIRST.exec(t)))?.[1];
   if (words) return words;
   const other = OTHER_LABEL.exec(t)?.[1];
   return other && (REFUSAL.test(other) || new RegExp(`^[^a-z]*(?:${APPROVED}|lgtm)\\b`).test(other)) ? other : null;
@@ -210,23 +213,30 @@ function verdictIn(line) {
 const FILLER = "(?:(?:yet|be|to|it|this|that|the|pas|encore|peu[tx]|etre|je|say|safe|ready|currently|still|really|vraiment) |l')";
 const REFUSED = new RegExp(
   `(?:\\b(?:not|never|non|pas(?! d[e'])|cannot|unable|impossible|ne) (?:d'|de )?|n't |\\bn')${FILLER}{0,5}(?:approv|approuv|ready|merg|fusionn|pret|valid|ok\\b|ship|livr)` +
-    '|^[^a-z]*(?:reject(?:ed)?|refusee?s?|hold|revise)\\b|^[^a-z]*(?:no|non|not yet|pas encore|denied)[^a-z]*$' +
-    '|\\b(?:request(?:s|ing)? changes|needs? (?!no )(?:\\w+ )?(?:changes|work|fix(?:es|ing)?|revision|rework)|blocked|bloquee?s?|defavorable|ko|no-?go|nack|disapprov\\w*|desapprouv\\w*|unapproved|denied|withheld)\\b',
+    '|^[^a-z]*(?:reject(?:ed)?|refusee?s?|hold|revise|blocked|(?:je )?bloquee?s?)\\b|^[^a-z]*(?:no|non|not yet|pas encore|denied)[^a-z]*$' +
+    '|\\b(?:request(?:s|ing)? changes|needs? (?!no )(?:\\w+ )?(?:changes|work|fix(?:es|ing)?|revision|rework)|(?:merge|fusion|approval|approbation|pr|request|branche?|changes?|review|revue|still|toujours|est|is) (?:is |est )?(?:blocked|bloquee?s?)|defavorable|ko|no-?go|nack|disapprov\\w*|desapprouv\\w*|denied|withheld)\\b',
 );
+const ACT = '(?:add|address|handle|cover|fix|resolve|rework|split|remove|rename|update|correct|change)';
 const TO_CHANGE = new RegExp(
   '\\b(?:changes? (?:are |is )?(?:requested|required|needed|necessary)|requested changes' +
     "|(?:changements?|corrections?|modifications?|correctifs?|retouches?)(?: [\\w']+){0,3} (?:demandee?s?|requis(?:es?)?|necessaires?|attendue?s?|obligatoires?|a (?:faire|apporter))" +
     '|(?:points?|problemes?|defauts?|issues?|findings?) (?:requis|required|bloquante?s?|blocking|critiques?|critical)' +
     '|required (?:\\w+ )?(?:fix(?:es)?|changes?|points?|findings?|corrections?|tests?)' +
     '|demande (?:des |de |une |quelques )?(?:changements?|corrections?|modifications?)|(?:changements?|corrections?|modifications?) avant' +
-    '|a (?:corriger|revoir|reprendre)|(?:must|(?:has|have|needs?) to) (?:first )?(?:be )?(?:fix|change|address|correct)\\w*|(?:faut|doi(?:t|vent)(?: etre)?) (?:corrig|fix)\\w*|to fix' +
-    '|(?:fix|corrige\\w*) .{0,60}?(?: first$| before (?:the )?merg\\w*| avant (?:de |la |le )?(?:fusion\\w*|merg\\w*)))',
+    '|a (?:corriger|revoir|reprendre|traiter|ajouter|modifier)|to fix' +
+    `|(?:must|should|(?:has|have|needs?) to) (?:first )?(?:be )?${ACT}\\w*|please (?:first )?${ACT}\\b` +
+    '|il faut (?!noter|savoir)\\w+|(?:doi(?:t|vent)|devrai(?:t|ent)|faudrait|pense[rz]) (?:a |etre )?(?:corrig|fix|trait|ajout|modif|chang|couvr)\\w*' +
+    `|${ACT}\\b.{0,60}?(?: first$| before (?:the |you |a )?(?:merg|ship|releas)\\w*)|to do before` +
+    '|(?:corrige|ajoute|traite|modifie)[rz] .{0,60}? avant (?:de |la |le )?(?:fusion|merg)\\w*)',
 );
 const FIX = /\b(?:correct|corrig|fix|chang|modif|address|resol)/;
 const POINT = /\b(?:[rc]\d+|points?|findings?|required|requis\w*|issues?|problemes?|tests?|add\w*|ajout\w*|trait\w+|handled|done|fait\w*)\b/;
-const DONE = /\b(?:faite?s?|appliquee?s?|integree?s?|corrigee?s?|levee?s?|resolue?s?|traitee?s?|verifiee?s?|fixed|addressed|resolved|applied|verified|done|made|landed|in place|en place|(?:is|are|were) (?:all |now |both )*in)\b/;
+const DONE = /\b(?:faite?s?|appliquee?s?|integree?s?|corrigee?s?|levee?s?|resolue?s?|traitee?s?|verifiee?s?|ajoutee?s?|implementee?s?|couverte?s?|disparu\w*|correctes?|ne (?:se )?\w+ plus|fixed|addressed|resolved|applied|verified|added|implemented|closed|covered|gone|handled|correctly|no longer|pass(?:es|ed)?|looks? (?:right|good|correct)|done|made|landed|in place|en place|(?:is|are|were) (?:all |now |both )*in)\b/;
+const MUST = /\b(?:must|should|(?:has|have|needs?) to|please|il faut|faudrait|doi(?:t|vent)|devrai(?:t|ent)|pense[rz])\b/;
+// Said of a change, "present" is done; said of a finding, it is open.
+const PRESENT = /\bpresente?s?\b/;
 const NEGATED = /\b(?:aucune?|pas d[e']|sans|rien|no|not any|nothing|without|zero|0|ni)\b/;
-const WAITS = /\b(?:optionnel|facultati|optional|non[- ]?bloquant|non-?blocking|plus tard|later)/;
+const WAITS = /\b(?:optionnel|facultati|optional|non[- ]?bloquant|non-?blocking|plus tard|later|follow-?up|another pr|autre pr)/;
 const APPROVES = /\b(?:approve[ds]?\b|approuvee?s?\b|lgtm|fusionnable|mergeable|favorable|ready (?:to|for) (?:merg|ship)\w*|(?:good|safe) to (?:go|merge|ship)|(?:can|may) be merged|prete?s? (?:a|pour)\b|peut (?:etre )?(?:fusionn|merg|parti|livr)\w*|(?:ok|bon|feu vert) pour|ok$|validee?s?$|go$|rien (?:ne (?:bloque|s'oppose)|n'empeche)|fusion possible|a (?:merger|fusionner)\b)/;
 // Before the approving word, any of these makes it something else than an approval, whatever it is.
 const HEDGED = /\b(?:would|could|might|pourrait|serait|aurai[st]|almost|nearly|presque|peut-etre|maybe|perhaps|not|never|ne|pas|jamais|cannot|unable|impossible|before|avant|no|aucune?|sans|without|nothing|until|unless)\b|n't\b|\bn'/;
@@ -276,10 +286,10 @@ function sentenceVerdict(sentence) {
     let nothing = false;
     if (asked) {
       const around = clause.slice(0, asked.index) + clause.slice(asked.index + asked[0].length);
-      const must = /^(?:must|ha|need|faut|doi)/.test(asked[0]);
+      const must = MUST.test(asked[0]) || MUST.test(around);
       // "Aucune correction requise" approves; "aucun point critique" alone says nothing of the rest.
       if (NEGATED.test(clause.slice(0, asked.index + asked[0].length))) nothing = !/criti/.test(asked[0]);
-      else if (!WAITS.test(clause) && (must || !DONE.test(around) || /\b(?:pas|not|non)\b/.test(around))) return 'changes';
+      else if (!WAITS.test(clause) && (must || !(DONE.test(around) || (PRESENT.test(around) && !/finding|issue|point|probleme|defaut/.test(asked[0]))) || /\b(?:pas|not|non)\b/.test(around))) return 'changes';
     }
     const objects = OBJECTION.test(clause) && !NEGATED.test(clause) && !DONE.test(clause) && !WAITS.test(clause);
     if (!approval) return objects ? 'objects' : nothing ? 'approve' : null;
@@ -317,7 +327,7 @@ export function statedVerdict(text) {
       if (box[1] !== ' ' && (underHeading || VERDICT_ALONE.test(fold(box[2]).split(/ [—–-] /)[0]))) seen.push(clauseVerdict(fold(box[2])));
       continue;
     }
-    if (/^#{1,6}\s/.test(line) && /^#+ [^a-z]*verdict(?: final)?[^a-z]*$/.test(fold(line))) {
+    if (VERDICT_HEADING.test(fold(line))) {
       underHeading = true;
       continue;
     }
@@ -330,17 +340,14 @@ export function statedVerdict(text) {
   return worst(seen);
 }
 
-// `blocked` (a Critical finding), `concerns` (changes asked), `ready`, or `unread`: nothing Kaizen understands, or a
-// review that is not over.
+// `blocked` (a Critical finding), `concerns` (changes asked, or a Required finding and no verdict understood), `ready` (an
+// approval given in words) or `unread`: anything else.
 export function verdictOf(text) {
-  const { findings, recognised } = readFindings(text);
+  const findings = findingsOf(text);
   if (findings.critical > 0) return 'blocked';
   const stated = statedVerdict(text);
   if (stated === 'changes') return 'concerns';
   if (stated === 'approve') return 'ready';
-  if (stated === 'pending') return 'unread';
-  if (findings.required > 0) return 'concerns';
-  // No verdict line, or one not understood: empty sections approve only when nothing in the text says otherwise.
-  const words = fold(text);
-  return stated || !recognised || REFUSAL.test(words) || UNFINISHED.test(words) ? 'unread' : 'ready';
+  // No verdict, or one not understood: sections that say there is nothing are no approval.
+  return stated !== 'pending' && findings.required > 0 ? 'concerns' : 'unread';
 }

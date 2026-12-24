@@ -22,8 +22,8 @@ on one.
 - **French reviews are read like the English ones**: verdicts (`corrections demandées`, `une correction requise`,
   `approuvé`…), headings (`## Requis`, `## À corriger avant fusion`), and in both languages bold numbered items
   and a single paragraph as findings. "Aucun point critique" is not a finding.
-- **`ready` takes an approval understood as a whole**: new verdict **`unread`** for a text with no verdict, one
-  Kaizen does not understand ("I cannot approve" is read, "see below" is not), or an approval beside a condition or
+- **`ready` takes an approval understood as a whole**: new verdict **`unread`** for a text with no verdict —
+  empty Critical and Required sections no longer approve —, one Kaizen does not understand ("I cannot approve" is read, "see below" is not), or an approval beside a condition or
   a negation it does not know. The push gate treats it as no review, `evidence` is not ready, and both say what
   to do. `REQUEST_CHANGES`, "Approve, subject to…" and headings such as `Major` or `À traiter` are read.
 
