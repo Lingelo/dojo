@@ -194,7 +194,7 @@ const VERDICT_ALONE = new RegExp(`^[^a-z]*(${APPROVED}|lgtm|${CHANGES_ASKED})[^a
 const VERDICT_FIRST = new RegExp(`^(?![-+•] |\\d+[.)] )([^a-z#]*(?:${APPROVED}|lgtm|${CHANGES_ASKED})(?: ?[—–:,.] ?| - ).*)$`);
 const VERDICT_IN_TITLE = new RegExp(`^#+ .*[:—–-] ?(${APPROVED}|${CHANGES_ASKED})[^a-z]*$`);
 // A line that is only a verdict's label, whatever its dress: the next line is the verdict.
-const VERDICT_HEADING = new RegExp(`^#* ?[^a-z]*${WHOSE}verdict${ROUND}[^a-z]*$`);
+const VERDICT_HEADING = new RegExp(`^[^a-z]*${WHOSE}verdict${ROUND}[^a-z]*$`);
 // Plain words that refuse, under those other labels.
 const REFUSAL = new RegExp(
   `\\b(?:${CHANGES_ASKED}|demande (?:des|de) (?:changements|corrections|modifications)` +
@@ -213,7 +213,10 @@ function verdictIn(line) {
 const FILLER = "(?:(?:yet|be|to|it|this|that|the|pas|encore|peu[tx]|etre|je|say|safe|ready|currently|still|really|vraiment) |l')";
 const REFUSED = new RegExp(
   `(?:\\b(?:not|never|non|pas(?! d[e'])|cannot|unable|impossible|ne) (?:d'|de )?|n't |\\bn')${FILLER}{0,5}(?:approv|approuv|ready|merg|fusionn|pret|valid|ok\\b|ship|livr)` +
-    '|^[^a-z]*(?:reject(?:ed)?|refusee?s?|hold|revise|blocked|(?:je )?bloquee?s?)\\b|^[^a-z]*(?:no|non|not yet|pas encore|denied)[^a-z]*$' +
+    '|^[^a-z]*(?:reject(?:ed)?|refusee?s?|hold|revise|blocked|(?:je )?bloquee?s?)\\b|^[^a-z]*(?:no|non|not yet|pas encore|denied|false|faux)[^a-z]*$' +
+    // A point that blocks, the merge that something blocks. "The gate blocks unreviewed pushes" describes the change.
+    '|\\b(?:[rc]\\d+|(?:points?|findings?|issues?|problemes?|defauts?|bugs?)(?: \\d+)?) (?:still |toujours )?(?:blocks?|bloque(?:nt)?)\\b' +
+    '|\\b(?:blocks?|bloque(?:nt)?) (?:(?:the|this|la|le|cette) )?(?:merg|fusion|releas|approv|approb)|\\b(?:stays?|remains?|reste(?:nt)?) (?:blocked|bloquee?s?)\\b' +
     '|\\b(?:request(?:s|ing)? changes|needs? (?!no )(?:\\w+ )?(?:changes|work|fix(?:es|ing)?|revision|rework)|(?:merge|fusion|approval|approbation|pr|request|branche?|changes?|review|revue|still|toujours|est|is) (?:is |est )?(?:blocked|bloquee?s?)|defavorable|ko|no-?go|nack|disapprov\\w*|desapprouv\\w*|denied|withheld)\\b',
 );
 const ACT = '(?:add|address|handle|cover|fix|resolve|rework|split|remove|rename|update|correct|change)';
@@ -221,6 +224,7 @@ const TO_CHANGE = new RegExp(
   '\\b(?:changes? (?:are |is )?(?:requested|required|needed|necessary)|requested changes' +
     "|(?:changements?|corrections?|modifications?|correctifs?|retouches?)(?: [\\w']+){0,3} (?:demandee?s?|requis(?:es?)?|necessaires?|attendue?s?|obligatoires?|a (?:faire|apporter))" +
     '|(?:points?|problemes?|defauts?|issues?|findings?) (?:requis|required|bloquante?s?|blocking|critiques?|critical)' +
+    '|(?:blocking|critical) (?:points?|problems?|issues?|findings?|bugs?)|blockers?' +
     '|required (?:\\w+ )?(?:fix(?:es)?|changes?|points?|findings?|corrections?|tests?)' +
     '|demande (?:des |de |une |quelques )?(?:changements?|corrections?|modifications?)|(?:changements?|corrections?|modifications?) avant' +
     '|a (?:corriger|revoir|reprendre|traiter|ajouter|modifier)|to fix' +
@@ -235,13 +239,33 @@ const DONE = /\b(?:faite?s?|appliquee?s?|integree?s?|corrigee?s?|levee?s?|resolu
 const MUST = /\b(?:must|should|(?:has|have|needs?) to|please|il faut|faudrait|doi(?:t|vent)|devrai(?:t|ent)|pense[rz])\b/;
 // Said of a change, "present" is done; said of a finding, it is open.
 const PRESENT = /\bpresente?s?\b/;
-const NEGATED = /\b(?:aucune?|pas d[e']|sans|rien|no|not any|nothing|without|zero|0|ni)\b/;
+const NOT = /\b(?:pas|not|non|never|jamais|none|aucune?|nothing|rien)\b|n't\b/;
+// A negation counts for what it governs, read from the text before it, never for the whole sentence: "The case with
+// no items must be handled" asks for a change. It stands right before the word ("no required change", "nothing that
+// must"), before the verb ("no longer blocks"), or opens the clause as its subject ("Aucun point ne doit …").
+const MORE = `(?:(?:${WHAT}|new|other|further|remaining|more|left|else|any|find|found|see|reasons?|raisons?|nouve(?:au|lle|aux)|autres?|trouve|releve|vu|de|nor|or|ou)\\b|d')`;
+const LEAD = "^[^a-z0-9]*(?:(?:but|so|also|mais|donc|there (?:is|are|was|were)|there's|il n'y a|i (?:see|found)|je ne vois|je n'ai trouve) )?";
+const DIRECT = new RegExp(`\\b(?:no|not|nothing|without|zero|0|aucune?|pas|sans|rien|ni)(?: ${MORE}){0,6}( (?:that|which|qui)(?: ne)?)? ?$`);
+const SUBJECT = new RegExp(`${LEAD}(?:no|none|nothing|zero|aucune?|rien)(?: [a-z'-]+){0,2}(?: ne)? ?$`);
+const BEFORE_VERB = /(?:\b(?:no longer|not|never|ne|plus)|n't) $/;
+const NOTHING = new RegExp(`${LEAD}(?:no|nothing|without|zero|0|aucune?|pas d[e']|sans|rien)\\b`);
+// Is the noun after `before` denied? ("no required change")
+const deniesNoun = (before) => (DIRECT.test(before) && !BEFORE_VERB.test(before)) || SUBJECT.test(before);
+// Is the verb after `before` denied? ("nothing must", "R1 no longer blocks", "nothing that must")
+const deniesVerb = (before) => SUBJECT.test(before) || BEFORE_VERB.test(before) || Boolean(DIRECT.exec(before)?.[1]);
+// What may wait, unless the same clause makes it an obligation.
 const WAITS = /\b(?:optionnel|facultati|optional|non[- ]?bloquant|non-?blocking|plus tard|later|follow-?up|another pr|autre pr)/;
-const APPROVES = /\b(?:approve[ds]?\b|approuvee?s?\b|lgtm|fusionnable|mergeable|favorable|ready (?:to|for) (?:merg|ship)\w*|(?:good|safe) to (?:go|merge|ship)|(?:can|may) be merged|prete?s? (?:a|pour)\b|peut (?:etre )?(?:fusionn|merg|parti|livr)\w*|(?:ok|bon|feu vert) pour|ok$|validee?s?$|go$|rien (?:ne (?:bloque|s'oppose)|n'empeche)|fusion possible|a (?:merger|fusionner)\b)/;
+const OBLIGES = /\b(?:before|avant|requi|request|demand|(?<!non[- ]?)blo(?:ck|qu))/;
+const APPROVES = /\b(?:approve[ds]?\b|approuv(?:ee?s?|ables?)\b|lgtm|fusionnable|mergeable|favorable|ready (?:to|for) (?:merg|ship)\w*|(?:good|safe) to (?:go|merge|ship)|(?:can|may) be merged|prete?s? (?:a|pour)\b|peut (?:etre )?(?:fusionn|merg|parti|livr)\w*|(?:ok|bon|feu vert) pour|ok$|validee?s?$|go$|rien (?:ne (?:bloque|s'oppose)|n'empeche)|fusion possible|a (?:merger|fusionner)\b)/;
 // Before the approving word, any of these makes it something else than an approval, whatever it is.
 const HEDGED = /\b(?:would|could|might|pourrait|serait|aurai[st]|almost|nearly|presque|peut-etre|maybe|perhaps|not|never|ne|pas|jamais|cannot|unable|impossible|before|avant|no|aucune?|sans|without|nothing|until|unless)\b|n't\b|\bn'/;
 // Beside an approval, any of these takes something back.
-const OBJECTION = /\b(?:except|sauf|hormis|modulo|caveats?|needs?|lacks?|missing|manque\w*|il reste|remains? to|in principle|sur le principe|not until|has to|have to)\b/;
+const OBJECTION = /\b(?:needs?|lacks?|missing|manque\w*|il reste|remains? to|has to|have to)\b/;
+// A restriction, wherever the verdict puts it: the approval is not of the whole. "Only" is one when it opens or ends a
+// clause, or stands in the approving one ("touches only the docs" describes the change); "only nits" is none.
+const LIMITED = /\b(?:except|sauf|hormis|modulo|caveats?|in principle|sur le principe|not until|partially|partly|partiellement|en partie)\b|^[^a-z0-9]*(?:only|seulement|uniquement|seule?s?)\b|(?<!-)\b(?:only|seulement|uniquement)[^a-z0-9]*$/;
+const ONLY = /(?<!-)\b(?:only|seulement|uniquement)\b(?! (?:if|when|once|after|si|quand|apres|une fois)\b)/;
+const SMALL = /\b(?:nits?|suggestions?|follow-?ups?|details?|remarques?|mineure?s?|(?:optional|minor) \w+s)\b/;
 const CONDITION = /\b(?:subject to|conditional\w*|conditionnel\w*|contingent|provided|assuming|sous reserve|sous conditions?|a condition|moyennant|pending|avec (?:des )?reserves?|with reservations?|(?:with|avec) (?!optional|suggested|no )(?:\w+ )?(?:changes|fixes|changements|corrections|modifications))\b/;
 const WHEN = /\b(?:once|when|if|unless|until|une fois|des que|tant que|quand|lorsque|si)\b/;
 const CI_GREEN = /\b(?:ci|pipeline|build|checks?|tests?)\b.{0,40}\b(?:green|pass\w*|verte?s?|succe\w*|ok|finish\w*)\b/;
@@ -281,17 +305,34 @@ function sentenceVerdict(sentence) {
     const condition = conditionIn(clause, Boolean(approval));
     if (condition) return condition;
     const refused = REFUSED.exec(clause);
-    if (refused && !/\b(?:rien|nothing|aucune?|no|no longer|not?|plus)\b/.test(clause.slice(0, refused.index))) return 'changes';
+    if (refused && !deniesVerb(clause.slice(0, refused.index))) return 'changes';
     const asked = TO_CHANGE.exec(clause);
     let nothing = false;
     if (asked) {
-      const around = clause.slice(0, asked.index) + clause.slice(asked.index + asked[0].length);
-      const must = MUST.test(asked[0]) || MUST.test(around);
-      // "Aucune correction requise" approves; "aucun point critique" alone says nothing of the rest.
-      if (NEGATED.test(clause.slice(0, asked.index + asked[0].length))) nothing = !/criti/.test(asked[0]);
-      else if (!WAITS.test(clause) && (must || !(DONE.test(around) || (PRESENT.test(around) && !/finding|issue|point|probleme|defaut/.test(asked[0]))) || /\b(?:pas|not|non)\b/.test(around))) return 'changes';
+      const before = clause.slice(0, asked.index);
+      const rest = clause.slice(asked.index + asked[0].length);
+      const around = before + rest;
+      const must = MUST.exec(clause);
+      if (must) {
+        if (!deniesVerb(clause.slice(0, must.index))) return 'changes';
+      } else if (deniesNoun(before)) {
+        // "No required fix was applied": denied, it is not done. "In this pass" is no "pass".
+        if (![undefined, 'pass'].includes(DONE.exec(rest)?.[0])) return 'changes';
+        // "Aucune correction requise" approves; "aucun point critique", "no blockers" alone say nothing of the rest.
+        nothing = NOTHING.test(before) && !/criti|^block/.test(asked[0]);
+      } else if (!WAITS.test(clause) || OBLIGES.test(clause)) {
+        if (!(DONE.test(around) || (PRESENT.test(around) && !/finding|issue|point|probleme|defaut/.test(asked[0]))) || NOT.test(around)) return 'changes';
+      }
     }
-    const objects = OBJECTION.test(clause) && !NEGATED.test(clause) && !DONE.test(clause) && !WAITS.test(clause);
+    const limited = LIMITED.exec(clause) || (approval && ONLY.exec(clause));
+    if (limited && !SMALL.test(clause) && !deniesNoun(clause.slice(0, limited.index))) return 'unclear';
+    const objection = OBJECTION.exec(clause);
+    const objects =
+      objection &&
+      !deniesNoun(clause.slice(0, objection.index)) &&
+      !/^ (?:no|nothing|zero|rien|aucune?|pas)\b/.test(clause.slice(objection.index + objection[0].length)) &&
+      !DONE.test(clause) &&
+      !WAITS.test(clause);
     if (!approval) return objects ? 'objects' : nothing ? 'approve' : null;
     if (/^rien/.test(approval[0])) return 'approve';
     const after = clause.slice(approval.index + approval[0].length);
@@ -302,14 +343,13 @@ function sentenceVerdict(sentence) {
 }
 
 // The first sentence that decides wins ("APPROVE. The changes requested last time are in."), unless a later one asks
-// for changes ("Approuvé. Mais une correction est requise.").
+// for changes ("Approuvé. Mais une correction est requise.") or takes something back ("APPROVE. Only the first commit.").
 function clauseVerdict(text) {
   if (PROVISIONAL.test(text)) return 'pending';
   // The template itself, not filled in.
   if (/\bapprove\b.{0,6}\|.{0,6}\brequest changes\b/.test(text)) return 'pending';
   const said = text.split(/(?<=\?)\s+|[.!](?:\s+|$)/).map(sentenceVerdict).filter(Boolean);
-  if (said.includes('changes')) return 'changes';
-  return said[0] || (NOT_YET.test(text) ? 'pending' : 'unknown');
+  return worst(said) || (NOT_YET.test(text) ? 'pending' : 'unknown');
 }
 
 // The verdict the text gives in words: 'changes', 'pending' (said not to be decided), 'unclear' (an approval beside a
@@ -332,7 +372,10 @@ export function statedVerdict(text) {
       continue;
     }
     const words = verdictIn(line) ?? (underHeading && !/^#/.test(line) ? fold(line) : null);
-    if (words !== null) seen.push(clauseVerdict(words));
+    const said = words === null ? null : clauseVerdict(words);
+    // A quoted approval is someone else's; a quoted refusal still holds.
+    if (said === 'approve' && line.startsWith('>')) continue;
+    if (said !== null) seen.push(said);
     // Mid-sentence, as 1.7.0 read it.
     else if (/\bverdict[^a-z]{0,8}(?:request changes|changes requested)/.test(fold(line))) seen.push('changes');
     underHeading = false;

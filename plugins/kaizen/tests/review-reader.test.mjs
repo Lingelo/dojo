@@ -312,6 +312,51 @@ test('ordinary words of an approving second pass', () => {
   }
 });
 
+// Third review of 1.7.1: a negation, "optional" or "done" anywhere in the sentence cancelled what it asks for.
+const held = (line) => {
+  for (const text of [`**Verdict:** ${line}`, `**Verdict:** ${line}\n\n### Critical Issues\n- None`]) {
+    assert.ok(['concerns', 'unread'].includes(verdictOf(text)), `${verdictOf(text)}: ${text}`);
+  }
+};
+const ready = (line) => assert.equal(verdictOf(`**Verdict:** ${line}\n\n### Critical Issues\n- None`), 'ready', line);
+
+test('never ready: a requested change said not to be done', () => {
+  for (const line of ["aucune correction demandée n'a été faite.", 'no required fix was applied: the refund is still applied twice.', 'APPROVE. None of the requested changes were made.', "Approuvé. Aucune des corrections demandées n'est faite.", 'APPROVE. The requested changes were never applied.', "APPROVE. The requested changes weren't applied.", 'APPROVE. No required change was made.']) held(line);
+  // Said to be done or not needed, without a word of approval.
+  for (const line of ['R1 no longer has to be fixed.', 'R1 is not a required fix.', 'Nothing must be fixed.', 'No blockers.']) held(line);
+});
+
+test('never ready: a negation that denies something else than the request', () => {
+  for (const line of ['APPROVE. The case with no items must be handled before merge.', 'Approuvé. Le cas sans panier doit être corrigé avant la fusion.', 'APPROVE. Add a test for the case with no items before merging.', 'APPROVE. Fix the crash on zero items before merging.', 'Approuvé. Le cas sans panier est à corriger.', 'APPROVE. The order with no issue must be fixed.', 'APPROVE. The case with nothing must be handled.', 'APPROVE. Without tests R1 must be fixed.', 'APPROVE. I could not fix R1 before merging.','APPROVE. The PR with no tests is blocked.', 'APPROVE. The case with no items is not ready.', 'LGTM, except the case with no items', 'Approuvé sauf le cas sans panier']) held(line);
+  for (const line of ['APPROVE. Nothing must be fixed.', 'APPROVE. No finding must be fixed before merge.', 'Approuvé. Aucun point ne doit être corrigé.', 'APPROVE. R1 no longer has to be fixed.', 'APPROVE. There are no required changes.', 'APPROVE. The diff has no required changes.', 'APPROVE. No required changes in this pass.', 'APPROVE. I did not find any required change.', 'APPROVE. No reason not to merge.', 'Approuvé, aucune raison de ne pas fusionner', 'APPROVE, no caveats', 'Approuvé, il ne manque rien']) ready(line);
+});
+
+test('never ready: "optional" or "follow-up" beside an obligation', () => {
+  for (const line of ['APPROVE. The optional parameter must be fixed.', 'APPROVE. R1 must be fixed before the follow-up.', 'APPROVE. R1 is to fix before the follow-up.', 'APPROVE. The optional parameter is a required fix.']) held(line);
+  for (const line of ['APPROVE. Two optional points to fix later.', 'Approuvé. Un détail à corriger plus tard.']) ready(line);
+});
+
+test('never ready: a point that blocks, or something that stays blocked', () => {
+  for (const line of ['Approuvé. R1 bloque la fusion.', 'APPROVE. It stays blocked.', 'APPROVE. R1 blocks the merge.', 'APPROVE. R2 still blocks.', 'Approuvé. Le point 2 bloque.', 'APPROVE. The missing test blocks the release.', 'Approuvé. La branche reste bloquée.', 'APPROVE. One blocking issue left.', 'APPROVE. One blocker left.']) held(line);
+  for (const line of ['APPROVE. No blockers.', 'APPROVE. No blocking issues in this diff.', 'APPROVE. Two non-blocking issues to fix later.', 'APPROVE. The blocking issue of the first pass is fixed.','APPROVE. No finding blocks the merge.', 'APPROVE. R1 no longer blocks the merge.', 'APPROVE. R1 does not block the merge.', 'Approuvé. R1 ne bloque pas la fusion.', 'Approuvé. Aucun point ne bloque la fusion.', 'APPROVE. The gate blocks unreviewed pushes.']) ready(line);
+});
+
+test('never ready: an approval that is quoted, limited or denied', () => {
+  for (const text of ['> APPROVE — said the previous reviewer.', '> APPROVE', '> **Verdict:** APPROVE', '## Verdict\n\n> APPROVE', 'Approved: the first commit only.', 'Approved: false']) {
+    assert.ok(['concerns', 'unread'].includes(verdictOf(text)), `${verdictOf(text)}: ${text}`);
+  }
+  for (const line of ['Approved: the first commit only.', 'Approved: only the first commit', 'Approved only for the docs', 'Approved for only the docs', 'APPROVE. Only the first commit was reviewed.', 'Approuvé, le premier commit seulement', 'Approved: false', 'Partially approved', 'Approuvé partiellement', 'APPROVE. All done except R1.', 'non approuvable', 'approuvable sous réserve de R1', 'approuvable une fois R1 corrigé']) held(line);
+  for (const line of ['APPROVE, only nits', 'APPROVE with only minor suggestions', 'APPROVE. Only optional suggestions below.', 'Approuvé, seulement deux suggestions', 'APPROVE. The change touches only the docs.', 'APPROVE — the false positive is fixed']) ready(line);
+  assert.equal(verdictOf('> APPROVE — said the previous reviewer.\n\n**Verdict:** APPROVE'), 'ready', 'a quote beside the real verdict');
+  assert.equal(verdictOf('## Verdict\n\n> APPROVE — last time\n\nREQUEST CHANGES'), 'concerns', 'the verdict under the quote');
+  assert.equal(verdictOf('> **Verdict:** REQUEST CHANGES\n\n**Verdict:** APPROVE'), 'concerns', 'a quoted refusal still holds');
+});
+
+test('real: "approuvable" is an approval', () => {
+  assert.equal(verdictOf("Verdict : approuvable. Je n'ai trouvé aucun point Critical ni Required."), 'ready');
+  ready("approuvable. Je n'ai trouvé aucun point Critical ni Required.");
+});
+
 test('headings and labels that ask for changes under other names', () => {
   for (const h of ['Major', 'High', 'High priority', 'Should fix', 'Needs fixing', 'Must fix', 'À traiter', 'Points à traiter', 'Indispensable', 'À faire avant fusion', '🔴 Requis']) {
     assert.deepEqual(read(`### Critical Issues\n- None\n\n### ${h}\n- a finding`), ['concerns', 0, 1], h);
@@ -356,9 +401,10 @@ test('the reader keeps linear on a long text', () => {
   const long = `**Verdict : ${'aucun point critique, '.repeat(5000)}**\n### Critical\n${'none '.repeat(20000)}\n${'**1. x** '.repeat(5000)}\n`;
   const t0 = Date.now();
   verdictOf(long);
-  for (const word of ['if ', 'approve if ', 'not to be ', 'fix a ', "ne n'", 'required a ', 'a_', 'pending ', 'changements a b ']) {
+  for (const word of ['if ', 'approve if ', 'not to be ', 'fix a ', "ne n'", 'required a ', 'a_', 'pending ', 'changements a b ', 'no other ', 'ne ', 'only ', 'must no ', '> ']) {
     verdictOf(`Verdict: ${word.repeat(60000 / word.length)}`);
     verdictOf(`### Critical\n${word.repeat(60000 / word.length)}`);
   }
+  verdictOf('#'.repeat(64000));
   assert.ok(Date.now() - t0 < 4000, `${Date.now() - t0} ms`);
 });

@@ -366,9 +366,14 @@ everything the hooks cannot read.
   repeat its verdict ("Done, see above") is `unread`. Severities given only in a table are not counted; a heading such as "Required
   changes from the first pass" counts its items as open findings, and under a Critical heading "None. All of the previous ones are fixed."
   or a heading such as "Critical fixes verified" blocks an approving review. Some approvals are held too: "Ship it"
-  or "Looks good to me" alone is `unread`, and a sentence beside the approval that names a requested correction or a
-  blocked push can read as `concerns`. Ask the reviewer to end with `Verdict: APPROVE` alone and "None" under empty
-  headings. `evidence` may not mention a persona launched in the background after another session's review was
+  or "Looks good to me" alone is `unread`, and so is an approval only quoted (`> APPROVE`). A sentence beside the approval
+  that names a requested correction, even one that can wait ("The name should be changed in a follow-up"), or a
+  blocked push can read as `concerns`; one that restricts, even to describe the change ("It touches docs only"), as
+  `unread`. The other way round, an approval stays `ready` beside an objection in words Kaizen does not weigh: "R1
+  remains open", "Merge only after R1", or an obligation whose verb it does not know ("The null check must be
+  implemented", "The input must be escaped before merge"). A negation without its object under a Critical heading ("No
+  security in this code.") is read as "none", not counted. Ask the reviewer to end with `Verdict: APPROVE` alone, what
+  must change under Required, what can wait under Optional, and "None" under empty headings. `evidence` may not mention a persona launched in the background after another session's review was
   recorded on the same branch. A
   persona resumed with SendMessage is not recorded: run a new review. A later review may downgrade a
   finding: Kaizen reads what the reviewer wrote. One mark per checkout: a review started by another session
