@@ -97,6 +97,7 @@ function runBehavioralWithGrading(root, raw, options = {}) {
       if (command !== 'claude') return execute(command, args, settings);
       const executor = args.includes('--output-format');
       fs.appendFileSync(${JSON.stringify(path.join(root, 'claude-calls.txt'))}, executor ? 'executor\\n' : 'grader\\n');
+      fs.appendFileSync(${JSON.stringify(path.join(root, 'claude-args.jsonl'))}, JSON.stringify(args) + '\\n');
       if (executor) { ${options.onExecute || ''} }
       if (executor && ${JSON.stringify(Boolean(options.error))}) throw Object.assign(new Error('executor failed'), ${JSON.stringify(options.error || {})});
       return executor ? ${JSON.stringify(options.trace ?? '{"type":"result","subtype":"success","is_error":false,"result":"done"}\n')} : ${JSON.stringify(raw)};
@@ -212,6 +213,18 @@ for (const fail of [false, true]) {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 }
+
+test('names the signal when the executor is killed', () => {
+  const root = makeSandbox();
+  try {
+    const result = runBehavioralWithGrading(root, passingGrading, { error: { status: null, signal: 'SIGKILL', stdout: 'partial' } });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /execution incomplete: killed by SIGKILL/);
+    const base = path.join(root, 'evals/results/alpha-skill.eval-1');
+    assert.match(fs.readFileSync(`${base}.execution.error.txt`, 'utf8'), /^killed by SIGKILL: executor failed/);
+    assert.equal(fs.readFileSync(`${base}.execution.raw.txt`, 'utf8'), 'partial');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test('an incomplete execution saves no record and is not graded', () => {
   const root = makeSandbox();
@@ -479,6 +492,23 @@ test('behavioral CLI still publishes valid grading without a rejection diagnosti
   }
 });
 
+test('executor and grader run without the contributor user config', () => {
+  const root = makeSandbox();
+  try {
+    const result = runBehavioralWithGrading(root, passingGrading, { execution: true });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const calls = fs.readFileSync(path.join(root, 'claude-args.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(calls.length, 2);
+    for (const args of calls) {
+      assert.equal(args[args.indexOf('--setting-sources') + 1], '', JSON.stringify(args));
+      assert.ok(args.includes('--strict-mcp-config'), JSON.stringify(args));
+      assert.ok(args.includes('--disable-slash-commands'), JSON.stringify(args));
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('accepts a complete and consistent grader result', () => {
   const raw = JSON.stringify({
     expectations: [
@@ -735,6 +765,7 @@ test('dry-runs a fixtureless dialogue eval', () => {
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /dialogue transcript/);
   assert.match(result.stdout, /--add-dir <staged skill resources>/);
+  assert.match(result.stdout, /claude -p --setting-sources "" --strict-mcp-config --disable-slash-commands /);
 });
 
 test('enforces the configured rank-1 floor', () => {
@@ -1583,10 +1614,11 @@ test('accepts distinct behavioral IDs including zero', () => {
 for (const error of [
   { code: 'ETIMEDOUT', signal: 'SIGTERM', stdout: 'partial grade', stderr: 'grader timed out' },
   { status: 2, stdout: 'partial grade', stderr: 'grader exited' },
+  { status: null, signal: 'SIGKILL', stdout: 'partial grade', stderr: 'grader killed' },
   { code: 'ENOENT', stderr: 'grader missing' },
   { code: 'ENOBUFS', stdout: 'partial grade', stderr: 'output too large' },
 ]) {
-  test(`retains grader failure evidence and continues remaining evals: ${error.code || error.status}`, () => {
+  test(`retains grader failure evidence and continues remaining evals: ${error.code || error.signal || error.status}`, () => {
     const root = makeSandbox();
     try {
       writeSkill(root, 'alpha-skill', 'Handles alpha widgets.');
@@ -1618,7 +1650,7 @@ for (const error of [
       const diagnostic = fs.readFileSync(`${base}.grading.error.txt`, 'utf8');
       assert.match(diagnostic, /grader failed/);
       assert.ok(diagnostic.includes(error.stderr));
-      assert.ok(diagnostic.includes(String(error.code || error.status)));
+      assert.ok(diagnostic.includes(String(error.code || error.signal || error.status)));
       assert.equal(fs.existsSync(`${base}.grading.json`), false);
       assert.equal(fs.existsSync(`${base}.execution.error.txt`), false);
       assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'evals/results/alpha-skill.eval-2.grading.json'))).summary.passed, 1);
