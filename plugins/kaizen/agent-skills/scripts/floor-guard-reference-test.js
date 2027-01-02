@@ -189,6 +189,64 @@ test('floor guard: a missing merge base exits 2, never 0', () => {
   assert.equal(result.status, 2, result.stderr);
 });
 
+// A test file is known by its name or by its folder, and projects use many of both.
+const TEST_FILES = [
+  ['src/__tests__/api.js', 'expect(api()).toBe(1);'],
+  ['tests/api.ts', 'expect(api()).toBe(1);'],
+  ['scripts/api-test.js', 'assert.equal(api(), 1);'],
+  ['internal/api_test.go', 'assert.Equal(t, 1, Api())'],
+  ['tests/test_api.py', 'self.assertEqual(api(), 1)'],
+  ['spec/models/api_spec.rb', 'expect(api).to eq(1)'],
+  ['src/test/java/ApiTest.java', 'assertEquals(1, api());'],
+  ['tests/api.rs', 'assert_eq!(api(), 1);'],
+  ['lib/api_test.dart', 'expect(api(), 1);'],
+  ['src/test_api.cpp', 'assert(api() == 1);'],
+  ['src/api-spec.js', 'expect(api()).toBe(1);'],
+  ['lib/api_spec.rb', 'expect(api).to eq(1)'],
+  ['src/ApiSpec.scala', 'assert(api == 1)'],
+  ['src/ApiTests.cs', 'Assert.Equal(1, Api()); // assert'],
+];
+
+for (const [name, assertion] of TEST_FILES) {
+  test(`floor guard: ${name} is a test file`, () => {
+    const root = makeRepo();
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    commitFile(root, name, `setup();\n${assertion}\n`);
+
+    fs.writeFileSync(path.join(root, name), 'setup();\n');
+    const weakened = runGuard(root);
+    assert.equal(weakened.status, 1, weakened.stderr);
+    assert.ok(weakened.stderr.includes(`[assertion-removed] ${name}:2`), weakened.stderr);
+
+    fs.unlinkSync(path.join(root, name));
+    const deleted = runGuard(root);
+    assert.equal(deleted.status, 1, deleted.stderr);
+    assert.ok(deleted.stderr.includes(`[test-deleted] ${name}`), deleted.stderr);
+  });
+}
+
+for (const name of [
+  'src/latest_release.js', // "test_" in the middle of a word
+  'src/Contest.java',
+  'docs/openapi-spec.yaml',
+  'tests/README.md',
+  'tests/fixtures/order.json',
+]) {
+  test(`floor guard: ${name} is not a test file`, () => {
+    const root = makeRepo();
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    commitFile(root, name, 'setup();\nassert(input);\n');
+
+    fs.writeFileSync(path.join(root, name), 'setup();\n');
+    const edited = runGuard(root);
+    assert.equal(edited.status, 0, edited.stderr);
+
+    fs.unlinkSync(path.join(root, name));
+    const deleted = runGuard(root);
+    assert.equal(deleted.status, 0, deleted.stderr);
+  });
+}
+
 test('floor guard: a threshold with no readable direction is reported when it changes', () => {
   const root = makeRepo();
   editConstraints(root, '| W1 | no-explicit-any | @owner | 2026-11-01 |', '| W1 | no-explicit-any | @owner | 2027-11-01 |');
@@ -281,6 +339,37 @@ test('floor guard: run from a subfolder, an untracked file inside it is named fr
   const result = runGuard(root, path.join(root, 'sub'));
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /\[silenced-checker\] sub\/new\.js:/);
+});
+
+// `.only` is a skip for every other test in the file, and the run stays green.
+for (const [name, line, expectedExit] of [
+  ['it.only', "it.only('adds', () => {});", 1],
+  ['describe.only', "describe.only('cart', () => {});", 1],
+  ['test.describe.only', "test.describe.only('cart', () => {});", 1],
+  ['it.only.each', "it.only.each([1, 2])('adds %i', () => {});", 1],
+  ['test.concurrent.only', "test.concurrent.only('adds', () => {});", 1],
+  ['fit', "fit('adds', () => {});", 1],
+  ['fdescribe in RSpec', "fdescribe 'cart' do", 1],
+  ['a model that is fitted', 'model.fit(X, y)', 0],
+  ['a method named fit', "image.fit('cover');", 0],
+  ['a function named fit', 'fit(canvas, 100);', 0],
+  ['a query for one column', "db.users.only('id');", 0],
+]) {
+  test(`floor guard: ${name} is ${expectedExit ? 'a violation' : 'not a focused test'}`, () => {
+    const root = makeRepo();
+    fs.appendFileSync(path.join(root, 'app.test.js'), `${line}\n`);
+    const result = runGuard(root);
+    assert.equal(result.status, expectedExit, result.stderr);
+    if (expectedExit) assert.match(result.stderr, /\[test-made-easier\] app\.test\.js:3/);
+  });
+}
+
+test('floor guard: taking .only away again is silent', () => {
+  const root = makeRepo();
+  commitFile(root, 'cart.test.js', "it.only('adds', () => {});\n");
+  fs.writeFileSync(path.join(root, 'cart.test.js'), "it('adds', () => {});\n");
+  const result = runGuard(root);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test('floor guard: outside a git work tree exits 2, never 0', () => {

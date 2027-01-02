@@ -52,6 +52,9 @@ const GRADER_TIMEOUT_MS = 5 * 60 * 1000;
 // tokens; review this list if your fixtures invoke anything unusual.
 const EXECUTOR_TOOLS = 'Read,Glob,Grep,Edit,Write,Bash,WebFetch,WebSearch';
 
+// Keeps the contributor's ~/.claude (CLAUDE.md, rules, skills, plugins, hooks, MCP) out of scored runs.
+const ISOLATION_FLAGS = ['--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands'];
+
 // Required minimums per case file (evals/README.md).
 const MIN_POSITIVE = 3;
 const MIN_NEGATIVE = 2;
@@ -101,12 +104,19 @@ function stem(t) {
 
 // Clipped forms users type that never share a stem with the long form used
 // in descriptions ("docs" vs "documentation", "auth" vs "authentication").
-// Applied before stemming; each value is the canonical long form, so both
-// registers stem identically. Explicit and easy to extend (see #660) —
-// prefer adding an entry here over padding descriptions with clipped forms,
+// Applied before stemming; values are canonical forms, including singular
+// short acronyms ("PRs"/"PR"), so both registers stem identically. Explicit and
+// easy to extend (see #660) — prefer adding an entry here over padding
+// descriptions with clipped forms,
 // which would only teach skills to game the lexical proxy.
 const TOKEN_ALIASES = new Map(
   Object.entries({
+    // British spellings: descriptions use the American form.
+    optimise: 'optimize',
+    optimised: 'optimize',
+    optimising: 'optimize',
+    optimisation: 'optimization',
+    optimisations: 'optimization',
     doc: 'document',
     docs: 'document',
     config: 'configuration',
@@ -117,6 +127,9 @@ const TOKEN_ALIASES = new Map(
     repos: 'repository',
     dep: 'dependency',
     deps: 'dependency',
+    prs: 'pr',
+    uis: 'ui',
+    dbs: 'db',
   }),
 );
 
@@ -587,6 +600,15 @@ function persistGradingOutcome(base, grading, raw, runMeta) {
 // resolve to files outside the project tree for both reads and writes.
 const VALID_SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
+// Why a claude subprocess failed: Node's error code (a timeout, a missing
+// binary), else the signal that killed it (the OOM killer sends SIGKILL and
+// leaves code unset and status null), else its exit status.
+function processFailure(error) {
+  const reason = error.code
+    || (error.signal ? `killed by ${error.signal}` : `exit ${error.status ?? 'unknown'}`);
+  return `${reason}: ${error.message}`;
+}
+
 function gradeTrace(trace, ev, model) {
   const kind = ev.kind || 'execution';
   const gradingInstructions = kind === 'dialogue'
@@ -610,11 +632,11 @@ function gradeTrace(trace, ev, model) {
   // argv, or it would blow past the OS argument-size limit (E2BIG).
   let raw;
   try {
-    raw = execFileSync('claude', ['-p', ...(model ? ['--model', model] : [])], { input: graderPrompt, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: GRADER_TIMEOUT_MS });
+    raw = execFileSync('claude', ['-p', ...ISOLATION_FLAGS, ...(model ? ['--model', model] : [])], { input: graderPrompt, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: GRADER_TIMEOUT_MS });
   } catch (error) {
     // A timeout or crash is an ungraded outcome, not an exception: callers
     // keep the evidence (the run's trace, a record's attempt) and continue.
-    const failure = `${error.code || `exit ${error.status ?? 'unknown'}`}: ${error.message}`;
+    const failure = processFailure(error);
     return {
       raw: String(error.stdout || ''),
       grading: null,
@@ -675,7 +697,7 @@ function runBehavioral(skillName, dryRun, { record = false, model, evalId = null
       const artifact = kind === 'dialogue'
         ? 'dialogue transcript; no fixture required'
         : `execution trace in workspace + ${fixtures} fixture(s)`;
-      console.log(`[dry-run] eval ${ev.id}: ${artifact}; claude -p --verbose --output-format stream-json --permission-mode acceptEdits --allowedTools ${EXECUTOR_TOOLS} --add-dir <staged skill resources> --append-system-prompt <${skillName}/SKILL.md> < prompt-on-stdin`);
+      console.log(`[dry-run] eval ${ev.id}: ${artifact}; claude -p --setting-sources "" --strict-mcp-config --disable-slash-commands --verbose --output-format stream-json --permission-mode acceptEdits --allowedTools ${EXECUTOR_TOOLS} --add-dir <staged skill resources> --append-system-prompt <${skillName}/SKILL.md> < prompt-on-stdin`);
       if (model) console.log(`[dry-run] executor and grader model: ${model}`);
       if (record) console.log('[dry-run] save generation record before grading, listing the staged skill resources');
       continue;
@@ -710,7 +732,7 @@ function runBehavioral(skillName, dryRun, { record = false, model, evalId = null
     try {
       trace = execFileSync(
         'claude',
-        ['-p', '--verbose', '--output-format', 'stream-json',
+        ['-p', ...ISOLATION_FLAGS, '--verbose', '--output-format', 'stream-json',
           '--permission-mode', 'acceptEdits',
           '--allowedTools', EXECUTOR_TOOLS,
           '--add-dir', resources.root,
@@ -722,7 +744,7 @@ function runBehavioral(skillName, dryRun, { record = false, model, evalId = null
       trace = String(error.stdout || '');
       executorError = error;
     }
-    const failure = executorError ? `${executorError.code || 'process failed'}: ${executorError.message}` : executionFailure(trace);
+    const failure = executorError ? processFailure(executorError) : executionFailure(trace);
     if (failure) {
       fs.writeFileSync(`${base}.execution.raw.txt`, trace);
       fs.writeFileSync(`${base}.execution.error.txt`, `${failure}\n${executorError?.stderr || ''}`);

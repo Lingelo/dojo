@@ -664,8 +664,126 @@ fi
 assert_eq "no temporary files left in the cache" "0" \
   "$(find "$PROJ/.claude/.simplify-ignore-cache" -name '*.nnl' | wc -l | tr -d ' ')"
 
+# -- Test 23: JSX comments keep their closing brace --
+printf '\nTest 23: JSX comment placeholders stay valid and restore exactly\n'
+PROJ="$TMPDIR/rt23"; mkdir -p "$PROJ"
+JSX="$PROJ/App.jsx"
+cat > "$JSX" <<'EOF'
+const App = ({ items }) => (
+  <main>
+    {/* simplify-ignore-start: tuned for paint */}
+    <Canvas items={items} raw />
+    {/* simplify-ignore-end */}
+    {/* simplify-ignore-start */}<Legacy />{/* simplify-ignore-end */}
+    <Footer />
+  </main>
+);
+EOF
+cp "$JSX" "$PROJ/App.orig"
+rt_hook_event "$PROJ" "Read" "$JSX"
+assert_eq "both placeholders are closed JSX comments" "2" "$(grep -cE '^ +\{/\* BLOCK_[0-9a-f]+(: tuned for paint)? \*/\}$' "$JSX" || true)"
+sed 's/<Footer \/>/<Footer compact \/>/; s/tuned for paint/fast path/' "$JSX" > "$PROJ/t" && cat "$PROJ/t" > "$JSX"
+rt_hook_event "$PROJ" "Edit" "$JSX" 2>/dev/null
+rt_hook_event "$PROJ" "" ""
+assert_eq "edit kept and both blocks restored exactly" "$(sed 's/<Footer \/>/<Footer compact \/>/' "$PROJ/App.orig")" "$(cat "$JSX")"
+
+# A brace that closes code, not the comment, is left alone.
+JS="$PROJ/plain.js"
+printf 'function f() {\n  /* simplify-ignore-start */ if (a) { b(); /* simplify-ignore-end */}\n}\n' > "$JS"
+cp "$JS" "$PROJ/plain.orig"
+rt_hook_event "$PROJ" "Read" "$JS"
+assert_eq "a plain block comment keeps its own suffix" "1" "$(grep -cE '^  /\* BLOCK_[0-9a-f]+ \*/$' "$JS" || true)"
+rt_hook_event "$PROJ" "" ""
+assert_eq "plain block comment restores exactly" "$(cat "$PROJ/plain.orig")" "$(cat "$JS")"
+
+# -- Test 24: # and % placeholders at column 0 restore exactly --
+# The fallbacks for a moved placeholder or an edited reason replace a pattern
+# that starts with the comment marker, and ${var/pattern/repl} anchors a
+# pattern that starts with # or %.
+printf '\nTest 24: # and %% comment placeholders at column 0 restore exactly\n'
+PROJ="$TMPDIR/rt24"; mkdir -p "$PROJ"
+PY="$PROJ/retry.py"
+cat > "$PY" <<'EOF'
+import time
+
+# simplify-ignore-start: keep-loop
+for attempt in range(3):
+    time.sleep(2 ** attempt)
+# simplify-ignore-end
+EOF
+cp "$PY" "$PROJ/retry.orig"
+rt_hook_event "$PROJ" "Read" "$PY"
+sed 's/keep-loop/changed-reason/' "$PY" > "$PROJ/t" && cat "$PROJ/t" > "$PY"
+rt_hook_event "$PROJ" "" "" 2>/dev/null
+assert_eq "edited reason on a # comment restores exactly" "$(cat "$PROJ/retry.orig")" "$(cat "$PY")"
+
+SH="$PROJ/deploy.sh"
+cat > "$SH" <<'EOF'
+if [ -n "$CI" ]; then
+  # simplify-ignore-start: tuned
+  retries=5
+  # simplify-ignore-end
+fi
+EOF
+cp "$SH" "$PROJ/deploy.orig"
+rt_hook_event "$PROJ" "Read" "$SH"
+# Simulate the model moving the placeholder out to column 0
+sed 's/^  # BLOCK_/# BLOCK_/' "$SH" > "$PROJ/t" && cat "$PROJ/t" > "$SH"
+stop_err=$(rt_hook_event "$PROJ" "" "" 2>&1)
+assert_eq "# placeholder moved to column 0 restores exactly" "$(cat "$PROJ/deploy.orig")" "$(cat "$SH")"
+assert_eq "moving a # placeholder is not reported as a modification" "0" "$(printf '%s' "$stop_err" | grep -c 'modified by model' || true)"
+
+TEX="$PROJ/paper.tex"
+cat > "$TEX" <<'EOF'
+% simplify-ignore-start: hand-tuned
+\vspace{-2pt}
+% simplify-ignore-end
+EOF
+cp "$TEX" "$PROJ/paper.orig"
+rt_hook_event "$PROJ" "Read" "$TEX"
+sed 's/hand-tuned/spacing/' "$TEX" > "$PROJ/t" && cat "$PROJ/t" > "$TEX"
+rt_hook_event "$PROJ" "" "" 2>/dev/null
+assert_eq "edited reason on a % comment restores exactly" "$(cat "$PROJ/paper.orig")" "$(cat "$TEX")"
+
+# -- Test 25: code before the start marker stays editable --
+printf '\nTest 25: An edit to the code before a start marker is kept, not doubled\n'
+PROJ="$TMPDIR/rt25"; mkdir -p "$PROJ"
+JS="$PROJ/xor.js"
+cat > "$JS" <<'EOF'
+function xor(out, buf, key) { /* simplify-ignore-start: perf-critical */
+  out[0] = buf[0] ^ key[0];
+  /* simplify-ignore-end */
+}
+  log();/* simplify-ignore-start */ raw(); /* simplify-ignore-end */
+  flush(); // simplify-ignore-start
+  raw();
+  // simplify-ignore-end
+EOF
+cp "$JS" "$PROJ/xor.orig"
+rt_hook_event "$PROJ" "Read" "$JS"
+assert_eq "code before the markers is visible" "3" \
+  "$(grep -cE '^(function xor\(out, buf, key\) \{ /\*|  log\(\);/\*|  flush\(\); //) BLOCK_' "$JS" || true)"
+assert_eq "the blocks are hidden" "0" "$(grep -cE 'raw|\^' "$JS" || true)"
+# Edit twice: a line that is doubled once grows again with the next edit.
+for name in xorBytes xorBlock; do
+  sed -E "s/^function [A-Za-z]+/function $name/; s/^  (log|flush)\([^)]*\)/  \1($name)/" "$JS" > "$PROJ/t"
+  cat "$PROJ/t" > "$JS"
+  rt_hook_event "$PROJ" "Edit" "$JS" 2>/dev/null
+done
+rt_hook_event "$PROJ" "" "" 2>/dev/null
+sed 's/xor(/xorBlock(/; s/log()/log(xorBlock)/; s/flush()/flush(xorBlock)/' "$PROJ/xor.orig" > "$PROJ/expected"
+assert_eq "both edits kept and all blocks restored exactly" "$(cat "$PROJ/expected")" "$(cat "$JS")"
+
+# A block that is never closed is written back with the code before it.
+JS="$PROJ/unclosed.js"
+printf '// simplify-ignore-start\nraw();\n// simplify-ignore-end\nfoo(); // simplify-ignore-start\nbar();\n' > "$JS"
+cp "$JS" "$PROJ/unclosed.orig"
+rt_hook_event "$PROJ" "Read" "$JS" 2>/dev/null
+rt_hook_event "$PROJ" "" ""
+assert_eq "code before an unclosed marker is not lost" "$(cat "$PROJ/unclosed.orig")" "$(cat "$JS")"
+
 else
-  printf '\nTests 14-22 skipped: jq not available (hook no-ops without it)\n'
+  printf '\nTests 14-25 skipped: jq not available (hook no-ops without it)\n'
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────────

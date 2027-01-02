@@ -66,7 +66,7 @@ Each block is content-hashed (8 hex chars via `shasum`/`sha1sum`) so the round-t
 /* simplify-ignore-end */
 ```
 
-Any comment style works (`//`, `/*`, `#`, `<!--`). Multiple blocks per file and single-line blocks supported. Placeholders preserve the original comment syntax (e.g. `# BLOCK_xxx` for Python, `<!-- BLOCK_xxx -->` for HTML).
+Any comment style works (`//`, `/*`, `#`, `<!--`). Multiple blocks per file and single-line blocks supported. Placeholders preserve the original comment syntax (e.g. `# BLOCK_xxx` for Python, `<!-- BLOCK_xxx -->` for HTML, `{/* BLOCK_xxx */}` for JSX).
 
 ## Crash recovery
 
@@ -81,11 +81,12 @@ If a change is reverted while the hook is active, the superseded session backup 
 
 ## Known limitations
 
-- **Single-line blocks hide the entire line.** If `simplify-ignore-start` and `simplify-ignore-end` appear on the same line as other code, the whole line is hidden from the model, not just the annotated portion. Use dedicated lines for annotations.
+- **Blocks hide the rest of their lines.** Code before the `simplify-ignore-start` comment stays visible and editable. Code after that comment, and everything on the `simplify-ignore-end` line of a longer block, is hidden with the block, not just the annotated portion. Use dedicated lines for annotations.
 - **Comment suffix detection covers `*/` and `-->` only.** Template engines with non-standard comment closers (ERB `%>`, Blade `--}}`) may produce unbalanced placeholders. Use `#` or `//` style comments instead.
 - **Fallback expansion is progressive, not exact.** If the model alters a placeholder's formatting (e.g. changes the reason text), the hook tries progressively simpler matches: full placeholder → prefix+hash+suffix → hash-only. The hash-only fallback may leave cosmetic debris (e.g. stray `:` or reason text). A warning is printed to stderr when this happens.
 - **A removed placeholder falls back to the backup.** If an edit deletes a `BLOCK_<hash>` line, or something replaces the whole file, the hook can no longer tell where that protected block belongs. An `Edit` or `Write` that does this is reported back to the model (exit 2) with the placeholder to restore, and the backup is not updated. If the placeholder is still missing at `Stop`, the hook restores the backup and prints a warning; the changed file is not lost but is kept in the cache as `.claude/.simplify-ignore-cache/<id>.recovered`, whose path the warning prints, and you merge it back by hand. Changes that leave the placeholders in place — a `Bash` edit, a formatter, an external editor — are kept in the file itself.
 - **File renaming leaves placeholders.** If the model renames or moves a file via a shell command, the new file will retain `BLOCK_<hash>` placeholders. The original code is saved as `<old-filename>.recovered` when the session stops. You must manually restore the recovered code into the new file.
+- **Files carry placeholders on disk until `Stop`.** Because `PreToolUse Read` rewrites the file on disk with `BLOCK_<hash>` placeholders before `Stop` expands them back, any shell command that reads or stages the file mid-turn (such as `git add` before the turn ends) captures the placeholder bytes rather than the protected block. Wait until the turn stops and the hook restores the file before staging changes.
 
 ## Requirements
 
